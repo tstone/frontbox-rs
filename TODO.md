@@ -16,6 +16,7 @@
 - Menu: metrics show on the DMD menu
 - Operator metrics can be reset (e.g. when a coil is replaced) lifetime vs current
 - Revisit SwitchCombo system. Holding a button should be a thing, and why is there 'quit_game_combo"
+- Revisit machine coordinator: What should happen when the door opens. Does coordintaor have a sense of "game paused"? Does it not jump straight into a menu?
 - DmdMatch system that takes a DMD scene or something. Its scene (`frontbox/128x32/match.scene`) reads `match`, and `player_1` to `player_4` (each score's last two digits); the numbers cycling before the match lands are keyframes in the scene.
 - Cooperative game management
 - DMD: brightness as an operator config, applied in the output.

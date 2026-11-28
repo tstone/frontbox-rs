@@ -155,7 +155,7 @@ impl CompetitiveGame {
   fn start_game(&mut self, ctx: &ServiceContext) {
     let sys_ctx = ctx.for_system(self.handle);
     log::info!(target: "frontbox::game_manager", "Starting game with max players: {}", self.max_players);
-    self.session = Some(GameSession::competitive(self.max_players));
+    self.session = Some(GameSession::new(self.max_players));
     self.set_game_phase(GamePhase::Starting, ctx);
 
     ctx.metrics.begin_game();
@@ -454,20 +454,18 @@ impl CompetitiveGame {
     self.set_turn_phase(TurnPhase::None, ctx);
   }
 
+  /// The team that's up, to change its score or multiplier
+  fn current_team_mut(&mut self) -> Option<&mut Team> {
+    self.session.as_mut()?.current_team_mut()
+  }
+
   /// Each player's score, in player order
   fn scores(&self) -> Vec<u64> {
-    match &self.session {
-      Some(GameSession::Competitive {
-        player_scores,
-        player_count,
-        ..
-      }) => player_scores
-        .iter()
-        .take(*player_count as usize)
-        .copied()
-        .collect(),
-      _ => Vec::new(),
-    }
+    self
+      .session
+      .as_ref()
+      .map(GameSession::player_scores)
+      .unwrap_or_default()
   }
 }
 
@@ -572,7 +570,7 @@ impl GameManager for CompetitiveGame {
       return false;
     };
 
-    session.increment_player_count();
+    let player = session.add_player();
     log::info!(
       target: "frontbox::game_manager",
       "Adding player to game (current count: {})",
@@ -581,7 +579,7 @@ impl GameManager for CompetitiveGame {
 
     // a copy of the template for the new player, in a group of their own that's only active during their turns
     let copy = self.systems_template.to_vec();
-    let group_name = Self::player_group_name(session.player_count() - 1);
+    let group_name = Self::player_group_name(player);
 
     let svc_ctx = ctx.for_system(self.handle);
     let group = svc_ctx.systems.spawn(
@@ -671,18 +669,14 @@ impl GameManager for CompetitiveGame {
   }
 
   fn clear_multiplier(&mut self) {
-    if let Some(session) = &mut self.session
-      && let Some(multiplier) = session.current_player_multiplier_mut()
-    {
-      *multiplier = 1.0;
+    if let Some(team) = self.current_team_mut() {
+      team.multiplier = 1.0;
     }
   }
 
   fn set_multiplier(&mut self, multiplier: f32) {
-    if let Some(session) = &mut self.session
-      && let Some(current_multiplier) = session.current_player_multiplier_mut()
-    {
-      *current_multiplier = multiplier;
+    if let Some(team) = self.current_team_mut() {
+      team.multiplier = multiplier;
     }
   }
 
@@ -691,21 +685,18 @@ impl GameManager for CompetitiveGame {
       log::debug!(target: "frontbox::game_manager", "{} points ignored, the turn was tilted", points);
       return;
     }
-    if let Some(session) = &mut self.session {
-      let multiplier = session.current_player_multiplier();
+    let Some(session) = &mut self.session else {
+      return;
+    };
+    let player = session.current_player();
+    if let Some(team) = session.current_team_mut() {
       // f64 holds integers exactly up to 2^53, so an award isn't rounded at a multiplier of 1.0
-      let points_received = (points as f64 * multiplier as f64) as u64;
-      if let Some(score) = session.player_score_mut(session.current_player()) {
-        *score = score.saturating_add(points_received);
-        let total_points = *score;
+      let points_received = (points as f64 * team.multiplier as f64) as u64;
+      team.score = team.score.saturating_add(points_received);
 
-        // Emit event with points added information
-        ctx.for_system(self.handle).emit(PointsAdded::new(
-          session.current_player(),
-          points_received,
-          total_points,
-        ));
-      }
+      ctx
+        .for_system(self.handle)
+        .emit(PointsAdded::new(player, points_received, team.score));
     }
   }
 

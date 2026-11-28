@@ -113,7 +113,7 @@ impl System for DmdPointsSystem {
 /// What the points scene is sent for `state`. The scores along the bottom are only shown with more than one player.
 fn points_variables(state: &GameSession) -> Vec<(String, Value)> {
   let (count, current) = (state.player_count(), state.current_player());
-  let score = |player| state.player_score(player).copied().unwrap_or(0) as i64;
+  let score = |player| state.player_score(player).unwrap_or(0) as i64;
   let mut variables = vec![
     ("score".to_string(), Value::Int(score(current))),
     ("player".to_string(), Value::Int(current as i64 + 1)),
@@ -256,8 +256,10 @@ mod tests {
   }
 
   fn game(players: u8) -> GameSession {
-    let mut state = GameSession::competitive(4);
-    (0..players).for_each(|_| state.increment_player_count());
+    let mut state = GameSession::new(4);
+    (0..players).for_each(|_| {
+      state.add_player();
+    });
     state
   }
 
