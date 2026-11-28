@@ -34,11 +34,17 @@ jobs:
   # Runs on ARM too, as the machines do.
   web-console:
     strategy:
+      fail-fast: false
       matrix:
         os: [ ubuntu-latest, ubuntu-24.04-arm ]
     runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@v4
+
+    - name: Install system dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y pkg-config libasound2-dev
 
     - uses: actions/setup-node@v4
       with:
@@ -49,12 +55,16 @@ jobs:
         cargo build -p frontbox-console
         test -f frontbox-console/web/dist/index.html
 
-    # Two target directories building at once, as an app's build and the editor's do
+    # Two target directories building at once, as an app's build and the editor's do. The second starts while the
+    # first is installing packages, which without the lock in build.rs fails `npm ci` with ENOTEMPTY. Both are compiled
+    # first so the web build is all that's left.
     - name: Build twice at once
       run: |
+        for t in a b; do FRONTBOX_SKIP_WEB_BUILD=1 CARGO_TARGET_DIR=target/$t cargo build -p frontbox-console; done
         rm -rf frontbox-console/web/node_modules frontbox-console/web/dist
         CARGO_TARGET_DIR=target/a cargo build -p frontbox-console &
         a=$!
+        sleep 3
         CARGO_TARGET_DIR=target/b cargo build -p frontbox-console &
         b=$!
         wait $a
