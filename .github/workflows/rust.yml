@@ -14,14 +14,58 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
-    
+
     - name: Install system dependencies
       run: |
         sudo apt-get update
-        sudo apt-get install -y pkg-config libasound2-dev    
-        
+        sudo apt-get install -y pkg-config libasound2-dev
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+
     - name: Build
       run: cargo build --verbose
-      
+
     - name: Run tests
       run: cargo test --verbose
+
+  # The web console is built by frontbox-console's build script, from a clean checkout like a machine's first build.
+  # Runs on ARM too, as the machines do.
+  web-console:
+    strategy:
+      matrix:
+        os: [ ubuntu-latest, ubuntu-24.04-arm ]
+    runs-on: ${{ matrix.os }}
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+
+    - name: Build from a clean checkout
+      run: |
+        cargo build -p frontbox-console
+        test -f frontbox-console/web/dist/index.html
+
+    # Two target directories building at once, as an app's build and the editor's do
+    - name: Build twice at once
+      run: |
+        rm -rf frontbox-console/web/node_modules frontbox-console/web/dist
+        CARGO_TARGET_DIR=target/a cargo build -p frontbox-console &
+        a=$!
+        CARGO_TARGET_DIR=target/b cargo build -p frontbox-console &
+        b=$!
+        wait $a
+        wait $b
+        test -f frontbox-console/web/dist/index.html
+
+    # An install that was interrupted part way, leaving node_modules without npm's record of it
+    - name: Build after an interrupted install
+      run: |
+        rm -rf frontbox-console/web/dist frontbox-console/web/node_modules/.package-lock.json
+        mkdir -p frontbox-console/web/node_modules/lucide-solid/dist/types/icons
+        touch frontbox-console/web/node_modules/lucide-solid/dist/types/icons/leftover.d.ts
+        cargo build -p frontbox-console
+        test -f frontbox-console/web/dist/index.html

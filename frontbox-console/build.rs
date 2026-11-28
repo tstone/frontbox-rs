@@ -8,6 +8,10 @@
 //! Node doesn't have to be on the PATH: nvm only sets it up for the shell it's loaded in, so a build started from
 //! another shell or the editor looks in the usual install locations for a version Vite supports.
 //!
+//! The web app is shared by every build of this crate: lotko's target directory, this repo's, and the editor's all
+//! build from the same `web/`. A lock file there keeps two of them from running `npm ci` over each other, which fails
+//! part way through deleting `node_modules`.
+//!
 //! Without a suitable Node the build warns and embeds whatever `web/dist` already holds. Set
 //! `FRONTBOX_SKIP_WEB_BUILD` to skip building the web app entirely.
 
@@ -63,7 +67,24 @@ fn main() {
     return;
   };
 
+  let lock = std::fs::File::create(web.join(".build.lock"))
+    .unwrap_or_else(|err| panic!("web console: couldn't create web/.build.lock: {err}"));
+  lock
+    .lock()
+    .unwrap_or_else(|err| panic!("web console: couldn't lock web/.build.lock: {err}"));
+  // another build may have built it while this one waited
+  if !is_stale(&web, &dist) {
+    return;
+  }
+
   if needs_install(&web) {
+    // `npm ci` deletes node_modules itself, but stops at the first entry it can't remove. Clearing it first means a
+    // half-installed one, left by an interrupted install, can't fail the build.
+    let node_modules = web.join("node_modules");
+    if node_modules.exists() {
+      std::fs::remove_dir_all(&node_modules)
+        .unwrap_or_else(|err| panic!("web console: couldn't remove web/node_modules: {err}"));
+    }
     run(node.npm(&web).arg("ci"), "npm ci");
   }
   // No `tsc -b`: the generated TS types are written by an example in this crate, so a type check here would fail on
