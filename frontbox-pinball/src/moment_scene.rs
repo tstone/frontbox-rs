@@ -30,6 +30,9 @@ mod tests {
     for name in [
       crate::MENU_OPENED_SCENE,
       crate::ACTIVITY_CHOSEN_SCENE,
+      crate::NEXT_HIGHLIGHTED_SCENE,
+      crate::PREVIOUS_HIGHLIGHTED_SCENE,
+      crate::MENU_CLOSED_SCENE,
       crate::START_REFUSED_SCENE,
     ] {
       let scene = moment_scene(&resources, name).unwrap_or_else(|| panic!("{name}"));

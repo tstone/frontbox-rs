@@ -11,6 +11,13 @@ const BALL_RETURN_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MENU_OPENED_SCENE: &str = "frontbox/moments/menu_opened.scene";
 /// The scene played as an activity is chosen from the menu, unless `activity_chosen_scene` gives another
 pub const ACTIVITY_CHOSEN_SCENE: &str = "frontbox/moments/activity_chosen.scene";
+/// The scene played as the highlight moves to the next activity, unless `next_highlighted_scene` gives another
+pub const NEXT_HIGHLIGHTED_SCENE: &str = "frontbox/moments/next_highlighted.scene";
+/// The scene played as the highlight moves to the previous activity, unless `previous_highlighted_scene` gives
+/// another
+pub const PREVIOUS_HIGHLIGHTED_SCENE: &str = "frontbox/moments/previous_highlighted.scene";
+/// The scene played as the menu closes with nothing chosen, unless `menu_closed_scene` gives another
+pub const MENU_CLOSED_SCENE: &str = "frontbox/moments/menu_closed.scene";
 /// How long the menu stays open with no button pressed
 const MENU_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -59,9 +66,10 @@ const MENU_TIMEOUT: Duration = Duration::from_secs(30);
 /// app.system(DmdActivityMenuSystem::new().z(10));
 /// ```
 ///
-/// A scene plays as the menu opens and as an activity is chosen. Those frontbox comes with each play a sound
-/// (`frontbox/moments/menu_opened.scene`, `frontbox/moments/activity_chosen.scene`), if the app has added them
-/// (`frontbox_display::add_bundle`). `menu_opened_scene` and `activity_chosen_scene` each give another.
+/// A scene plays as the menu opens, as the highlight moves, as an activity is chosen, and as the menu closes without
+/// one. Those frontbox comes with each play a sound (`MENU_OPENED_SCENE`, `NEXT_HIGHLIGHTED_SCENE`,
+/// `PREVIOUS_HIGHLIGHTED_SCENE`, `ACTIVITY_CHOSEN_SCENE`, `MENU_CLOSED_SCENE`), if the app has added them
+/// (`frontbox_display::add_bundle`). The builder of the same name (`menu_opened_scene` and so on) gives another.
 ///
 /// ## States
 /// - `MachineActivity` - The selected game type, and the activity that's running, if one is.
@@ -90,6 +98,9 @@ pub struct MachineCoordinator {
   menu_timer: Option<u64>,
   menu_opened_scene: Option<PlayableScene<Completes>>,
   activity_chosen_scene: Option<PlayableScene<Completes>>,
+  next_highlighted_scene: Option<PlayableScene<Completes>>,
+  previous_highlighted_scene: Option<PlayableScene<Completes>>,
+  menu_closed_scene: Option<PlayableScene<Completes>>,
   handle: SystemHandle,
 }
 
@@ -108,6 +119,9 @@ impl MachineCoordinator {
       menu_timer: None,
       menu_opened_scene: None,
       activity_chosen_scene: None,
+      next_highlighted_scene: None,
+      previous_highlighted_scene: None,
+      menu_closed_scene: None,
       handle: SystemHandle::default(),
     }
   }
@@ -161,6 +175,27 @@ impl MachineCoordinator {
   /// attract mode after a game type was.
   pub fn activity_chosen_scene(mut self, scene: PlayableScene<Completes>) -> Self {
     self.activity_chosen_scene = Some(scene);
+    self
+  }
+
+  /// A scene to play each time the highlight moves to the next activity, in place of the one frontbox comes with
+  /// (`NEXT_HIGHLIGHTED_SCENE`)
+  pub fn next_highlighted_scene(mut self, scene: PlayableScene<Completes>) -> Self {
+    self.next_highlighted_scene = Some(scene);
+    self
+  }
+
+  /// A scene to play each time the highlight moves to the previous activity, in place of the one frontbox comes with
+  /// (`PREVIOUS_HIGHLIGHTED_SCENE`)
+  pub fn previous_highlighted_scene(mut self, scene: PlayableScene<Completes>) -> Self {
+    self.previous_highlighted_scene = Some(scene);
+    self
+  }
+
+  /// A scene to play each time the menu closes with nothing chosen (`close_menu`, or no button pressed for a while),
+  /// in place of the one frontbox comes with (`MENU_CLOSED_SCENE`)
+  pub fn menu_closed_scene(mut self, scene: PlayableScene<Completes>) -> Self {
+    self.menu_closed_scene = Some(scene);
     self
   }
 
@@ -239,13 +274,17 @@ impl MachineCoordinator {
   /// Highlights the activity after the one highlighted now, going around to the first after the last. Does nothing
   /// while the menu is closed.
   pub fn highlight_next(&mut self, ctx: &ServiceContext) {
-    self.move_highlight(1, ctx);
+    if self.move_highlight(1, ctx) {
+      play_moment(&self.next_highlighted_scene, &ctx.for_system(self.handle));
+    }
   }
 
   /// Highlights the activity before the one highlighted now, going around to the last before the first. Does nothing
   /// while the menu is closed.
   pub fn highlight_previous(&mut self, ctx: &ServiceContext) {
-    self.move_highlight(-1, ctx);
+    if self.move_highlight(-1, ctx) {
+      play_moment(&self.previous_highlighted_scene, &ctx.for_system(self.handle));
+    }
   }
 
   /// Selects the highlighted activity (see `select`) and closes the menu. Does nothing while the menu is closed.
@@ -269,6 +308,7 @@ impl MachineCoordinator {
       return;
     }
     log::info!(target: "frontbox::coordinator", "Menu closed");
+    play_moment(&self.menu_closed_scene, &ctx.for_system(self.handle));
     self.forget_menu(ctx);
     self.publish(ctx);
   }
@@ -326,18 +366,20 @@ impl MachineCoordinator {
   }
 
   /// Moves the highlight `by` places through the menu, going around at either end
-  fn move_highlight(&mut self, by: isize, ctx: &ServiceContext) {
+  /// Returns whether the menu was open to move it in
+  fn move_highlight(&mut self, by: isize, ctx: &ServiceContext) -> bool {
     let Some(highlighted) = self.highlighted else {
-      return;
+      return false;
     };
     let listed: Vec<Activity> = self.menu_activities().collect();
     let Some(at) = listed.iter().position(|activity| *activity == highlighted) else {
-      return;
+      return false;
     };
     let to = (at as isize + by).rem_euclid(listed.len() as isize) as usize;
     self.highlighted = Some(listed[to]);
     self.restart_menu_timeout(ctx);
     self.publish(ctx);
+    true
   }
 
   /// Counts `MENU_TIMEOUT` from now
@@ -497,6 +539,17 @@ impl System for MachineCoordinator {
       self.activity_chosen_scene =
         moment_scene::moment_scene(&ctx.resources, ACTIVITY_CHOSEN_SCENE);
     }
+    if self.next_highlighted_scene.is_none() {
+      self.next_highlighted_scene =
+        moment_scene::moment_scene(&ctx.resources, NEXT_HIGHLIGHTED_SCENE);
+    }
+    if self.previous_highlighted_scene.is_none() {
+      self.previous_highlighted_scene =
+        moment_scene::moment_scene(&ctx.resources, PREVIOUS_HIGHLIGHTED_SCENE);
+    }
+    if self.menu_closed_scene.is_none() {
+      self.menu_closed_scene = moment_scene::moment_scene(&ctx.resources, MENU_CLOSED_SCENE);
+    }
     self.publish(ctx.into());
   }
 
@@ -535,6 +588,12 @@ impl System for MachineCoordinator {
       // what the running game says about a player joining changes with these
       self.publish(ctx.into());
     }
+  }
+}
+
+fn play_moment(scene: &Option<PlayableScene<Completes>>, ctx: &SystemContext) {
+  if let Some(scene) = scene {
+    ctx.play_scene(scene);
   }
 }
 
