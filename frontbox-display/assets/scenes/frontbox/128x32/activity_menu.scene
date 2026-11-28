@@ -1,0 +1,112 @@
+Scene(
+  version: 2,
+  variables: {
+    "name": Text("Standard"),
+    "position": Text("1 of 3"),
+  },
+  layers: [
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Background",
+        fill: (
+          base: Solid(Fixed(0, 0, 0, 255)),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Bar",
+        fill: (
+          base: Solid(Fixed(39, 40, 34, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 5.5)),
+          ],
+          base: Rect(
+            width: Fixed(124.0),
+            height: Fixed(7.0),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Heading",
+        fill: (
+          base: Solid(Fixed(255, 230, 120, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 5.5)),
+          ],
+          base: Text(
+            text: Fixed("Select"),
+            font: "frontbox/fonts/TinyPixie2.ttf",
+            size: Fixed(6.0),
+            width: Fixed(120.0),
+            height: Fixed(7.0),
+            align: Left,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Position",
+        fill: (
+          base: Solid(Fixed(217, 217, 217, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 5.5)),
+          ],
+          base: Text(
+            text: Variable("position"),
+            font: "frontbox/fonts/TinyPixie2.ttf",
+            size: Fixed(6.0),
+            width: Fixed(120.0),
+            height: Fixed(7.0),
+            align: Right,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Name",
+        fill: (
+          base: Solid(Fixed(255, 255, 255, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 20.5)),
+          ],
+          base: Text(
+            text: Variable("name"),
+            font: "frontbox/fonts/TenFatGuys.ttf",
+            size: Fixed(16.0),
+            width: Fixed(124.0),
+            height: Fixed(16.0),
+            align: Center,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+        ),
+      ),
+    ),
+  ],
+)

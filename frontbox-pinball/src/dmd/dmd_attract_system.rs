@@ -187,7 +187,7 @@ impl System for DmdAttractSystem {
 
   fn is_active(&self, ctx: &SystemContext) -> bool {
     ctx.states.is(GamePhase::None)
-      && !ctx.states.get::<MachineActivity>().is_any_utility()
+      && !ctx.states.get::<MachineActivity>().is_non_game()
       && !ctx
         .systems
         .get::<DmdMenuSystem>()

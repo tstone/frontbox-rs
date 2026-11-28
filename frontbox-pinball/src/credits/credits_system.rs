@@ -3,9 +3,12 @@ use std::path::{Path, PathBuf};
 use frontbox_core::prelude::*;
 use frontbox_core::toml;
 use frontbox_lighting::prelude::*;
+use frontbox_scene::{Completes, PlayableScene, SceneSystemExt};
 
 use crate::credits::{CreditsChanged, StartRefused, StartRefusedReason};
-use crate::{GameManagerExt, GamePhase, PlayerEntry, configs, metrics};
+use crate::{
+  ActivityMenu, GameManagerExt, GamePhase, MachineActivity, PlayerEntry, configs, metrics,
+};
 
 /// Counts coins into credits, and adds a player when the start button is pressed while one can be added
 /// (`PlayerEntry::Open`), spending a credit for them. With `configs::FREE_PLAY` on, a player is added without one.
@@ -37,6 +40,7 @@ pub struct CreditsSystem {
   lamp_lit: bool,
   saved: SavedCredits,
   path: Option<PathBuf>,
+  start_refused_scene: Option<PlayableScene<Completes>>,
   handle: SystemHandle,
 }
 
@@ -49,6 +53,7 @@ impl CreditsSystem {
       lamp_lit: false,
       saved: SavedCredits::default(),
       path: None,
+      start_refused_scene: None,
       handle: SystemHandle::default(),
     }
   }
@@ -62,6 +67,14 @@ impl CreditsSystem {
   /// The start button's lamp, such as a driver light (`DriverDefinition::light`) or an LED
   pub fn start_lamp(mut self, lamp: impl Into<LightQ>) -> Self {
     self.start_lamp = Some(lamp.into());
+    self
+  }
+
+  /// A scene to play each time a start press adds no player: a sound, say. It isn't played for a press that chooses
+  /// from the activity menu (`StartRefusedReason::MenuOpen`), which isn't a refusal to the player. For a scene per
+  /// reason, watch `StartRefused` instead.
+  pub fn start_refused_scene(mut self, scene: PlayableScene<Completes>) -> Self {
+    self.start_refused_scene = Some(scene);
     self
   }
 
@@ -114,18 +127,18 @@ impl CreditsSystem {
 
   fn on_start_pressed(&mut self, ctx: &SystemContext) {
     if !ctx.states.is(PlayerEntry::Open) {
-      Self::refuse(Self::entry_closed_reason(ctx), ctx);
+      self.refuse(Self::entry_closed_reason(ctx), ctx);
       return;
     }
 
     let free_play = configs::FREE_PLAY.get(ctx);
     if !free_play && self.saved.credits == 0 {
-      Self::refuse(StartRefusedReason::NoCredits, ctx);
+      self.refuse(StartRefusedReason::NoCredits, ctx);
       return;
     }
 
     if !ctx.add_player() {
-      Self::refuse(Self::entry_closed_reason(ctx), ctx);
+      self.refuse(Self::entry_closed_reason(ctx), ctx);
       return;
     }
     if free_play {
@@ -138,13 +151,24 @@ impl CreditsSystem {
     self.changed(ctx);
   }
 
-  fn refuse(reason: StartRefusedReason, ctx: &SystemContext) {
+  fn refuse(&self, reason: StartRefusedReason, ctx: &SystemContext) {
     log::info!(target: "frontbox::credits", "Start pressed, no player added: {reason:?}");
+    if reason != StartRefusedReason::MenuOpen
+      && let Some(scene) = &self.start_refused_scene
+    {
+      ctx.play_scene(scene);
+    }
     ctx.emit(StartRefused { reason });
   }
 
   /// Why the game manager can't take a player, from the game's phase
   fn entry_closed_reason(ctx: &SystemContext) -> StartRefusedReason {
+    if ctx.states.get::<ActivityMenu>().is_open() {
+      return StartRefusedReason::MenuOpen;
+    }
+    if ctx.states.get::<MachineActivity>().is_non_game() {
+      return StartRefusedReason::OtherActivityRunning;
+    }
     match ctx.states.get::<GamePhase>() {
       GamePhase::None => StartRefusedReason::BallsReturning,
       GamePhase::Starting | GamePhase::Active => StartRefusedReason::GameInProgress,

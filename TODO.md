@@ -1,4 +1,6 @@
+- Display: Carousel primitive for menus and selection and such
 - Review implementations that are DMD-specific and identify if they can be split into system/presenter
+- General purpose Jukebox that both handles music in-game and plays tracks as an entertainment activity (or music tracks are resources)
 - ShotSystem which is a generalized system to handle emitting an event on shot hit (re-roll delay/dedupe, multi-entrance, optional hit scene)
 - Generalized systems: lane (single/multi-entrance), StartupEject (takes pairs of SwitchQ/DriverQ and fires drivers who have an active switch)
 - Menu: switch test mode
@@ -27,6 +29,7 @@
 - Motor and servo support: new MotorDefinition w/ FAST protocol + Machine support for motor commands
 - Low-voltage drivers over the EXP bus, on a FAST FP-LUM-0709: one LED channel as a PWM output for things that aren't lights (motors, relays, etc.), owned by a system and kept out of light management so scenes can't turn them on. Core's boot check should count these as using a channel too, so a light and an output can't share one.
 - Alphanumeric/NeoSeg support
+- With track names known from jukebox, could we scroll them on the display whenever it changes (probably game specific)
 - Menu: show the `MenuSection` tree in other places. The console's config view can list the whole tree at once, and an alphanumeric display needs its own system with its own navigation, as `DmdMenuSystem` has.
 - DMD: fit text: a text region with a list of fonts/sizes, picking the largest that fits.
 - DMD: snap eased positions to whole pixels (`Transform::Snap(step)` or a display setting); the menu selection slide shimmers.

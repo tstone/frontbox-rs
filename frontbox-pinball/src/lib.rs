@@ -12,12 +12,16 @@
 //! # Overview: The Machine Coordinator
 //! `MachineCoordinator` (at the root) keeps track of what the machine is doing, and publishes it as the
 //! `MachineActivity` state. It runs nothing itself: every system decides from that state when to be active.
-//! - Systems register the activities they run (`ctx.register_activity`): a game manager its game types, and a utility
+//! - Systems register the activities they run (`ctx.register_activity`): a game manager its game types, and anything
 //!   that isn't a game (a jukebox, an LED test) itself.
 //! - One game type is selected: the default at boot and after each activity, or another chosen with `select`.
 //! - When the first player is added, a game of the selected type starts.
-//! - A utility runs as soon as it's selected, and ends when its system says so (`ctx.end_utility()`).
+//! - Anything that isn't a game runs as soon as it's selected, and ends when its system says so
+//!   (`ctx.end_activity()`). Entertainment (a jukebox) is for players; a utility (an LED test) is for the operator.
 //! - With nothing running (`MachineActivity::running` is `None`), the machine is in attract mode.
+//! - A player selects a game type or entertainment from the menu, which opens with nothing running (e.g. from a held button, with
+//!   `MachineCoordinator::menu_opens_when_held`). The coordinator runs it and publishes it as the `ActivityMenu` state, and a system for
+//!   the machine's display shows it (`DmdActivityMenuSystem`).
 //!
 //! # Overview: Game Start
 //! When the first player is added (e.g. by `CreditsSystem`, on a start press), the coordinator passes them to the game manager, which starts the game and starts the `GameStarting` routine at the root.
@@ -128,7 +132,7 @@
 //! `CreditsSystem` (at the root) counts coins into credits, and adds a player on a start press, spending a credit, or
 //! none with the `FREE_PLAY` operator config on (the default). It flashes the start lamp while a press would add a
 //! player. `CreditsChanged` is emitted whenever the credits change, for a display to show them. A press that adds no
-//! player emits `StartRefused`, with the reason (no credit, a game in progress or ending, balls still coming home).
+//! player emits `StartRefused`, with the reason (no credit, a game in progress or ending, balls still coming home, the activity menu open, something that isn't a game running).
 
 mod attract_system;
 pub mod ball_management;

@@ -71,7 +71,7 @@ A filter matches every target that starts with it, so `frontbox::ball_management
 | `frontbox::scoop` | Scoop captures and ejects |
 | `frontbox::coin_door` | Coin door open and close |
 | `frontbox::cradle` | The player starting and ending a cradle |
-| `frontbox::coordinator` | Activities registered, selected, started and ended, and waiting for balls to come home after one |
+| `frontbox::coordinator` | Activities registered, selected, started and ended, the menu opened and closed, and waiting for balls to come home after one |
 | `frontbox::game_manager` | Games, players, turns, the quit combo |
 | `frontbox::playfield_drivers` | Playfield drivers going live for a turn, and off after it |
 | `frontbox::credits` | Coins, credits, and start presses that add a player or are refused |

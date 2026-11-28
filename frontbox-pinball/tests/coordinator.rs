@@ -7,15 +7,20 @@ use frontbox_core::prelude::*;
 use frontbox_core::testing::Scenario;
 use frontbox_pinball::*;
 
-// The machine: a two-ball trough and a start button. Its game manager runs two game types, and it has a jukebox.
+// The machine: a two-ball trough, a start button, and two flipper buttons. Its game manager runs two game types, and
+// it has a jukebox. Holding both flipper buttons opens the menu, or the start of the left one for longer. In the menu
+// the flipper buttons move the highlight and start chooses.
 
 const TROUGH: [&str; 2] = ["trough_1", "trough_2"];
 const EJECT: &str = "trough_eject";
 const START: &str = "start";
+const LEFT: &str = "left_flipper_button";
+const RIGHT: &str = "right_flipper_button";
 
 const STANDARD: &str = "Standard";
 const DOUBLES: &str = "Doubles";
 const JUKEBOX: &str = "Jukebox";
+const LED_TEST: &str = "LED Test";
 
 static TROUGH_SWITCHES: LazyLock<Vec<SwitchDefinition>> = LazyLock::new(|| {
   TROUGH
@@ -25,12 +30,18 @@ static TROUGH_SWITCHES: LazyLock<Vec<SwitchDefinition>> = LazyLock::new(|| {
 });
 static START_SWITCH: LazyLock<SwitchDefinition> =
   LazyLock::new(|| SwitchDefinition::new(START).build());
+static LEFT_SWITCH: LazyLock<SwitchDefinition> =
+  LazyLock::new(|| SwitchDefinition::new(LEFT).build());
+static RIGHT_SWITCH: LazyLock<SwitchDefinition> =
+  LazyLock::new(|| SwitchDefinition::new(RIGHT).build());
 static EJECT_COIL: LazyLock<DriverDefinition> =
   LazyLock::new(|| TroughSystem::eject_coil_definition(EJECT).build());
 
 fn start() -> Scenario {
   let mut board = IoBoard::custom(16, 8, DriverVoltage::High)
     .wire_switch(4, &START_SWITCH)
+    .wire_switch(5, &LEFT_SWITCH)
+    .wire_switch(6, &RIGHT_SWITCH)
     .wire_driver(0, &EJECT_COIL);
   for (pin, switch) in TROUGH_SWITCHES.iter().enumerate() {
     board = board.wire_switch(pin as u16, switch);
@@ -45,14 +56,24 @@ fn start() -> Scenario {
   });
   app
     .system(StandardBallManager::builder(TROUGH, EJECT).build())
-    .system(MachineCoordinator::new(STANDARD))
+    .system(
+      MachineCoordinator::new(STANDARD)
+        .menu_opens_when_held(SwitchQ::names([LEFT, RIGHT]), Duration::from_millis(1250))
+        .menu_opens_when_held(SwitchQ::name(LEFT), Duration::from_millis(2500))
+        .menu_switches(
+          SwitchQ::name(LEFT),
+          SwitchQ::name(RIGHT),
+          SwitchQ::name(START),
+        ),
+    )
     .system(CompetitiveGame::new(2, vec![], SwitchQ::name(START)).game_types([STANDARD, DOUBLES]))
     .system(Jukebox)
+    .system(LedTest)
     .system(CreditsSystem::new(SwitchQ::name(START)));
   Scenario::new(app).closed(TROUGH).start()
 }
 
-/// Plays while it's the utility that's running, until it's told to stop
+/// Plays while it's what's running, until it's told to stop
 struct Jukebox;
 
 #[derive(serde::Serialize, Event)]
@@ -66,19 +87,32 @@ struct SongRequested;
 
 impl System for Jukebox {
   fn on_spawn(&mut self, ctx: &SystemContext) {
-    ctx.register_activity(Activity::Utility(JUKEBOX));
+    ctx.register_activity(Activity::Entertainment(JUKEBOX));
   }
 
   fn is_active(&self, ctx: &SystemContext) -> bool {
-    ctx.states.get::<MachineActivity>().is_utility(JUKEBOX)
+    ctx.states.get::<MachineActivity>().is_running(JUKEBOX)
   }
 
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
     if event.is::<SongRequested>() {
       ctx.emit(SongPlayed);
     } else if event.is::<JukeboxStopped>() {
-      ctx.end_utility();
+      ctx.end_activity();
     }
+  }
+}
+
+/// A utility, for the operator
+struct LedTest;
+
+impl System for LedTest {
+  fn on_spawn(&mut self, ctx: &SystemContext) {
+    ctx.register_activity(Activity::Utility(LED_TEST));
+  }
+
+  fn is_active(&self, ctx: &SystemContext) -> bool {
+    ctx.states.get::<MachineActivity>().is_running(LED_TEST)
   }
 }
 
@@ -88,6 +122,19 @@ fn select(s: &mut Scenario, name: &str) -> bool {
 
 fn activity(s: &mut Scenario) -> MachineActivity {
   s.act(|ctx| ctx.states.get::<MachineActivity>())
+}
+
+fn menu(s: &mut Scenario) -> ActivityMenu {
+  s.act(|ctx| ctx.states.get::<ActivityMenu>())
+}
+
+/// Holds both flipper buttons until the menu opens, and lets them go
+fn open_menu(s: &mut Scenario) {
+  s.close_switch(LEFT);
+  s.close_switch(RIGHT);
+  s.advance(Duration::from_millis(1300));
+  s.open_switch(LEFT);
+  s.open_switch(RIGHT);
 }
 
 fn player_count(s: &mut Scenario) -> u8 {
@@ -127,7 +174,8 @@ fn every_registered_activity_is_known() {
     [
       Activity::Game(STANDARD),
       Activity::Game(DOUBLES),
-      Activity::Utility(JUKEBOX)
+      Activity::Entertainment(JUKEBOX),
+      Activity::Utility(LED_TEST)
     ]
   );
 }
@@ -194,7 +242,7 @@ fn the_default_is_selected_again_after_a_game() {
 }
 
 #[test]
-fn a_utility_runs_as_soon_as_its_selected() {
+fn entertainment_runs_as_soon_as_its_selected() {
   let mut s = start();
   let songs = s.record(|_: &SongPlayed| ());
   s.emit(SongRequested);
@@ -208,7 +256,7 @@ fn a_utility_runs_as_soon_as_its_selected() {
     activity(&mut s),
     MachineActivity {
       selected: STANDARD,
-      running: Some(Activity::Utility(JUKEBOX))
+      running: Some(Activity::Entertainment(JUKEBOX))
     }
   );
   s.emit(SongRequested);
@@ -216,7 +264,7 @@ fn a_utility_runs_as_soon_as_its_selected() {
 }
 
 #[test]
-fn no_player_is_added_while_a_utility_runs() {
+fn no_player_is_added_while_entertainment_runs() {
   let mut s = start();
   let added = s.record(|_: &PlayerAdded| ());
   select(&mut s, JUKEBOX);
@@ -235,13 +283,16 @@ fn no_player_is_added_while_a_utility_runs() {
 }
 
 #[test]
-fn only_the_system_running_a_utility_can_end_it() {
+fn only_the_system_running_an_activity_can_end_it() {
   let mut s = start();
   select(&mut s, JUKEBOX);
 
   // from the test's own system, which registered nothing
-  s.act(|ctx| ctx.end_utility());
-  assert_eq!(activity(&mut s).running, Some(Activity::Utility(JUKEBOX)));
+  s.act(|ctx| ctx.end_activity());
+  assert_eq!(
+    activity(&mut s).running,
+    Some(Activity::Entertainment(JUKEBOX))
+  );
 }
 
 #[test]
@@ -265,4 +316,183 @@ fn an_activity_nothing_registered_isnt_selected() {
   let mut s = start();
   assert!(!select(&mut s, "Tournament"));
   assert_eq!(activity(&mut s).selected, STANDARD);
+}
+
+#[test]
+fn holding_the_buttons_opens_the_menu_at_the_selected_game_type() {
+  let mut s = start();
+  assert!(!menu(&mut s).is_open());
+  assert_eq!(
+    menu(&mut s).activities,
+    [
+      Activity::Game(STANDARD),
+      Activity::Game(DOUBLES),
+      Activity::Entertainment(JUKEBOX)
+    ]
+  );
+
+  s.close_switch(LEFT);
+  s.close_switch(RIGHT);
+  s.advance(Duration::from_millis(1000));
+  assert!(!menu(&mut s).is_open(), "not held for long enough yet");
+  s.advance(Duration::from_millis(300));
+  assert_eq!(menu(&mut s).highlighted, Some(Activity::Game(STANDARD)));
+  assert_eq!(menu(&mut s).highlighted_index(), Some(0));
+}
+
+#[test]
+fn another_held_button_opens_the_menu_too() {
+  let mut s = start();
+  s.close_switch(LEFT);
+  s.advance(Duration::from_millis(2000));
+  assert!(!menu(&mut s).is_open(), "not held for long enough yet");
+  s.advance(Duration::from_millis(600));
+  assert!(menu(&mut s).is_open());
+
+  // letting go of it doesn't move the highlight
+  s.open_switch(LEFT);
+  assert_eq!(menu(&mut s).highlighted, Some(Activity::Game(STANDARD)));
+}
+
+#[test]
+fn the_highlight_goes_around_the_activities() {
+  let mut s = start();
+  open_menu(&mut s);
+
+  s.hit_switch(RIGHT);
+  assert_eq!(menu(&mut s).highlighted, Some(Activity::Game(DOUBLES)));
+  s.hit_switch(RIGHT);
+  assert_eq!(
+    menu(&mut s).highlighted,
+    Some(Activity::Entertainment(JUKEBOX))
+  );
+  s.hit_switch(RIGHT);
+  assert_eq!(menu(&mut s).highlighted, Some(Activity::Game(STANDARD)));
+  s.hit_switch(LEFT);
+  assert_eq!(
+    menu(&mut s).highlighted,
+    Some(Activity::Entertainment(JUKEBOX))
+  );
+
+  // nothing is selected until it's chosen
+  assert_eq!(
+    activity(&mut s),
+    MachineActivity {
+      selected: STANDARD,
+      running: None
+    }
+  );
+}
+
+#[test]
+fn choosing_a_game_type_selects_it_without_starting_a_game() {
+  let mut s = start();
+  let added = s.record(|_: &PlayerAdded| ());
+  let refused = s.record(|refused: &StartRefused| refused.reason);
+  open_menu(&mut s);
+  assert!(s.act(|ctx| ctx.states.is(PlayerEntry::Closed)));
+  s.hit_switch(RIGHT);
+
+  // the press that chooses doesn't also start a game
+  s.hit_switch(START);
+  assert!(!menu(&mut s).is_open());
+  assert_eq!(
+    activity(&mut s),
+    MachineActivity {
+      selected: DOUBLES,
+      running: None
+    }
+  );
+  assert!(added.take().is_empty());
+  assert_eq!(refused.take(), [StartRefusedReason::MenuOpen]);
+  assert!(s.act(|ctx| ctx.states.is(PlayerEntry::Open)));
+
+  // the next one does
+  s.hit_switch(START);
+  assert_eq!(activity(&mut s).running, Some(Activity::Game(DOUBLES)));
+  assert_eq!(added.take().len(), 1);
+}
+
+#[test]
+fn choosing_entertainment_runs_it() {
+  let mut s = start();
+  open_menu(&mut s);
+  s.hit_switch(LEFT);
+  s.hit_switch(START);
+
+  assert!(!menu(&mut s).is_open());
+  assert_eq!(
+    activity(&mut s).running,
+    Some(Activity::Entertainment(JUKEBOX))
+  );
+}
+
+#[test]
+fn the_menu_doesnt_open_while_an_activity_runs() {
+  let mut s = start();
+  s.hit_switch(START);
+  open_menu(&mut s);
+  assert!(!menu(&mut s).is_open());
+
+  s.act(|ctx| ctx.quit_game(GameEndReason::Quit));
+  select(&mut s, JUKEBOX);
+  open_menu(&mut s);
+  assert!(!menu(&mut s).is_open());
+}
+
+#[test]
+fn the_menu_buttons_do_nothing_while_its_closed() {
+  let mut s = start();
+  s.hit_switch(RIGHT);
+  s.hit_switch(LEFT);
+  assert!(!menu(&mut s).is_open());
+  assert_eq!(activity(&mut s).selected, STANDARD);
+}
+
+#[test]
+fn a_closed_menu_leaves_the_selection_as_it_was() {
+  let mut s = start();
+  open_menu(&mut s);
+  s.hit_switch(RIGHT);
+
+  s.act(|ctx| {
+    ctx
+      .systems
+      .expect::<MachineCoordinator>()
+      .close_menu(ctx.into())
+  });
+  assert!(!menu(&mut s).is_open());
+  assert_eq!(activity(&mut s).selected, STANDARD);
+  assert!(s.act(|ctx| ctx.states.is(PlayerEntry::Open)));
+}
+
+#[test]
+fn the_menu_closes_when_no_button_is_pressed_for_a_while() {
+  let mut s = start();
+  open_menu(&mut s);
+  s.advance(Duration::from_secs(20));
+  s.hit_switch(RIGHT);
+
+  // counted from the last press
+  s.advance(Duration::from_secs(20));
+  assert!(menu(&mut s).is_open());
+  s.advance(Duration::from_secs(11));
+  assert!(!menu(&mut s).is_open());
+  assert_eq!(activity(&mut s).selected, STANDARD);
+}
+
+#[test]
+fn a_utility_isnt_in_the_menu_but_runs_when_selected() {
+  let mut s = start();
+  open_menu(&mut s);
+  assert!(
+    !menu(&mut s)
+      .activities
+      .contains(&Activity::Utility(LED_TEST))
+  );
+
+  assert!(select(&mut s, LED_TEST));
+  assert_eq!(activity(&mut s).running, Some(Activity::Utility(LED_TEST)));
+  assert!(!menu(&mut s).is_open());
+  assert!(s.act(|ctx| ctx.states.is(PlayerEntry::Closed)));
 }

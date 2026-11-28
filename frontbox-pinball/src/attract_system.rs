@@ -30,11 +30,11 @@ impl AttractSystem {
 
 impl System for AttractSystem {
   fn description() -> Option<&'static str> {
-    Some("Plays the attract mode scenes while no game or utility is running")
+    Some("Plays the attract mode scenes while nothing is running")
   }
 
   fn is_active(&self, ctx: &SystemContext) -> bool {
-    ctx.states.is(GamePhase::None) && !ctx.states.get::<MachineActivity>().is_any_utility()
+    ctx.states.is(GamePhase::None) && !ctx.states.get::<MachineActivity>().is_non_game()
   }
 
   /// Picks up on the scene it left, from the top, rather than partway through
