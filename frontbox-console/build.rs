@@ -19,6 +19,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
 
+/// Vite's script, run directly by Node. See above.
+const VITE: &str = "node_modules/vite/bin/vite.js";
+
 /// What the web app is built from. A change to any of these rebuilds it.
 const SOURCES: &[&str] = &[
   "src",
@@ -85,7 +88,8 @@ fn main() {
       std::fs::remove_dir_all(&node_modules)
         .unwrap_or_else(|err| panic!("web console: couldn't remove web/node_modules: {err}"));
     }
-    run(node.npm(&web).arg("ci"), "npm ci");
+    // Vite is a dev dependency, which npm leaves out when NODE_ENV is production or its config omits dev packages
+    run(node.npm(&web).args(["ci", "--include=dev"]), "npm ci");
   }
   // No `tsc -b`: the generated TS types are written by an example in this crate, so a type check here would fail on
   // stale types before they could be regenerated. Vite strips types without checking them; `npm run build` and the
@@ -93,7 +97,7 @@ fn main() {
   let built = node
     .command(&web)
     .args([
-      "node_modules/vite/bin/vite.js",
+      VITE,
       "build",
       "--logLevel",
       "warn",
@@ -107,9 +111,13 @@ fn main() {
   check(built, "vite build");
 }
 
-/// Whether `npm ci` is due: there are no packages yet, or package-lock.json changed since they were installed. npm
-/// writes `node_modules/.package-lock.json` on every install.
+/// Whether `npm ci` is due: there are no packages yet, Vite is missing from them, or package-lock.json changed since
+/// they were installed. npm writes `node_modules/.package-lock.json` on every install, but that only says an install
+/// ran: one that omitted dev packages, or that another install deleted parts of, writes it too.
 fn needs_install(web: &Path) -> bool {
+  if !web.join(VITE).exists() {
+    return true;
+  }
   let Some(installed) = modified(&web.join("node_modules/.package-lock.json")) else {
     return true;
   };

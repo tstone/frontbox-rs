@@ -79,3 +79,17 @@ jobs:
         touch frontbox-console/web/node_modules/lucide-solid/dist/types/icons/leftover.d.ts
         cargo build -p frontbox-console
         test -f frontbox-console/web/dist/index.html
+
+    # Packages npm recorded as installed, but with Vite gone, as when another install deleted part of node_modules
+    - name: Build after Vite went missing
+      run: |
+        rm -rf frontbox-console/web/dist frontbox-console/web/node_modules/vite
+        cargo build -p frontbox-console
+        test -f frontbox-console/web/dist/index.html
+
+    # npm leaves out dev packages, Vite among them, on a machine set up for production
+    - name: Build with NODE_ENV=production
+      run: |
+        rm -rf frontbox-console/web/dist frontbox-console/web/node_modules
+        NODE_ENV=production cargo build -p frontbox-console
+        test -f frontbox-console/web/dist/index.html
