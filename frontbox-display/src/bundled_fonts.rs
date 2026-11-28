@@ -2,7 +2,7 @@ use frontbox_gfx::scene::Font;
 
 /// The pixel fonts this crate comes with, by the name a scene uses for each, which is where a game's own file would
 /// replace it. Who made them is in `assets/fonts/CREDITS.md`.
-const FONTS: [(&str, &[u8]); 12] = [
+const FONTS: [(&str, &[u8]); 13] = [
   (
     "frontbox/fonts/DMDSmall.ttf",
     include_bytes!("../assets/fonts/DMDSmall.ttf"),
@@ -22,6 +22,10 @@ const FONTS: [(&str, &[u8]); 12] = [
   (
     "frontbox/fonts/MooseNooks.ttf",
     include_bytes!("../assets/fonts/MooseNooks.ttf"),
+  ),
+  (
+    "frontbox/fonts/NESCyrillic.ttf",
+    include_bytes!("../assets/fonts/NESCyrillic.ttf"),
   ),
   (
     "frontbox/fonts/OwlsNInk.ttf",

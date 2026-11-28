@@ -13,6 +13,7 @@ copyright name in the font file.
 | LCDBlock | vacuumfan7072 | https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?id=217 |
 | Minimal4 | Saint11 | https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?id=2086 |
 | MooseNooks | bavarianrobotdiner | https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?id=2095 |
+| NESCyrillic | xbost | https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?id=234 |
 | OwlsNInk | DubzyWubzyUbzy | https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?id=556 |
 | SirClive | GilesBooth | https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?id=2051 |
 | TenFatGuys | Geoff | https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?id=332 |
