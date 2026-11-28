@@ -183,6 +183,19 @@ impl<'a> ServiceContext<'a> {
     id
   }
 
+  pub(crate) fn spawn_public_child(
+    &self,
+    parent: SystemHandle,
+    system: impl Into<SpawnableSystemContainer>,
+  ) -> u64 {
+    let system = system.into();
+    let id = system.id();
+    let _ = self
+      .app_sender
+      .send(AppMessage::SpawnPublicSystem(parent, system));
+    id
+  }
+
   /// The parent lets its child run, or stops it
   pub(crate) fn set_child_active(&self, parent: SystemHandle, child: u64, active: bool) {
     let message = if active {

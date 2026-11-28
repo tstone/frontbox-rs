@@ -2,7 +2,9 @@ use frontbox_core::prelude::*;
 
 use crate::{GameEndReason, GameSession};
 
-/// The game manager runs the game: players, turns, points and extra balls. `CompetitiveGame` is the standard one.
+/// The game manager runs the game: its players, who is up, and extra balls. `CompetitiveGame` is the standard one.
+/// It spawns a `TurnSystem` to run each turn and a `ScoreSystem` to keep the scores, as its children. The
+/// `ScoreSystem` is spawned public (`ctx.systems.spawn_public`), so any system can score.
 ///
 /// It registers its game types to `MachineCoordinator` (`ctx.register_activity`), which starts a game of the
 /// selected type by adding the first player.
@@ -34,13 +36,6 @@ pub trait GameManager: SpawnableSystem {
   /// The id of the player's `Group`, which holds their copy of the player template. A system outside it looks up one
   /// of the player's systems with `ctx.systems.get_in::<T>(group)`. `None` with no game started, or no such player.
   fn player_group(&self, player: u8) -> Option<u64>;
-
-  /// Add points to the current player/team
-  fn add_points(&mut self, points: u64, ctx: &ServiceContext);
-  /// Set points multiplier for current player/team
-  fn set_multiplier(&mut self, multiplier: f32);
-  /// Clear points multiplier for current player/team
-  fn clear_multiplier(&mut self);
 
   /// Give the current player an extra ball to be used after the current turn ends
   fn grant_extra_ball(&mut self, ctx: &ServiceContext) -> bool;

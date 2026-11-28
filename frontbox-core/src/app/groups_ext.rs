@@ -9,7 +9,8 @@ use crate::systems::GroupId;
 /// root's.
 pub(crate) trait GroupsExt {
   /// The instance of the type nearest to `from`: among its children, then its siblings, then its parent's siblings,
-  /// and so on up to the top level
+  /// and so on up to the top level. At each level, a public system kept further down counts once the level's own
+  /// have been checked.
   fn nearest(&self, from: SystemHandle, type_id: TypeId) -> Option<SystemHandle>;
 
   /// The instance of the type among the system's children
@@ -23,6 +24,13 @@ pub(crate) trait GroupsExt {
 
   /// The system's parent, or `None` for a top-level system
   fn parent(&self, handle: SystemHandle) -> Option<SystemHandle>;
+
+  /// Whether the system was spawned public
+  fn is_public(&self, handle: SystemHandle) -> bool;
+
+  /// The levels a public child of `parent` is found at besides its own: the one `parent` is in, and on up for as
+  /// long as each parent is public itself
+  fn levels_found_from(&self, parent: SystemHandle) -> Vec<GroupId>;
 
   /// The handle of the system with this id, wherever it is
   fn find(&self, id: u64) -> Option<SystemHandle>;
@@ -40,10 +48,11 @@ pub(crate) trait GroupsExt {
 impl GroupsExt for Groups {
   fn nearest(&self, from: SystemHandle, type_id: TypeId) -> Option<SystemHandle> {
     let search = |key: GroupId| {
-      self
-        .get(&key)
-        .and_then(|group| group.id_by_type_id(&type_id))
+      let group = self.get(&key)?;
+      group
+        .id_by_type_id(&type_id)
         .map(|id| SystemHandle::new(id, key))
+        .or_else(|| group.found_here.get(&type_id).copied())
     };
 
     if let Some(found) = self.children_group(from).and_then(search) {
@@ -84,6 +93,24 @@ impl GroupsExt for Groups {
 
   fn parent(&self, handle: SystemHandle) -> Option<SystemHandle> {
     self.get(&handle.group)?.owner
+  }
+
+  fn is_public(&self, handle: SystemHandle) -> bool {
+    self
+      .get(&handle.group)
+      .is_some_and(|group| group.public.contains(&handle.id))
+  }
+
+  fn levels_found_from(&self, parent: SystemHandle) -> Vec<GroupId> {
+    let mut levels = vec![parent.group];
+    let mut system = parent;
+    while self.is_public(system)
+      && let Some(above) = self.parent(system)
+    {
+      levels.push(above.group);
+      system = above;
+    }
+    levels
   }
 
   fn find(&self, id: u64) -> Option<SystemHandle> {

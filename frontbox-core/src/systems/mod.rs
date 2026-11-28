@@ -88,7 +88,14 @@
 //! 2. **A lookup by type searches the caller's children, then its parent's children, then that system's parent's, up
 //!    to the top level.** The first match wins. So a system finds what it spawned, its siblings, and every top-level
 //!    system. `ctx.systems.get_in` looks among a named system's children instead.
-//! 3. **A type can run once among one parent's children.** A second is refused. [`Group`] is an exception, so a
+//!
+//!    A child is private unless it's spawned with `ctx.systems.spawn_public`: **a public child is found wherever its
+//!    parent is.** It's for a part of a system that others call directly, such as a game manager's score keeper. Only
+//!    the lookup changes. It's still despawned with its parent, active only while its parent is, and hears an event
+//!    after it. A public child of a top-level system is found by everyone; one further down is found one level up,
+//!    and further only if its parent is public too.
+//! 3. **A type can run once among one parent's children.** A second is refused. A public child counts at every level
+//!    it's found at, so it's refused where one of its type is already found, and so is one spawned there later. [`Group`] is an exception, so a
 //!    system can spawn one per player, each holding that player's copy of the same systems. To run several copies of
 //!    one type side by side, put them in a [`Multi`]. Lookups and routines don't find a `Multi`'s copies, so there's
 //!    never a question of which one was meant.
@@ -98,12 +105,14 @@
 //!
 //! ```text
 //! BallManager ── TroughSystem
-//! Game ──────┬── Group "player1" ── ModeSystem
+//! Game ──────┬── ScoreSystem (public)
+//!            ├── Group "player1" ── ModeSystem
 //!            └── Group "player2" ── ModeSystem
 //! ```
 //!
 //! Here, player 1's `ModeSystem` asks for `TroughSystem` and finds none: it's the ball manager's child, which only
-//! the ball manager and its other children see. Deactivating `Group "player1"` stops player 1's `ModeSystem`, and a
+//! the ball manager and its other children see. The ball manager asks for `ScoreSystem` and finds it, as it's public
+//! and its parent is at the top level. Deactivating `Group "player1"` stops player 1's `ModeSystem`, and a
 //! routine listing `ModeSystem` is handed only to player 2's.
 //!
 //! ### Active

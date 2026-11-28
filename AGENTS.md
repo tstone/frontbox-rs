@@ -41,6 +41,13 @@ pub fn request(&mut self, requester: u64, duration: Duration, ctx: &ServiceConte
 ctx.systems.with::<BallSaveSystem, _>(|ball_save| ball_save.request(ctx.id(), duration, ctx.into()));
 ```
 
+### A child other systems call is spawned public
+
+A child is private: only its parent and its siblings find it by a lookup. Spawn a child that other systems call
+directly with `ctx.systems.spawn_public` (`ScoreSystem`, under the game manager), and it's found wherever its parent
+is. Don't work around a private child with a method on the parent that passes the call on, or by handing out the
+parent's id for `get_in`. Keep a child private when only its parent should use it (`TroughSystem`, `TurnSystem`).
+
 ### A system with something to show draws nothing itself
 
 A system that has something to show a player (a menu, initials being entered) does the work and takes the buttons,

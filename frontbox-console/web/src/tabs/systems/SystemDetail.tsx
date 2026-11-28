@@ -57,6 +57,10 @@ export default function SystemDetail(props: { system: System; parent: System | u
         <dd class="mono">{props.system.id}</dd>
         <dt>Parent</dt>
         <dd>{props.parent ? shortName(props.parent.name) : 'None (top level)'}</dd>
+        <Show when={props.parent}>
+          <dt>Found by</dt>
+          <dd>{props.system.public ? 'Any system that finds its parent (public)' : 'Its parent and siblings (private)'}</dd>
+        </Show>
         <dt>Children</dt>
         <dd>{props.children}</dd>
         <dt>Spawned</dt>

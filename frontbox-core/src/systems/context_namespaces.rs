@@ -88,8 +88,22 @@ impl<'a> ContextSystems<'a> {
   /// Start up a new system as a child of this one. Returns its id, which [`activate`](Self::activate),
   /// [`deactivate`](Self::deactivate), and [`despawn`](Self::despawn) take. The child is despawned along with this
   /// system, and is only active while this system is.
+  ///
+  /// The child is private: only this system and its other children find it by a lookup. Use
+  /// [`spawn_public`](Self::spawn_public) for one that others should reach.
   pub fn spawn(&self, system: impl Into<SpawnableSystemContainer>) -> u64 {
     self.ctx.spawn_child(self.handle, system)
+  }
+
+  /// Start up a new system as a child of this one, as [`spawn`](Self::spawn) does, which is found by a lookup
+  /// wherever this system is. For a part of this system that others call directly, such as a game manager's score
+  /// keeper. Everything else about it is a child's: it's despawned with this system, only active while this system
+  /// is, and hears an event after it.
+  ///
+  /// Where it's found, it counts as one of a type: it's refused if a system of its type is already found at any of
+  /// those levels, and a system of its type spawned there later is refused in turn.
+  pub fn spawn_public(&self, system: impl Into<SpawnableSystemContainer>) -> u64 {
+    self.ctx.spawn_public_child(self.handle, system)
   }
 
   /// Let a child of this system run again, after [`deactivate`](Self::deactivate). Its own children follow. Does

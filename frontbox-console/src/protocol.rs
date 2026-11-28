@@ -95,6 +95,8 @@ pub struct System {
   pub active: bool,
   /// Whether it's a `Group`, named by its own name rather than its type's
   pub group: bool,
+  /// Whether it was spawned public, so other systems find it wherever its parent is found
+  pub public: bool,
   /// What it's for, when it says
   pub description: Option<&'static str>,
   /// When it was spawned, in milliseconds since the console started (as `TraceRecord::at_ms`)

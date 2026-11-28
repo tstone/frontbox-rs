@@ -36,6 +36,11 @@
 //! - Routine: `BallDraining` -- for each drain, to decide whether it stands
 //! - Routine: `TurnEnding` -- after the last ball has left play
 //!
+//! The game manager decides who is up, and its `TurnSystem` (a child it spawns) runs the turn, so a game manager for
+//! another sort of game reuses it. In the steps below, "the game manager" serving the ball, deciding drains, and
+//! ending the turn is its `TurnSystem`. The turn is over with `TurnCompleted`, which the game manager hears to pick
+//! who is up next.
+//!
 //! In detail:
 //! 1. A player's turn begins with the game manager activating the player's group and starting the `TurnStarting` routine. `RoutineStarted<TurnStarting>` is broadcast first: this is the time for "start of turn" mechanics, like music, and the playfield drivers are turned on.
 //! 2. Each participant of the routine (player-up or shoot-again display, skill shot selection, etc.) takes its turn before the ball comes out.
@@ -93,6 +98,13 @@
 //! - `PlayfieldDrivers` - makes the playfield's switch-fired drivers live during each turn
 //! - `BallManager` - e.g. `StandardBallManager::builder`
 //! - `CreditsSystem` - adds players on a start press, on free play or for a credit
+//!
+//! ## Scoring
+//! Any system scores with `ctx.add_points(points)` (`ScoreExt`), wherever it is in the app. The points go to the
+//! team that's up, multiplied by its multiplier (`ctx.set_multiplier`, `ctx.clear_multiplier`), and are ignored for
+//! the rest of a tilted turn. `ScoreSystem`, a public child of the game manager, keeps the scores, one per team: a player's
+//! score is their team's, and `GameSession` says which team a player is on. Read them with `ctx.score_system()`.
+//! `PointsAdded` is emitted for each award.
 //!
 //! ## Ball Save, Multiball, Extra Balls, and Similar Mechanics
 //! `BallSaveSystem` (in the player template) saves drained balls while any system has requested a ball save. It takes

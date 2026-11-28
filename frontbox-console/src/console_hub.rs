@@ -608,6 +608,7 @@ fn apply(snapshot: &mut Snapshot, record: &TraceRecord) {
       parent,
       active,
       group,
+      public,
       description,
     } => systems.push(System {
       id: *id,
@@ -615,6 +616,7 @@ fn apply(snapshot: &mut Snapshot, record: &TraceRecord) {
       parent: *parent,
       active: *active,
       group: *group,
+      public: *public,
       description: *description,
       spawned_ms: at_ms,
       despawned_ms: None,
@@ -969,6 +971,7 @@ mod tests {
       parent,
       active: true,
       group: true,
+      public: false,
       description: None,
     }
   }

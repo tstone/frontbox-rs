@@ -25,6 +25,10 @@ active: boolean,
  */
 group: boolean, 
 /**
+ * Whether it was spawned public, so it's found wherever its parent is
+ */
+public: boolean, 
+/**
  * What it's for, from [`System::description`](crate::systems::System::description)
  */
 description: string | null, } } | { "SystemDespawned": { id: number, cause: DespawnCause, } } | { "SystemActiveStateChange": { id: number, active: boolean, cause: ActivityCause, } } | { "StateChange": { name: string, value: JsonValue | null, } } | { "DriverStateChange": { driver_id: number, state: DriverState, } } | { "DriverModeChange": { driver_id: number, mode: DriverMode, } } | { "SwitchStateChange": { switch_id: number, state: SwitchState, } } | { "LedsRGBChange": { expansion: number, breakout: number | null, states: Array<[number, Rgb]>, } } | { "ConfigsInUse": { configs: Array<ConfigView>, } } | { "ConfigChange": { config: ConfigView, } } | { "RoutineStarted": { routine: string, origin: number, } } | { "RoutineRejected": { routine: string, origin: number, running_origin: number, } } | { "RoutineStep": { routine: string, participant: number, } } | { "RoutineSkipped": { routine: string, participant: string, reason: RoutineSkipReason, } } | { "RoutinePaused": { routine: string, } } | { "RoutineResumed": { routine: string, } } | { "RoutineStepEnded": { routine: string, participant: number, ending: StepEnding, } } | { "RoutineHalted": { routine: string, participant: number, } } | { "RoutineCompleted": { routine: string, origin: number, completion: RoutineCompletion, } } | { "RoutineAbandoned": { routine: string, origin: number, } } | { "SystemStatusReported": { id: number, status: JsonValue, } };

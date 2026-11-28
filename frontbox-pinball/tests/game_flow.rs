@@ -478,6 +478,42 @@ fn the_game_ends_after_the_last_turn_and_another_can_start() {
 }
 
 #[test]
+fn points_from_a_system_outside_the_game_go_to_whoever_is_up() {
+  let mut g = Game::start();
+  let endings = g.record(|e: &RoutineCompleted<GameEnding>| e.routine.scores.clone());
+  let score =
+    |g: &mut Game| g.act(|ctx| ctx.score_system().and_then(|score| score.current_score()));
+
+  g.hit_switch(START);
+  g.serve();
+  // as a scoop at the root would
+  g.act(|ctx| ctx.add_points(100));
+  assert_eq!(score(&mut g), Some(100));
+
+  // two warnings, then a tilt
+  for _ in 0..3 {
+    g.advance(ms(1100));
+    g.hit_switch(TILT_BOB);
+  }
+  g.act(|ctx| ctx.add_points(50));
+  assert_eq!(score(&mut g), Some(100), "ignored once the turn is tilted");
+  g.drain();
+
+  for _ in 0..2 {
+    g.serve();
+    g.act(|ctx| ctx.add_points(10));
+    g.outlast_ball_save();
+    g.drain();
+  }
+  assert_eq!(endings.take(), [vec![120]]);
+  assert_eq!(
+    score(&mut g),
+    None,
+    "no scores are kept once the game is over"
+  );
+}
+
+#[test]
 fn a_ball_left_in_the_lane_at_boot_serves_the_first_turn() {
   let mut g = Game::start_with_ball_in_lane();
   let turns = g.record(|e: &RoutineStarted<TurnStarting>| e.routine.turn);

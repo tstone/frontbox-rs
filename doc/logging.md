@@ -72,7 +72,9 @@ A filter matches every target that starts with it, so `frontbox::ball_management
 | `frontbox::coin_door` | Coin door open and close |
 | `frontbox::cradle` | The player starting and ending a cradle |
 | `frontbox::coordinator` | Activities registered, selected, started and ended, the menu opened and closed, and waiting for balls to come home after one |
-| `frontbox::game_manager` | Games, players, turns, the quit combo |
+| `frontbox::game_manager` | Games, players, who is up next, tilts, the quit combo |
+| `frontbox::turn` | A turn's serve, going active, drains, and ending |
+| `frontbox::score` | Points ignored after a tilt, and scoring with no score system running |
 | `frontbox::playfield_drivers` | Playfield drivers going live for a turn, and off after it |
 | `frontbox::credits` | Coins, credits, and start presses that add a player or are refused |
 | `frontbox::leaderboards` | Leaderboard submissions, placements, initials entry, and saving them |

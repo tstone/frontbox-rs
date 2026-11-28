@@ -2,7 +2,7 @@ use frontbox_core::prelude::*;
 use frontbox_display::prelude::*;
 
 use crate::dmd::open_scene;
-use crate::{GameManagerExt, GamePhase, GameSession};
+use crate::{GameManagerExt, GamePhase, GameSession, ScoreExt};
 
 const POINTS_SCENE: &str = "frontbox/128x32/points.scene";
 const TRANSITION_SCENE: &str = "frontbox/128x32/player_transition.scene";
@@ -77,9 +77,13 @@ impl System for DmdPointsSystem {
   }
 
   fn on_tick(&mut self, _delta: Duration, ctx: &SystemContext) {
+    let scores = ctx
+      .score_system()
+      .map(|score| score.scores())
+      .unwrap_or_default();
     let read = ctx.game_manager().and_then(|game| {
       let state = game.session()?;
-      Some((state.current_player(), points_variables(state)))
+      Some((state.current_player(), points_variables(state, &scores)))
     });
     let Some((player, variables)) = read else {
       return;
@@ -110,10 +114,17 @@ impl System for DmdPointsSystem {
   }
 }
 
-/// What the points scene is sent for `state`. The scores along the bottom are only shown with more than one player.
-fn points_variables(state: &GameSession) -> Vec<(String, Value)> {
+/// What the points scene is sent for `state`, with each team's score in `team_scores`. The scores along the bottom
+/// are only shown with more than one player.
+fn points_variables(state: &GameSession, team_scores: &[u64]) -> Vec<(String, Value)> {
   let (count, current) = (state.player_count(), state.current_player());
-  let score = |player| state.player_score(player).unwrap_or(0) as i64;
+  // a player's score is their team's
+  let score = |player| {
+    state
+      .player(player)
+      .and_then(|player| team_scores.get(player.team as usize))
+      .map_or(0, |score| *score as i64)
+  };
   let mut variables = vec![
     ("score".to_string(), Value::Int(score(current))),
     ("player".to_string(), Value::Int(current as i64 + 1)),
@@ -267,8 +278,10 @@ mod tests {
   fn the_current_player_is_counted_from_1_and_their_score_is_in_current() {
     let mut state = game(2);
     state.advance_turn();
-    let variables = points_variables(&state);
+    let variables = points_variables(&state, &[100, 250]);
     assert_eq!(variable(&variables, "player"), &Value::Int(2));
+    assert_eq!(variable(&variables, "score"), &Value::Int(250));
+    assert_eq!(variable(&variables, "score_1"), &Value::Int(100));
     assert_eq!(variable(&variables, "ball"), &Value::Int(1));
     assert_eq!(
       variable(&variables, "player_2_color"),
@@ -282,9 +295,9 @@ mod tests {
 
   #[test]
   fn the_scores_along_the_bottom_are_for_the_players_in_a_game_of_more_than_one() {
-    let alone = points_variables(&game(1));
+    let alone = points_variables(&game(1), &[0]);
     assert_eq!(variable(&alone, "player_1_visible"), &Value::Bool(false));
-    let two = points_variables(&game(2));
+    let two = points_variables(&game(2), &[0, 0]);
     assert_eq!(variable(&two, "player_2_visible"), &Value::Bool(true));
     assert_eq!(variable(&two, "player_3_visible"), &Value::Bool(false));
   }

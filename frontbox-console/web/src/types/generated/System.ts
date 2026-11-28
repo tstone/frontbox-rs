@@ -16,6 +16,10 @@ parent: number | null, active: boolean,
  */
 group: boolean, 
 /**
+ * Whether it was spawned public, so other systems find it wherever its parent is found
+ */
+public: boolean, 
+/**
  * What it's for, when it says
  */
 description: string | null, 

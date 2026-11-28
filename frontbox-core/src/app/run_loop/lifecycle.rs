@@ -1,13 +1,38 @@
 use super::*;
 
 impl RunLoop {
+  /// A system spawned a child, which is public if it should be found wherever its parent is
+  pub(super) fn spawn_child(
+    &mut self,
+    parent: SystemHandle,
+    system: SpawnableSystemContainer,
+    public: bool,
+  ) {
+    if self.groups.contains_system(parent) {
+      self.spawn_system_as(system.to_system_container(), Some(parent), public);
+    } else {
+      log::warn!(target: "frontbox::systems", "System {} spawned a child after it was despawned, ignored", parent.id);
+    }
+  }
+
   /// Spawns the system as a child of `parent`, or at the top level. Returns its handle, or `None` if it was refused: a
   /// parent can't have two children of one type, except [`Group`]s and [`Multi`]s. Their children are spawned with
   /// them. A `Multi`'s children are copies, which can share a type as they're left out of the type table.
   pub(super) fn spawn_system(
     &mut self,
+    system: SystemContainer,
+    parent: Option<SystemHandle>,
+  ) -> Option<SystemHandle> {
+    self.spawn_system_as(system, parent, false)
+  }
+
+  /// As [`spawn_system`](Self::spawn_system). A `public` child is also found at the level its parent is in, and on up
+  /// while each parent is public itself. It's refused if any of those levels already has one of its type.
+  fn spawn_system_as(
+    &mut self,
     mut system: SystemContainer,
     parent: Option<SystemHandle>,
+    public: bool,
   ) -> Option<SystemHandle> {
     let system_id = system.id();
     let group = match parent {
@@ -30,21 +55,59 @@ impl RunLoop {
     }
     let is_holder = holder.is_some();
 
-    let siblings = self.groups.get_mut(&group)?;
-    if !is_holder && let Some(existing_id) = siblings.id_by_type_id(&system.type_id()) {
-      log::warn!(
-        target: "frontbox::systems",
-        "Could not spawn system {} because its parent already has one ({}). Only one system of a type may run with the \
-         same parent.",
-        system.name(),
-        existing_id
-      );
-      return None;
+    // a top-level system is found everywhere already, and a `Multi`'s copies are never found by a lookup
+    let found_at = match parent {
+      Some(parent) if public && !self.groups.get(&group)?.copies => {
+        self.groups.levels_found_from(parent)
+      }
+      _ => Vec::new(),
+    };
+    if !is_holder {
+      let type_id = system.type_id();
+      let taken = std::iter::once(&group)
+        .chain(&found_at)
+        .filter_map(|level| self.groups.get(level))
+        .find_map(|level| {
+          level
+            .id_by_type_id(&type_id)
+            .or_else(|| level.found_here.get(&type_id).map(|found| found.id))
+        });
+      if let Some(existing_id) = taken {
+        log::warn!(
+          target: "frontbox::systems",
+          "Could not spawn system {} because one is already found where it would be ({}). Only one system of a type \
+           may run with the same parent, and a public child counts wherever its parent is found.",
+          system.name(),
+          existing_id
+        );
+        return None;
+      }
     }
-    let parent_active = siblings.is_active();
-    siblings.add(system);
 
     let handle = SystemHandle::new(system_id, group);
+    // its own type and the traits it provides, as the type table has them
+    let types: Vec<TypeId> = match is_holder {
+      true => Vec::new(),
+      false => std::iter::once(system.type_id())
+        .chain(system.provided_traits())
+        .collect(),
+    };
+    let is_public = !found_at.is_empty();
+    for level in found_at {
+      if let Some(level) = self.groups.get_mut(&level) {
+        level
+          .found_here
+          .extend(types.iter().map(|type_id| (*type_id, handle)));
+      }
+    }
+
+    let siblings = self.groups.get_mut(&group)?;
+    let parent_active = siblings.is_active();
+    siblings.add(system);
+    if is_public {
+      siblings.public.insert(system_id);
+    }
+
     let children = {
       let mut system = self.groups.system(handle).unwrap();
       log::info!(
@@ -60,6 +123,7 @@ impl RunLoop {
         parent: parent.map(|parent| parent.id),
         active: system.was_active(),
         group: is_holder,
+        public: is_public,
         description: system.description(),
       });
       let mut children: Vec<SystemContainer> = Vec::new();
@@ -116,8 +180,10 @@ impl RunLoop {
     new_system: SystemContainer,
   ) -> Vec<SystemHandle> {
     let parent = self.groups.parent(old_handle);
+    // what takes its place is found where it was
+    let public = self.groups.is_public(old_handle);
     let despawned = self.despawn_system(old_handle, DespawnCause::Replaced);
-    self.spawn_system(new_system, parent);
+    self.spawn_system_as(new_system, parent, public);
     despawned
   }
 
@@ -135,6 +201,15 @@ impl RunLoop {
     else {
       return Vec::new();
     };
+    if self
+      .groups
+      .get_mut(&handle.group)
+      .is_some_and(|group| group.public.remove(&handle.id))
+    {
+      for (_, level) in self.groups.iter_mut() {
+        level.found_here.retain(|_, found| *found != handle);
+      }
+    }
 
     {
       let mut system = cell.borrow_mut();
@@ -678,6 +753,184 @@ mod lookup_tests {
 
     assert_eq!(found::<Member>(&h, owner1), Some(member1.id));
     assert_eq!(found::<Member>(&h, owner2), Some(member2.id));
+  }
+
+  /// `parent` spawns the system as a public child. Returns its handle, whether or not it was spawned.
+  fn spawn_public(
+    h: &mut Harness,
+    parent: SystemHandle,
+    system: impl Into<SpawnableSystemContainer>,
+  ) -> SystemHandle {
+    let id = h
+      .service_context()
+      .for_system(parent)
+      .systems
+      .spawn_public(system);
+    h.settle();
+    let group = h.groups.children_group(parent).unwrap();
+    SystemHandle::new(id, group)
+  }
+
+  #[test]
+  fn a_public_child_is_found_wherever_its_parent_is() {
+    let mut h = Harness::new();
+    let game = h.spawn(Owner::<1>);
+    let other = h.spawn(Owner::<2>);
+    let player = h.spawn_group(game, "player1");
+    let under_other = h.spawn_under(Some(other), Owner::<3>);
+
+    let score = spawn_public(&mut h, game, Owner::<4>);
+
+    assert_eq!(h.groups.parent(score), Some(game), "still its child");
+    assert_eq!(found::<Owner<4>>(&h, other), Some(score.id));
+    assert_eq!(found::<Owner<4>>(&h, under_other), Some(score.id));
+    assert_eq!(
+      found::<Owner<4>>(&h, h.children_of(player)[0]),
+      Some(score.id)
+    );
+    assert_eq!(found::<Owner<4>>(&h, game), Some(score.id));
+  }
+
+  #[test]
+  fn a_private_child_is_still_only_found_under_its_parent() {
+    let mut h = Harness::new();
+    let game = h.spawn(Owner::<1>);
+    let other = h.spawn(Owner::<2>);
+    h.spawn_under(Some(game), Owner::<4>);
+
+    assert_eq!(found::<Owner<4>>(&h, other), None);
+  }
+
+  #[test]
+  fn a_public_child_is_found_one_level_up_unless_its_parent_is_public_too() {
+    let mut h = Harness::new();
+    let top = h.spawn(Owner::<1>);
+    let other = h.spawn(Owner::<2>);
+    let private_parent = h.spawn_under(Some(top), Owner::<3>);
+    let public_parent = spawn_public(&mut h, top, Owner::<4>);
+
+    let under_private = spawn_public(&mut h, private_parent, Owner::<5>);
+    let under_public = spawn_public(&mut h, public_parent, Owner::<6>);
+
+    assert_eq!(found::<Owner<5>>(&h, top), Some(under_private.id));
+    assert_eq!(
+      found::<Owner<5>>(&h, other),
+      None,
+      "its parent isn't found there"
+    );
+    assert_eq!(found::<Owner<6>>(&h, other), Some(under_public.id));
+  }
+
+  #[test]
+  fn a_nearer_system_is_found_before_a_public_one_further_up() {
+    let mut h = Harness::new();
+    let game = h.spawn(Owner::<1>);
+    let other = h.spawn(Owner::<2>);
+    let public = spawn_public(&mut h, game, Owner::<4>);
+    let own = h.spawn_under(Some(other), Owner::<4>);
+
+    assert_eq!(found::<Owner<4>>(&h, other), Some(own.id));
+    assert_eq!(found::<Owner<4>>(&h, game), Some(public.id));
+  }
+
+  #[test]
+  fn a_public_child_is_refused_where_one_of_its_type_is_already_found() {
+    let mut h = Harness::new();
+    let game = h.spawn(Owner::<1>);
+    let other = h.spawn(Owner::<2>);
+    let top = h.spawn(Owner::<4>);
+
+    // beside a top-level one
+    let refused = spawn_public(&mut h, game, Owner::<4>);
+    assert!(!h.groups.contains_system(refused));
+    assert_eq!(found::<Owner<4>>(&h, other), Some(top.id));
+
+    // beside another parent's public one
+    let first = spawn_public(&mut h, game, Owner::<5>);
+    let second = spawn_public(&mut h, other, Owner::<5>);
+    assert!(!h.groups.contains_system(second));
+    assert_eq!(found::<Owner<5>>(&h, other), Some(first.id));
+  }
+
+  #[test]
+  fn a_system_is_refused_where_a_public_one_of_its_type_is_found() {
+    let mut h = Harness::new();
+    let game = h.spawn(Owner::<1>);
+    let public = spawn_public(&mut h, game, Owner::<4>);
+
+    assert!(h.spawn_system(Owner::<4>.into(), None).is_none());
+    assert_eq!(found::<Owner<4>>(&h, game), Some(public.id));
+  }
+
+  #[test]
+  fn a_despawned_public_child_is_no_longer_found() {
+    let mut h = Harness::new();
+    let game = h.spawn(Owner::<1>);
+    let other = h.spawn(Owner::<2>);
+    let public = spawn_public(&mut h, game, Owner::<4>);
+
+    h.despawn_system(public, DespawnCause::Itself);
+    assert_eq!(found::<Owner<4>>(&h, other), None);
+    assert!(
+      h.spawn_system(Owner::<4>.into(), None).is_some(),
+      "its place is free"
+    );
+  }
+
+  #[test]
+  fn a_public_child_goes_with_its_parent() {
+    let mut h = Harness::new();
+    let game = h.spawn(Owner::<1>);
+    let other = h.spawn(Owner::<2>);
+    spawn_public(&mut h, game, Owner::<4>);
+
+    h.despawn_system(game, DespawnCause::Itself);
+    assert_eq!(found::<Owner<4>>(&h, other), None);
+  }
+
+  #[test]
+  fn what_replaces_a_public_child_is_found_where_it_was() {
+    let mut h = Harness::new();
+    let game = h.spawn(Owner::<1>);
+    let other = h.spawn(Owner::<2>);
+    let public = spawn_public(&mut h, game, Owner::<4>);
+
+    h.replace_system(public, Owner::<5>.into());
+    assert_eq!(found::<Owner<4>>(&h, other), None);
+    assert_eq!(
+      found::<Owner<5>>(&h, other),
+      Some(h.children_of(game)[0].id)
+    );
+  }
+
+  trait Named {
+    fn name(&self) -> &'static str;
+  }
+
+  struct Provider;
+
+  impl System for Provider {
+    fn provides(provides: &mut Provides<Self>) {
+      provides.add::<dyn Named>(|s| s);
+    }
+  }
+
+  impl Named for Provider {
+    fn name(&self) -> &'static str {
+      "provider"
+    }
+  }
+
+  #[test]
+  fn a_public_child_is_found_by_a_trait_it_provides() {
+    let mut h = Harness::new();
+    let game = h.spawn(Owner::<1>);
+    let other = h.spawn(Owner::<2>);
+    spawn_public(&mut h, game, Provider);
+
+    let ctx = h.service_context().for_system(other);
+    let name = ctx.systems.get_dyn::<dyn Named>().map(|named| named.name());
+    assert_eq!(name, Some("provider"));
   }
 
   #[test]

@@ -34,6 +34,8 @@ pub enum TraceEvent {
     active: bool,
     /// Whether it's a `Group`, in which case `name` is the group's own name
     group: bool,
+    /// Whether it was spawned public, so it's found wherever its parent is
+    public: bool,
     /// What it's for, from [`System::description`](crate::systems::System::description)
     description: Option<&'static str>,
   },

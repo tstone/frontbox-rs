@@ -232,11 +232,10 @@ impl RunLoop {
         return ControlFlow::Break(scope);
       }
       AppMessage::SpawnSystem(parent, system) => {
-        if self.groups.contains_system(parent) {
-          self.spawn_system(system.to_system_container(), Some(parent));
-        } else {
-          log::warn!(target: "frontbox::systems", "System {} spawned a child after it was despawned, ignored", parent.id);
-        }
+        self.spawn_child(parent, system, false);
+      }
+      AppMessage::SpawnPublicSystem(parent, system) => {
+        self.spawn_child(parent, system, true);
       }
       // Routines hear about despawns and activity changes here, after the change, rather than through a message of
       // their own, so they see it in queue order: a system deactivated and then reactivated still ends a step.

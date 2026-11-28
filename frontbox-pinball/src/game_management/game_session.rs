@@ -1,15 +1,15 @@
 /// Who is playing the game in progress: its players, the teams they're on, and who is up. Kept by the game manager,
 /// and read with `GameManager::session`.
 ///
-/// Every player is on a team, and a score belongs to a team: a player's score is their team's. In a game where
-/// everyone plays for themselves, each player is the only one on their team. Players and teams are numbered from 0,
-/// in the order they were added.
-#[derive(Debug, Clone, PartialEq)]
+/// Every player is on a team, and a score belongs to a team: a player's score is their team's, which `ScoreSystem`
+/// keeps. In a game where everyone plays for themselves, each player is the only one on their team. Players and teams
+/// are numbered from 0, in the order they were added.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameSession {
   max_players: u8,
   current_player: u8,
   players: Vec<Player>,
-  teams: Vec<Team>,
+  team_count: u8,
 }
 
 impl GameSession {
@@ -19,7 +19,7 @@ impl GameSession {
       max_players,
       current_player: 0,
       players: Vec::new(),
-      teams: Vec::new(),
+      team_count: 0,
     }
   }
 
@@ -28,20 +28,16 @@ impl GameSession {
     &self.players
   }
 
-  pub fn teams(&self) -> &[Team] {
-    &self.teams
-  }
-
   pub fn player(&self, player_index: u8) -> Option<&Player> {
     self.players.get(player_index as usize)
   }
 
-  pub fn team(&self, team_index: u8) -> Option<&Team> {
-    self.teams.get(team_index as usize)
-  }
-
   pub fn player_count(&self) -> u8 {
     self.players.len() as u8
+  }
+
+  pub fn team_count(&self) -> u8 {
+    self.team_count
   }
 
   pub fn max_players(&self) -> u8 {
@@ -63,34 +59,6 @@ impl GameSession {
     self
       .player(self.current_player)
       .map_or(0, |player| player.turn)
-  }
-
-  pub fn current_player_score(&self) -> Option<u64> {
-    self.player_score(self.current_player)
-  }
-
-  /// What points are multiplied by for the team that's up. 1.0 unless it was set.
-  pub fn current_multiplier(&self) -> f32 {
-    self
-      .current_team()
-      .and_then(|team| self.team(team))
-      .map_or(1.0, |team| team.multiplier)
-  }
-
-  /// The player's score, which is their team's
-  pub fn player_score(&self, player_index: u8) -> Option<u64> {
-    self.team_score(self.player(player_index)?.team)
-  }
-
-  /// Each player's score, in player order
-  pub fn player_scores(&self) -> Vec<u64> {
-    (0..self.player_count())
-      .filter_map(|player| self.player_score(player))
-      .collect()
-  }
-
-  pub fn team_score(&self, team_index: u8) -> Option<u64> {
-    Some(self.team(team_index)?.score)
   }
 
   /// The players on a team, in player order
@@ -116,12 +84,9 @@ impl GameSession {
 
   /// Adds a player, on a new team of their own. Returns the player's index.
   pub(crate) fn add_player(&mut self) -> u8 {
-    self.teams.push(Team {
-      score: 0,
-      multiplier: 1.0,
-    });
+    self.team_count += 1;
     self.players.push(Player {
-      team: self.teams.len() as u8 - 1,
+      team: self.team_count - 1,
       turn: 0,
       extra_balls: 0,
       extra_balls_granted: 0,
@@ -143,12 +108,6 @@ impl GameSession {
     if let Some(player) = self.players.get_mut(self.current_player as usize) {
       player.turn += 1;
     }
-  }
-
-  /// The team that's up, to change its score or multiplier
-  pub(crate) fn current_team_mut(&mut self) -> Option<&mut Team> {
-    let team = self.current_team()?;
-    self.teams.get_mut(team as usize)
   }
 
   pub(crate) fn grant_extra_ball(&mut self, player_index: u8) {
@@ -183,14 +142,6 @@ pub struct Player {
   pub extra_balls_granted: u8,
 }
 
-/// One team in a [`GameSession`]: the players who share a score
-#[derive(Debug, Clone, PartialEq)]
-pub struct Team {
-  pub score: u64,
-  /// What points are multiplied by as they're added. 1.0 unless it was set.
-  pub multiplier: f32,
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -207,21 +158,9 @@ mod tests {
   fn each_player_added_is_on_a_team_of_their_own() {
     let session = session(3);
     assert_eq!(session.player_count(), 3);
-    assert_eq!(session.teams().len(), 3);
+    assert_eq!(session.team_count(), 3);
     assert_eq!(session.player(2).unwrap().team, 2);
     assert_eq!(session.players_on_team(1), vec![1]);
-  }
-
-  #[test]
-  fn a_players_score_is_their_teams() {
-    let mut session = session(2);
-    session.advance_turn();
-    session.current_team_mut().unwrap().score = 500;
-    assert_eq!(session.player_score(1), Some(500));
-    assert_eq!(session.current_player_score(), Some(500));
-    assert_eq!(session.team_score(1), Some(500));
-    assert_eq!(session.player_scores(), vec![0, 500]);
-    assert_eq!(session.player_score(2), None, "nobody is player 3");
   }
 
   #[test]
@@ -257,7 +196,5 @@ mod tests {
     assert_eq!(session.current_player(), 0);
     assert_eq!(session.current_player_turn(), 0);
     assert_eq!(session.current_team(), None);
-    assert_eq!(session.current_player_score(), None);
-    assert_eq!(session.current_multiplier(), 1.0);
   }
 }

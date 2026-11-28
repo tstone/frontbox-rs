@@ -1,11 +1,6 @@
-use std::collections::VecDeque;
-use std::time::Instant;
-
 use frontbox_core::prelude::*;
 
-use crate::ball_management::{
-  BallEnteredPlay, BallManagerExt, BallSearchFailed, BallsExitedPlay, Launch,
-};
+use crate::ball_management::BallManagerExt;
 use crate::*;
 
 /// The game type registered unless `game_types` names others
@@ -15,41 +10,28 @@ static PLAYER_GROUP_NAMES: [&str; 6] = [
   "player1", "player2", "player3", "player4", "player5", "player6",
 ];
 
-/// How often an active turn checks for no ball in play without a drain having been reported
-const IN_PLAY_CHECK_INTERVAL: Duration = Duration::from_secs(1);
-/// CompetitiveGame manages the game state against players competing against each other
+/// CompetitiveGame runs a game of players competing against each other, taking turns
 ///
 ///   1. Systems are organized by player, so that each player can have their own set of systems that are active only during their turn.
-///   2. Player turn management
-///   3. Start game management
+///   2. Who is up: the next player in order, or the same one again on an extra ball
+///   3. Starting and ending the game
+///
+/// It spawns two children that do the rest: a `TurnSystem`, which runs each turn, and a `ScoreSystem`, which keeps the
+/// scores. The `ScoreSystem` is public, so every system finds it.
 ///
 /// ## Outputs
 /// When the first player is added, the game starts:
 /// - Routine: `GameStarting` - Started at the root. The first turn begins on its `RoutineCompleted`, and players can
 ///   still be added while it runs.
 ///
-/// Each turn goes through these, in order. Only the current player's group is active while they run, so participants
-/// in the player template take a step for that player only.
-/// - Routine: `TurnStarting` - Started at the start of a player's turn, once their group is active. The ball is ejected
-///   on its `RoutineCompleted`, so participants can hold the serve (e.g. a player-up display). A served ball that
-///   drains before the turn goes active is served again.
-/// - Event: `TurnActive` - Emitted once per turn, when the served ball enters play (`BallEnteredPlay`), or on the first
-///   ball in play switch hit, whichever comes first.
-/// - Routine: `BallDraining` - Started for each drain (`BallsExitedPlay`), so its participants can save the ball. A
-///   participant halting it saves the drain. A drain while another is being decided waits its turn. Also started if
-///   nothing is in play or held for a couple of seconds and no drain was reported, so a ball that never made it into
-///   play (e.g. a failed trough eject) can't leave the turn stuck.
-/// - A lost ball (`BallSearchFailed` with nothing left in play) is replaced from the trough during a turn, and isn't
-///   waited for after one.
-/// - A drain while the coin door is open (`CoinDoor`) starts no `BallDraining`, with
-///   `configs::IGNORE_DRAINS_WITH_COIN_DOOR_OPEN`: the ball is put back into play, as it was most likely an operator
-///   taking out a stuck ball.
-/// - Routine: `TurnEnding` - Started once a drain that left no ball in play completes without being halted, or at once
-///   on a tilt (`tilt`, `TurnEndReason::Tilted`). Modes clean up on its `RoutineStarted`. Once it completes and no ball
-///   is left in play, the turn advances: to the same player, if they have an extra ball to use
-///   (`TurnStartReason::ExtraBall`), otherwise to the next player.
+/// For each turn, the current player's group is activated and the `TurnSystem` is started, so only that player's
+/// systems take part in the turn's routines (`TurnStarting`, `BallDraining`, `TurnEnding`). See `TurnSystem` for what
+/// a turn goes through. A tilt (`tilt`) ends it at once, with `TurnEndReason::Tilted`.
 ///
-/// Once the last turn's `TurnEnding` completes, or the game is quit (`quit_game`, also on a slam tilt), play is over:
+/// On `TurnCompleted` the turn advances: to the same player, if they have an extra ball to use
+/// (`TurnStartReason::ExtraBall`), otherwise to the next player.
+///
+/// Once the last turn has completed, or the game is quit (`quit_game`, also on a slam tilt), play is over:
 /// - Routine: `GameEnding` - Started at the root. The game stays started while it runs, so its participants
 ///   (high-score entry, say) can take their time without a new game starting.
 /// The game ends on `GameEnding`'s `RoutineCompleted`: the player groups are despawned and the states reset before
@@ -63,7 +45,7 @@ const IN_PLAY_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 /// Machine-wide, so every system reads them:
 /// - `GamePhase` - Starting while `GameStarting` runs, then Active until play is over, then Ending while `GameEnding`
 ///   runs.
-/// - `TurnPhase` - The current turn's Starting, Active, and Ending.
+/// - `TurnPhase` - Set by its `TurnSystem`: the current turn's Starting, Active, and Ending.
 ///
 /// ## Requires
 /// - A `MachineCoordinator` and a `BallManager` at the root
@@ -71,34 +53,16 @@ pub struct CompetitiveGame {
   /// This is the template to spin up a new group for the player
   systems_template: Vec<ChildSystemContainer>,
   max_players: u8,
+  /// Handed to the `TurnSystem` as it's spawned
   ball_in_play_switches: SwitchQ,
   /// The names of the game types this runs, registered to the coordinator
   game_types: Vec<&'static str>,
   session: Option<GameSession>,
-  /// The phase of the current turn. Kept here as well as set as a state, since a state reads as its old value until the
-  /// run loop gets to it.
-  turn_phase: TurnPhase,
   /// The id of each player's `Group`, a child of this system, by player index
   player_groups: Vec<u64>,
   handle: SystemHandle,
-  /// When the current turn became active, for `metrics::BALL_TIME`
-  turn_active_at: Option<Instant>,
-  /// Whether this turn's ball has been ejected. Until it has, nothing can make the turn active.
-  ball_served: bool,
-  /// Whether a `BallDraining` routine is running
-  draining: bool,
-  /// Drains waiting for the one being decided, oldest first
-  pending_drains: VecDeque<BallDraining>,
-  /// Whether the current turn was tilted. Points are ignored until the next turn.
-  tilted: bool,
-  /// Whether `TurnEnding` has completed, and the turn advances once no ball is left in play
-  waiting_for_balls: bool,
-  /// While the turn is active, the timer that checks for no ball in play without a drain having been reported
-  in_play_check_timer: Option<u64>,
-  /// Whether the last of those checks found no ball in play
-  found_no_ball_in_play: bool,
-  /// The phase of the game, kept here for the same reason as `turn_phase`. While it's `Starting` or `Ending`, no turn
-  /// moves on.
+  /// The phase of the game. Kept here as well as set as a state, since a state reads as its old value until the run
+  /// loop gets to it. Turns only move on while it's `Active`.
   game_phase: GamePhase,
 }
 
@@ -119,17 +83,8 @@ impl CompetitiveGame {
       ball_in_play_switches,
       game_types: vec![STANDARD_GAME_TYPE],
       session: None,
-      turn_phase: TurnPhase::None,
       player_groups: Vec::new(),
       handle: SystemHandle::default(),
-      turn_active_at: None,
-      ball_served: false,
-      draining: false,
-      pending_drains: VecDeque::new(),
-      tilted: false,
-      waiting_for_balls: false,
-      in_play_check_timer: None,
-      found_no_ball_in_play: false,
       game_phase: GamePhase::None,
     }
   }
@@ -170,39 +125,30 @@ impl CompetitiveGame {
     self.start_turn(TurnStartReason::Ordered, ctx);
   }
 
+  /// Whoever is up plays a turn: their group goes active, and the `TurnSystem` runs it
   fn start_turn(&mut self, reason: TurnStartReason, ctx: &ServiceContext) {
     let ctx = &ctx.for_system(self.handle);
-    let player = self.session.as_ref().unwrap().current_player();
+    let session = self.session.as_ref().unwrap();
+    let player = session.current_player();
 
     ctx.systems.activate(self.player_groups[player as usize]);
     ctx.metrics.set_player(player);
     ctx.metrics.inc(&metrics::TURNS_PLAYED);
 
-    log::info!(target: "frontbox::game_manager", "Transitioning current turn to starting");
-    self.set_turn_phase(TurnPhase::Starting, ctx.into());
-    self.ball_served = false;
-    self.draining = false;
-    self.pending_drains.clear();
-    self.tilted = false;
-    self.waiting_for_balls = false;
-    let session = self.session.as_ref().unwrap();
-    // the player's group is active by now, so its systems are the participants
-    ctx.routines.start(TurnStarting {
-      current_player: session.current_player(),
-      turn: session.current_player_turn(),
-      reason,
-    });
-
-    ctx.emit(Synchronize);
-  }
-
-  fn set_turn_phase(&mut self, turn_phase: TurnPhase, ctx: &ServiceContext) {
-    let ctx = &ctx.for_system(self.handle);
-    if turn_phase != TurnPhase::Active {
-      ctx.timers.cancel(self.in_play_check_timer.take());
+    if let Some(team) = session.current_team() {
+      ctx
+        .systems
+        .with::<ScoreSystem, _>(|score| score.set_team_up(team));
     }
-    self.turn_phase = turn_phase;
-    ctx.states.set(turn_phase);
+    let turn = Turn {
+      player,
+      number: session.current_player_turn(),
+      reason,
+    };
+    // the player's group is active by now, so its systems are the participants in the turn's routines
+    ctx
+      .systems
+      .with::<TurnSystem, _>(|turns| turns.start(turn, ctx.into()));
   }
 
   fn set_game_phase(&mut self, game_phase: GamePhase, ctx: &ServiceContext) {
@@ -214,137 +160,6 @@ impl CompetitiveGame {
     self.session.is_some()
   }
 
-  fn serve_ball(&mut self, ctx: &ServiceContext) {
-    log::info!(target: "frontbox::game_manager", "Serving the ball");
-    self.ball_served = true;
-    let ctx = &ctx.for_system(self.handle);
-    if let Some(mut ball_manager) = ctx.ball_manager() {
-      ball_manager.eject(Launch::Player, ctx.into());
-    }
-  }
-
-  /// The last ball in play was lost (a ball search couldn't find it). The player didn't lose it, so they keep the turn.
-  fn replace_lost_ball(&mut self, ctx: &ServiceContext) {
-    log::info!(target: "frontbox::game_manager", "Last ball in play was lost, putting another into play");
-    let ctx = &ctx.for_system(self.handle);
-    if let Some(mut ball_manager) = ctx.ball_manager() {
-      ball_manager.eject(Launch::Auto, ctx.into());
-    }
-  }
-
-  fn transition_turn_to_active(&mut self, ctx: &ServiceContext) {
-    log::info!(target: "frontbox::game_manager", "Transitioning current turn to active");
-    self.set_turn_phase(TurnPhase::Active, ctx);
-    self.found_no_ball_in_play = false;
-    self.in_play_check_timer = Some(
-      ctx
-        .for_system(self.handle)
-        .timers
-        .start(CheckBallsInPlay, Timer::Forever(IN_PLAY_CHECK_INTERVAL)),
-    );
-    let session = self.session.as_ref().unwrap();
-    self.turn_active_at = Some(Instant::now());
-    ctx.for_system(self.handle).emit(TurnActive::new(
-      session.current_player(),
-      session.current_player_turn(),
-    ));
-  }
-
-  /// Balls left play. The routine's participants decide whether the drain stands; one that's already being decided
-  /// goes first, as only one routine of a type runs at a time.
-  fn drained(&mut self, count: u8, in_play: u8, ctx: &ServiceContext) {
-    let ctx = &ctx.for_system(self.handle);
-    if ctx.states.is(CoinDoor::Open) && ctx.config.get(&configs::IGNORE_DRAINS_WITH_COIN_DOOR_OPEN)
-    {
-      log::info!(target: "frontbox::game_manager", "{} ball(s) drained with the coin door open, putting them back into play", count);
-      if let Some(mut ball_manager) = ctx.ball_manager() {
-        ball_manager.eject_many(count, Launch::Auto, ctx.into());
-      }
-      return;
-    }
-
-    let ctx: &ServiceContext = ctx.into();
-    let session = self.session.as_ref().unwrap();
-    let draining = BallDraining {
-      current_player: session.current_player(),
-      turn: session.current_player_turn(),
-      count,
-      in_play,
-    };
-    if self.draining {
-      log::info!(target: "frontbox::game_manager", "{} ball(s) drained while deciding another drain, waiting", count);
-      self.pending_drains.push_back(draining);
-    } else {
-      self.start_ball_draining(draining, ctx);
-    }
-  }
-
-  /// Catches a turn left with no ball without a drain being reported (e.g. its last ball was locked). With no drain
-  /// being decided and no ball on its way into play, finding nothing in play (held balls included) on two checks in a
-  /// row is treated as a drain.
-  fn check_balls_in_play(&mut self, ctx: &ServiceContext) {
-    let none_in_play = !self.draining && self.balls_in_play(ctx) == 0 && !self.ejects_pending(ctx);
-    if none_in_play && self.found_no_ball_in_play {
-      log::warn!(target: "frontbox::game_manager", "No ball in play and no drain reported, treating it as a drain");
-      self.found_no_ball_in_play = false;
-      self.drained(1, 0, ctx);
-    } else {
-      self.found_no_ball_in_play = none_in_play;
-    }
-  }
-
-  fn start_ball_draining(&mut self, draining: BallDraining, ctx: &ServiceContext) {
-    log::info!(target: "frontbox::game_manager", "{} ball(s) drained, {} left in play", draining.count, draining.in_play);
-    self.draining = true;
-    ctx.for_system(self.handle).routines.start(draining);
-  }
-
-  fn drain_decided(&mut self, done: &RoutineCompleted<BallDraining>, ctx: &ServiceContext) {
-    self.draining = false;
-    match done.completion {
-      RoutineCompletion::Halted => {
-        log::info!(target: "frontbox::game_manager", "Drain was saved")
-      }
-      RoutineCompletion::AllSteps if self.balls_in_play(ctx) == 0 && !self.ejects_pending(ctx) => {
-        self.pending_drains.clear();
-        self.transition_turn_to_ending(TurnEndReason::Drained, ctx);
-        return;
-      }
-      // never cancelled
-      RoutineCompletion::AllSteps | RoutineCompletion::Cancelled => {}
-    }
-    if let Some(next) = self.pending_drains.pop_front() {
-      self.start_ball_draining(next, ctx);
-    }
-  }
-
-  fn transition_turn_to_ending(&mut self, reason: TurnEndReason, ctx: &ServiceContext) {
-    log::info!(target: "frontbox::game_manager", "Transitioning current turn to ending ({:?})", reason);
-    self.set_turn_phase(TurnPhase::Ending, ctx);
-    self.cancel_ejects(ctx);
-    if let Some(active_at) = self.turn_active_at.take() {
-      ctx.metrics.record(&metrics::BALL_TIME, active_at.elapsed());
-    }
-    let session = self.session.as_ref().unwrap();
-    ctx.for_system(self.handle).routines.start(TurnEnding {
-      current_player: session.current_player(),
-      turn: session.current_player_turn(),
-      reason,
-    });
-  }
-
-  /// `TurnEnding` completed. The turn advances once no ball is left in play: balls released during the routine, or
-  /// still rolling down after a tilt, are waited for.
-  fn turn_ended(&mut self, ctx: &ServiceContext) {
-    let in_play = self.balls_in_play(ctx);
-    if in_play > 0 {
-      log::info!(target: "frontbox::game_manager", "Waiting for {} ball(s) to leave play before advancing", in_play);
-      self.waiting_for_balls = true;
-    } else {
-      self.advance_turn(ctx);
-    }
-  }
-
   /// Play has stopped: no more balls are launched, and a ball left in the plunge lane serves the next turn
   fn cancel_ejects(&self, ctx: &ServiceContext) {
     let ctx = &ctx.for_system(self.handle);
@@ -353,23 +168,8 @@ impl CompetitiveGame {
     }
   }
 
-  fn balls_in_play(&self, ctx: &ServiceContext) -> u8 {
-    let ctx = &ctx.for_system(self.handle);
-    ctx
-      .ball_manager()
-      .map(|ball_manager| ball_manager.balls_in_play(ctx.into()))
-      .unwrap_or(0)
-  }
-
-  fn ejects_pending(&self, ctx: &ServiceContext) -> bool {
-    ctx
-      .for_system(self.handle)
-      .ball_manager()
-      .is_some_and(|ball_manager| ball_manager.ejects_pending())
-  }
-
+  /// The turn completed: the same player is up again on an extra ball, or the next player is, or the game is over
   fn advance_turn(&mut self, ctx: &ServiceContext) {
-    self.waiting_for_balls = false;
     let max_turn_count = ctx.config.get(&configs::TURN_COUNT);
     let session = if let Some(session) = &mut self.session {
       session
@@ -423,13 +223,9 @@ impl CompetitiveGame {
   fn start_game_ending(&mut self, reason: GameEndReason, ctx: &ServiceContext) {
     log::info!(target: "frontbox::game_manager", "Game ending ({:?})", reason);
     self.set_game_phase(GamePhase::Ending, ctx);
-    self.draining = false;
-    self.pending_drains.clear();
-    self.waiting_for_balls = false;
-    self.turn_active_at = None;
     self.cancel_ejects(ctx);
 
-    let scores = self.scores();
+    let scores = self.scores(ctx);
     for (player, score) in scores.iter().enumerate() {
       ctx
         .metrics
@@ -446,26 +242,33 @@ impl CompetitiveGame {
   /// `GameEnding` completed: the game is over. The coordinator waits for any balls still in play.
   fn end_game(&mut self, ctx: &ServiceContext) {
     log::info!(target: "frontbox::game_manager", "Game ended");
+    let sys_ctx = &ctx.for_system(self.handle);
     for group in self.player_groups.drain(..) {
-      ctx.for_system(self.handle).systems.despawn(group);
+      sys_ctx.systems.despawn(group);
     }
     self.session = None;
+    sys_ctx.systems.with::<ScoreSystem, _>(ScoreSystem::reset);
     self.set_game_phase(GamePhase::None, ctx);
-    self.set_turn_phase(TurnPhase::None, ctx);
+    sys_ctx
+      .systems
+      .with::<TurnSystem, _>(|turns| turns.clear(ctx));
   }
 
-  /// The team that's up, to change its score or multiplier
-  fn current_team_mut(&mut self) -> Option<&mut Team> {
-    self.session.as_mut()?.current_team_mut()
-  }
-
-  /// Each player's score, in player order
-  fn scores(&self) -> Vec<u64> {
-    self
-      .session
-      .as_ref()
-      .map(GameSession::player_scores)
-      .unwrap_or_default()
+  /// Each player's score, in player order: their team's
+  fn scores(&self, ctx: &ServiceContext) -> Vec<u64> {
+    let Some(session) = &self.session else {
+      return Vec::new();
+    };
+    let team_scores = ctx
+      .for_system(self.handle)
+      .systems
+      .with::<ScoreSystem, _>(|score| score.scores())
+      .unwrap_or_default();
+    session
+      .players()
+      .iter()
+      .map(|player| team_scores.get(player.team as usize).copied().unwrap_or(0))
+      .collect()
   }
 }
 
@@ -480,6 +283,11 @@ impl System for CompetitiveGame {
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
     self.handle = ctx.handle();
+    ctx
+      .systems
+      .spawn(TurnSystem::new(self.ball_in_play_switches.clone()));
+    // public, as systems all over the app score
+    ctx.systems.spawn_public(ScoreSystem::new());
     for name in &self.game_types {
       ctx.register_activity(Activity::Game(name));
     }
@@ -491,63 +299,18 @@ impl System for CompetitiveGame {
         if event.is::<RoutineCompleted<GameStarting>>() {
           self.start_first_turn(ctx.into());
         }
-        return;
       }
       GamePhase::Ending => {
-        // routines still running after a quit complete on their own, and are ignored
         if event.is::<RoutineCompleted<GameEnding>>() {
           self.end_game(ctx.into());
         }
-        return;
       }
-      GamePhase::None | GamePhase::Active => {}
-    }
-
-    match self.turn_phase {
-      TurnPhase::None => {}
-      TurnPhase::Starting if !self.ball_served => {
-        if event.is::<RoutineCompleted<TurnStarting>>() {
-          self.serve_ball(ctx.into());
-        }
-      }
-      TurnPhase::Starting => {
-        if event.is::<BallEnteredPlay>() {
-          log::debug!(target: "frontbox::game_manager", "Active caused by ball entering play");
-          self.transition_turn_to_active(ctx.into());
-        } else if let Some(e) = event.downcast_ref::<SwitchClosed>()
-          && self.ball_in_play_switches.matches(&e.switch)
-        {
-          log::debug!(target: "frontbox::game_manager", "Active caused by switch: {}", e.switch.name);
-          self.transition_turn_to_active(ctx.into());
-        } else if is_last_ball_gone(event) {
-          // The served ball came back before the turn went active (e.g. straight down the drain from a weak plunge), or
-          // was lost
-          log::info!(target: "frontbox::game_manager", "Served ball gone before the turn went active, serving again");
-          self.serve_ball(ctx.into());
-        }
-      }
-      TurnPhase::Active => {
-        if let Some(BallsExitedPlay { count, in_play }) = event.downcast_ref::<BallsExitedPlay>() {
-          self.drained(*count, *in_play, ctx.into());
-        } else if let Some(done) = event.downcast_ref::<RoutineCompleted<BallDraining>>() {
-          self.drain_decided(done, ctx.into());
-        } else if event.is::<CheckBallsInPlay>() {
-          self.check_balls_in_play(ctx.into());
-        } else if let Some(BallSearchFailed { in_play: 0, .. }) =
-          event.downcast_ref::<BallSearchFailed>()
-          && !self.draining
-        {
-          self.replace_lost_ball(ctx.into());
-        }
-      }
-      TurnPhase::Ending => {
-        // drains while the turn is ending (balls rolling down after a tilt) start no BallDraining: they can't be saved
-        if event.is::<RoutineCompleted<TurnEnding>>() {
-          self.turn_ended(ctx.into());
-        } else if is_last_ball_gone(event) && self.waiting_for_balls {
+      GamePhase::Active => {
+        if event.is::<TurnCompleted>() {
           self.advance_turn(ctx.into());
         }
       }
+      GamePhase::None => {}
     }
   }
 }
@@ -588,6 +351,10 @@ impl GameManager for CompetitiveGame {
     );
     svc_ctx.systems.deactivate(group);
     self.player_groups.push(group);
+    let team_count = session.team_count();
+    svc_ctx
+      .systems
+      .with::<ScoreSystem, _>(|score| score.set_team_count(team_count));
     svc_ctx.emit(PlayerAdded);
     true
   }
@@ -623,7 +390,9 @@ impl GameManager for CompetitiveGame {
     // quit during GameStarting: no turn has begun, so there's none to end
     if self.game_phase == GamePhase::Active {
       // the turn is over without a TurnEnding; its group's systems stop as it deactivates
-      self.set_turn_phase(TurnPhase::Ending, ctx.into());
+      ctx
+        .systems
+        .with::<TurnSystem, _>(|turns| turns.abort(ctx.into()));
       ctx.systems.deactivate(self.player_groups[player as usize]);
       ctx.metrics.flush();
     }
@@ -631,12 +400,13 @@ impl GameManager for CompetitiveGame {
   }
 
   fn tilt(&mut self, ctx: &ServiceContext) {
-    let playing = match self.turn_phase {
-      TurnPhase::Starting => self.ball_served,
-      TurnPhase::Active => true,
-      TurnPhase::None | TurnPhase::Ending => false,
-    };
-    if self.game_phase != GamePhase::Active || !playing {
+    let ctx = &ctx.for_system(self.handle);
+    let playing = self.game_phase == GamePhase::Active
+      && ctx
+        .systems
+        .with::<TurnSystem, _>(|turns| turns.is_playing())
+        .unwrap_or(false);
+    if !playing {
       log::info!(target: "frontbox::game_manager", "Tilt while no ball is being played, ignored");
       return;
     }
@@ -646,14 +416,13 @@ impl GameManager for CompetitiveGame {
 
     log::info!(target: "frontbox::game_manager", "Player {} tilted", player + 1);
     ctx.metrics.inc(&metrics::TILTS);
-    self.tilted = true;
-    // a drain being decided completes on its own, and is ignored as the turn is ending
-    self.draining = false;
-    self.pending_drains.clear();
-    ctx.for_system(self.handle).emit(PlayerTilted {
+    ctx.systems.with::<ScoreSystem, _>(ScoreSystem::set_tilted);
+    ctx.emit(PlayerTilted {
       player_index: player,
     });
-    self.transition_turn_to_ending(TurnEndReason::Tilted, ctx);
+    ctx
+      .systems
+      .with::<TurnSystem, _>(|turns| turns.end(TurnEndReason::Tilted, ctx.into()));
   }
 
   fn add_player_system(&mut self, system: ChildSystemContainer) {
@@ -666,38 +435,6 @@ impl GameManager for CompetitiveGame {
 
   fn player_group(&self, player: u8) -> Option<u64> {
     self.player_groups.get(player as usize).copied()
-  }
-
-  fn clear_multiplier(&mut self) {
-    if let Some(team) = self.current_team_mut() {
-      team.multiplier = 1.0;
-    }
-  }
-
-  fn set_multiplier(&mut self, multiplier: f32) {
-    if let Some(team) = self.current_team_mut() {
-      team.multiplier = multiplier;
-    }
-  }
-
-  fn add_points(&mut self, points: u64, ctx: &ServiceContext) {
-    if self.tilted {
-      log::debug!(target: "frontbox::game_manager", "{} points ignored, the turn was tilted", points);
-      return;
-    }
-    let Some(session) = &mut self.session else {
-      return;
-    };
-    let player = session.current_player();
-    if let Some(team) = session.current_team_mut() {
-      // f64 holds integers exactly up to 2^53, so an award isn't rounded at a multiplier of 1.0
-      let points_received = (points as f64 * team.multiplier as f64) as u64;
-      team.score = team.score.saturating_add(points_received);
-
-      ctx
-        .for_system(self.handle)
-        .emit(PointsAdded::new(player, points_received, team.score));
-    }
   }
 
   fn grant_extra_ball(&mut self, ctx: &ServiceContext) -> bool {
@@ -727,29 +464,11 @@ impl GameManager for CompetitiveGame {
   }
 }
 
-/// No ball is left in play: the last one drained, or was lost
-pub(crate) fn is_last_ball_gone(event: &dyn Event) -> bool {
-  matches!(
-    event.downcast_ref::<BallsExitedPlay>(),
-    Some(BallsExitedPlay { in_play: 0, .. })
-  ) || matches!(
-    event.downcast_ref::<BallSearchFailed>(),
-    Some(BallSearchFailed { in_play: 0, .. })
-  )
-}
-
-// -- Signals --
-
-#[derive(serde::Serialize, Event)]
-struct CheckBallsInPlay;
-
 #[cfg(test)]
 mod tests {
-  use std::sync::Arc;
-  use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-
   use super::*;
-  use crate::ball_management::{BallManager, LaunchMethod};
+  use crate::ball_management::{BallEnteredPlay, BallsExitedPlay, LaunchMethod};
+  use crate::game_management::fake_balls::FakeBalls;
 
   fn done<E: Event>(routine: E, completion: RoutineCompletion) -> RoutineCompleted<E> {
     RoutineCompleted {
@@ -758,78 +477,19 @@ mod tests {
     }
   }
 
+  /// A game with its `TurnSystem` and `ScoreSystem` beside it, where it finds them. Events aren't delivered, so a test
+  /// hands each system what it would hear.
   struct Fixture {
     game: CompetitiveGame,
     ctx: TestContext,
-    /// What `FakeBalls` reports as in play
-    in_play: Arc<AtomicU8>,
-    /// What `FakeBalls` reports for `ejects_pending`
-    ejects_pending: Arc<AtomicBool>,
-  }
-
-  /// Ball management that only reports the balls in play it's told
-  struct FakeBalls {
-    in_play: Arc<AtomicU8>,
-    ejects_pending: Arc<AtomicBool>,
-  }
-
-  impl System for FakeBalls {
-    fn provides(provides: &mut Provides<Self>) {
-      provides.add::<dyn BallManager>(|s| s);
-    }
-  }
-
-  impl BallManager for FakeBalls {
-    fn eject(&mut self, _launch: Launch, _ctx: &ServiceContext) -> u64 {
-      0
-    }
-    fn eject_many(&mut self, _count: u8, _launch: Launch, _ctx: &ServiceContext) -> u64 {
-      0
-    }
-    fn can_auto_launch(&self) -> bool {
-      true
-    }
-    fn cancel_ejects(&mut self, _ctx: &ServiceContext) {}
-    fn ejects_pending(&self) -> bool {
-      self.ejects_pending.load(Ordering::SeqCst)
-    }
-    fn balls_in_play(&self, _ctx: &ServiceContext) -> u8 {
-      self.in_play.load(Ordering::SeqCst)
-    }
-    fn is_ball_in_plunge_lane(&self, _ctx: &ServiceContext) -> bool {
-      false
-    }
-    fn establish_ball_count(&mut self, _ctx: &ServiceContext) {}
-    fn remove_missing_ball(&mut self, _ctx: &ServiceContext) {}
-    fn balls_missing(&self, _ctx: &ServiceContext) -> u8 {
-      0
-    }
-    fn set_balls_held(&mut self, _holder: u64, _count: u8, _ctx: &ServiceContext) {}
-    fn balls_held(&self) -> u8 {
-      0
-    }
-    fn set_balls_locked(&mut self, _locker: u64, _count: u8, _ctx: &ServiceContext) {}
-    fn balls_locked(&self) -> u8 {
-      0
-    }
+    turns: SystemHandle,
   }
 
   impl Fixture {
     /// A one-player game of `turns` turns, with the first turn's ball in play
     fn playing(turns: u8) -> Self {
       let mut f = Self::started(turns);
-      f.event(done(
-        TurnStarting {
-          current_player: 0,
-          turn: 0,
-          reason: TurnStartReason::Ordered,
-        },
-        RoutineCompletion::AllSteps,
-      ));
-      f.event(BallEnteredPlay {
-        method: LaunchMethod::Manual,
-        in_play: 1,
-      });
+      f.serve();
       f.ctx.routines_started();
       f
     }
@@ -845,67 +505,76 @@ mod tests {
     fn starting(max_players: u8, turns: u8) -> Self {
       let mut ctx = TestContext::default();
       ctx.svc_ctx().config.set(&configs::TURN_COUNT, turns);
-      let in_play = Arc::new(AtomicU8::new(0));
-      let ejects_pending = Arc::new(AtomicBool::new(false));
-      ctx.insert_system(FakeBalls {
-        in_play: in_play.clone(),
-        ejects_pending: ejects_pending.clone(),
-      });
+      ctx.insert_system(FakeBalls::default());
+      let turns = ctx.insert_system(TurnSystem::new(SwitchQ::names([])));
+      ctx.insert_system(ScoreSystem::new());
+      {
+        // spawned, so the states it sets are kept
+        let turns_ctx = ctx.svc_ctx().for_system(turns);
+        turns_ctx
+          .systems
+          .expect::<TurnSystem>()
+          .on_spawn(&turns_ctx);
+      }
       let mut game = CompetitiveGame::new(max_players, Vec::new(), SwitchQ::names([]));
       game.on_spawn(&ctx.sys_ctx());
       game.add_player(&ctx.svc_ctx());
-      Self {
-        game,
-        ctx,
-        in_play,
-        ejects_pending,
-      }
+      Self { game, ctx, turns }
     }
 
+    /// What the game hears
     fn event(&mut self, event: impl Event) {
       self.game.on_event(&event, &self.ctx.sys_ctx());
     }
 
-    /// The ball drains without being saved, and the turn's `TurnEnding` completes
-    fn play_out_turn(&mut self) {
+    /// What the `TurnSystem` hears
+    fn turn_event(&mut self, event: impl Event) {
+      let ctx = self.ctx.svc_ctx().for_system(self.turns);
+      ctx.systems.expect::<TurnSystem>().on_event(&event, &ctx);
+    }
+
+    /// The ball of the turn just started is served and enters play
+    fn serve(&mut self) {
       let state = self.game.session().unwrap();
       let (current_player, turn) = (state.current_player(), state.current_player_turn());
-      self.event(BallsExitedPlay {
-        count: 1,
-        in_play: 0,
+      self.turn_event(done(
+        TurnStarting {
+          current_player,
+          turn,
+          reason: TurnStartReason::Ordered,
+        },
+        RoutineCompletion::AllSteps,
+      ));
+      self.turn_event(BallEnteredPlay {
+        method: LaunchMethod::Manual,
+        in_play: 1,
       });
-      self.event(done(
-        BallDraining {
-          current_player,
-          turn,
-          count: 1,
-          in_play: 0,
-        },
-        RoutineCompletion::AllSteps,
-      ));
-      self.complete_turn_ending(TurnEndReason::Drained);
     }
 
-    fn complete_turn_ending(&mut self, reason: TurnEndReason) {
-      let state = self.game.session().unwrap();
-      let (current_player, turn) = (state.current_player(), state.current_player_turn());
-      self.event(done(
-        TurnEnding {
-          current_player,
-          turn,
-          reason,
-        },
-        RoutineCompletion::AllSteps,
-      ));
+    /// The turn completes, as the `TurnSystem` reports once its ball has drained
+    fn play_out_turn(&mut self) {
+      self.complete_turn(TurnEndReason::Drained);
     }
 
-    /// Balls in play, as ball management reports them
-    fn set_in_play(&mut self, in_play: u8) {
-      self.in_play.store(in_play, Ordering::SeqCst);
+    fn complete_turn(&mut self, reason: TurnEndReason) {
+      self.event(TurnCompleted { reason });
     }
 
-    fn set_ejects_pending(&mut self, pending: bool) {
-      self.ejects_pending.store(pending, Ordering::SeqCst);
+    fn is_playing(&self) -> bool {
+      self
+        .ctx
+        .sys_ctx()
+        .systems
+        .expect::<TurnSystem>()
+        .is_playing()
+    }
+
+    fn add_points(&self, points: u64) {
+      self.ctx.sys_ctx().add_points(points);
+    }
+
+    fn score(&self) -> u64 {
+      self.game.scores(&self.ctx.svc_ctx())[0]
     }
 
     /// The reasons of the `TurnEnding` routines started since the last check
@@ -917,10 +586,6 @@ mod tests {
         .filter_map(|routine| routine.downcast_ref::<TurnEnding>())
         .map(|t| t.reason)
         .collect()
-    }
-
-    fn score(&self) -> u64 {
-      self.game.scores()[0]
     }
 
     /// The `GameEnding` routines started since the last check
@@ -943,24 +608,6 @@ mod tests {
         .map(|t| (t.current_player, t.turn, t.reason))
         .collect()
     }
-
-    /// The ball of the turn just started enters play
-    fn serve(&mut self) {
-      let state = self.game.session().unwrap();
-      let (current_player, turn) = (state.current_player(), state.current_player_turn());
-      self.event(done(
-        TurnStarting {
-          current_player,
-          turn,
-          reason: TurnStartReason::Ordered,
-        },
-        RoutineCompletion::AllSteps,
-      ));
-      self.event(BallEnteredPlay {
-        method: LaunchMethod::Manual,
-        in_play: 1,
-      });
-    }
   }
 
   #[test]
@@ -979,7 +626,6 @@ mod tests {
       vec![(0, 0, TurnStartReason::ExtraBall)],
       "same player, same turn number"
     );
-    assert_eq!(f.game.turn_phase, TurnPhase::Starting);
     assert_eq!(f.game.session().unwrap().extra_balls(0), 0);
 
     f.serve();
@@ -1023,6 +669,20 @@ mod tests {
   }
 
   #[test]
+  fn the_next_player_is_up_once_a_turn_completes() {
+    let mut f = Fixture::starting(2, 3);
+    f.game.add_player(&f.ctx.svc_ctx());
+    f.event(done(GameStarting, RoutineCompletion::AllSteps));
+    assert_eq!(f.turn_startings(), vec![(0, 0, TurnStartReason::Ordered)]);
+
+    f.play_out_turn();
+    assert_eq!(f.turn_startings(), vec![(1, 0, TurnStartReason::Ordered)]);
+
+    f.play_out_turn();
+    assert_eq!(f.turn_startings(), vec![(0, 1, TurnStartReason::Ordered)]);
+  }
+
+  #[test]
   fn an_extra_ball_keeps_the_same_player_up() {
     let mut f = Fixture::starting(2, 3);
     f.game.add_player(&f.ctx.svc_ctx());
@@ -1042,11 +702,11 @@ mod tests {
   #[test]
   fn an_extra_ball_granted_while_turn_ending_runs_is_used_for_the_next_turn() {
     let mut f = Fixture::playing(1);
-    f.event(BallsExitedPlay {
+    f.turn_event(BallsExitedPlay {
       count: 1,
       in_play: 0,
     });
-    f.event(done(
+    f.turn_event(done(
       BallDraining {
         current_player: 0,
         turn: 0,
@@ -1055,12 +715,12 @@ mod tests {
       },
       RoutineCompletion::AllSteps,
     ));
-    assert_eq!(f.game.turn_phase, TurnPhase::Ending);
+    assert_eq!(f.turn_endings(), vec![TurnEndReason::Drained]);
 
     assert!(f.game.grant_extra_ball(&f.ctx.svc_ctx()));
-    f.complete_turn_ending(TurnEndReason::Drained);
+    f.play_out_turn();
     assert!(f.game_endings().is_empty());
-    assert_eq!(f.game.turn_phase, TurnPhase::Starting);
+    assert_eq!(f.game.session().unwrap().extra_balls(0), 0);
   }
 
   #[test]
@@ -1088,7 +748,7 @@ mod tests {
   #[test]
   fn the_last_turn_starts_game_ending() {
     let mut f = Fixture::playing(1);
-    f.game.add_points(100, &f.ctx.svc_ctx());
+    f.add_points(100);
     f.play_out_turn();
 
     let endings = f.game_endings();
@@ -1098,13 +758,26 @@ mod tests {
   }
 
   #[test]
+  fn each_player_scores_on_their_own_turn() {
+    let mut f = Fixture::starting(2, 1);
+    f.game.add_player(&f.ctx.svc_ctx());
+    f.event(done(GameStarting, RoutineCompletion::AllSteps));
+    f.add_points(100);
+    f.play_out_turn();
+    f.add_points(30);
+    f.play_out_turn();
+
+    assert_eq!(f.game_endings()[0].scores, vec![100, 30]);
+  }
+
+  #[test]
   fn starting_a_game_starts_game_starting() {
     let mut f = Fixture::starting(1, 1);
     let started = f.ctx.routines_started();
     assert_eq!(started.len(), 1);
     assert!(started[0].is::<GameStarting>());
     assert_eq!(f.game.game_phase, GamePhase::Starting);
-    assert_eq!(f.game.turn_phase, TurnPhase::None);
+    assert!(!f.is_playing());
   }
 
   #[test]
@@ -1114,7 +787,6 @@ mod tests {
 
     f.event(done(GameStarting, RoutineCompletion::AllSteps));
     assert_eq!(f.game.game_phase, GamePhase::Active);
-    assert_eq!(f.game.turn_phase, TurnPhase::Starting);
     let started = f.ctx.routines_started();
     assert_eq!(started.len(), 1);
     assert!(started[0].is::<TurnStarting>());
@@ -1143,7 +815,6 @@ mod tests {
     let endings = f.game_endings();
     assert_eq!(endings.len(), 1);
     assert_eq!(endings[0].reason, GameEndReason::Quit);
-    assert_eq!(f.game.turn_phase, TurnPhase::None);
 
     f.event(done(GameStarting, RoutineCompletion::AllSteps));
     assert!(
@@ -1164,7 +835,27 @@ mod tests {
     let ending = f.game_endings().remove(0);
     f.event(done(ending, RoutineCompletion::AllSteps));
     assert_eq!(f.game.game_phase, GamePhase::None);
-    assert_eq!(f.game.turn_phase, TurnPhase::None);
+  }
+
+  #[test]
+  fn the_phases_and_scores_are_reset_once_the_game_ends() {
+    let mut f = Fixture::started(1);
+    f.serve();
+    f.add_points(100);
+    f.play_out_turn();
+    f.ctx.apply_states();
+    assert!(f.ctx.sys_ctx().states.is(TurnPhase::Active));
+
+    let ending = GameEnding {
+      scores: vec![100],
+      reason: GameEndReason::Completed,
+    };
+    f.event(done(ending, RoutineCompletion::AllSteps));
+    f.ctx.apply_states();
+    let ctx = f.ctx.sys_ctx();
+    assert_eq!(f.game.game_phase, GamePhase::None);
+    assert!(ctx.states.is(TurnPhase::None));
+    assert!(ctx.systems.expect::<ScoreSystem>().scores().is_empty());
   }
 
   #[test]
@@ -1203,7 +894,7 @@ mod tests {
     let endings = f.game_endings();
     assert_eq!(endings.len(), 1);
     assert_eq!(endings[0].reason, GameEndReason::Quit);
-    assert_eq!(f.game.turn_phase, TurnPhase::Ending);
+    assert!(!f.is_playing(), "the turn was aborted");
   }
 
   #[test]
@@ -1212,11 +903,15 @@ mod tests {
     f.game.quit_game(GameEndReason::Quit, &f.ctx.svc_ctx());
     f.ctx.routines_started();
 
-    f.event(BallsExitedPlay {
+    f.turn_event(BallsExitedPlay {
       count: 1,
       in_play: 0,
     });
     assert!(f.ctx.routines_started().is_empty(), "no BallDraining");
+
+    // a turn that completed just as the game was quit
+    f.play_out_turn();
+    assert!(f.turn_startings().is_empty());
   }
 
   #[test]
@@ -1230,97 +925,11 @@ mod tests {
   }
 
   #[test]
-  fn a_drain_while_another_is_being_decided_waits_its_turn() {
-    let mut f = Fixture::playing(3);
-    let draining = |count, in_play| BallDraining {
-      current_player: 0,
-      turn: 0,
-      count,
-      in_play,
-    };
-    let started = |f: &mut Fixture| -> Vec<u8> {
-      f.ctx
-        .routines_started()
-        .iter()
-        .filter_map(|routine| routine.downcast_ref::<BallDraining>().map(|d| d.in_play))
-        .collect()
-    };
-
-    f.event(BallsExitedPlay {
-      count: 1,
-      in_play: 1,
-    });
-    f.event(BallsExitedPlay {
-      count: 1,
-      in_play: 0,
-    });
-    assert_eq!(started(&mut f), vec![1], "the second drain waits");
-
-    f.event(done(draining(1, 1), RoutineCompletion::Halted));
-    assert_eq!(started(&mut f), vec![0]);
-
-    f.event(done(draining(1, 0), RoutineCompletion::AllSteps));
-    assert_eq!(f.game.turn_phase, TurnPhase::Ending);
-  }
-
-  #[test]
-  fn a_queued_drain_does_not_end_the_turn_once_a_save_has_put_a_ball_back() {
-    let mut f = Fixture::playing(3);
-    let draining = |count, in_play| BallDraining {
-      current_player: 0,
-      turn: 0,
-      count,
-      in_play,
-    };
-    f.event(BallsExitedPlay {
-      count: 1,
-      in_play: 1,
-    });
-    f.event(BallsExitedPlay {
-      count: 1,
-      in_play: 0,
-    });
-
-    // the first drain is saved, and its replacement makes it into play before the second is decided
-    f.event(done(draining(1, 1), RoutineCompletion::Halted));
-    f.set_in_play(1);
-    f.event(done(draining(1, 0), RoutineCompletion::AllSteps));
-
-    assert_eq!(f.game.turn_phase, TurnPhase::Active);
-    assert!(f.turn_endings().is_empty());
-  }
-
-  #[test]
-  fn a_drain_does_not_end_the_turn_while_a_ball_is_on_its_way_into_play() {
-    let mut f = Fixture::playing(3);
-    f.event(BallsExitedPlay {
-      count: 1,
-      in_play: 0,
-    });
-
-    // e.g. multiball balls requested but not yet out of the trough
-    f.set_ejects_pending(true);
-    f.event(done(
-      BallDraining {
-        current_player: 0,
-        turn: 0,
-        count: 1,
-        in_play: 0,
-      },
-      RoutineCompletion::AllSteps,
-    ));
-
-    assert_eq!(f.game.turn_phase, TurnPhase::Active);
-    assert!(f.turn_endings().is_empty());
-  }
-
-  #[test]
   fn a_tilt_starts_turn_ending_at_once() {
     let mut f = Fixture::playing(3);
-    f.set_in_play(1);
     f.game.tilt(&f.ctx.svc_ctx());
 
-    assert_eq!(f.game.turn_phase, TurnPhase::Ending);
+    assert!(!f.is_playing());
     assert_eq!(f.turn_endings(), vec![TurnEndReason::Tilted]);
   }
 
@@ -1340,31 +949,14 @@ mod tests {
   }
 
   #[test]
-  fn a_tilt_once_the_ball_is_served_counts() {
-    let mut f = Fixture::started(3);
-    f.event(done(
-      TurnStarting {
-        current_player: 0,
-        turn: 0,
-        reason: TurnStartReason::Ordered,
-      },
-      RoutineCompletion::AllSteps,
-    ));
-    assert_eq!(
-      f.game.turn_phase,
-      TurnPhase::Starting,
-      "the ball isn't in play yet"
-    );
-
-    f.game.tilt(&f.ctx.svc_ctx());
-    assert_eq!(f.game.turn_phase, TurnPhase::Ending);
-  }
-
-  #[test]
   fn a_tilt_before_the_ball_is_served_is_ignored() {
     let mut f = Fixture::started(3);
+    f.ctx.routines_started();
     f.game.tilt(&f.ctx.svc_ctx());
-    assert_eq!(f.game.turn_phase, TurnPhase::Starting);
+
+    assert!(f.turn_endings().is_empty());
+    f.add_points(10);
+    assert_eq!(f.score(), 10, "points still count");
   }
 
   #[test]
@@ -1378,142 +970,15 @@ mod tests {
   #[test]
   fn points_are_ignored_for_the_rest_of_a_tilted_turn() {
     let mut f = Fixture::playing(3);
-    f.game.add_points(100, &f.ctx.svc_ctx());
+    f.add_points(100);
     f.game.tilt(&f.ctx.svc_ctx());
-    f.game.add_points(50, &f.ctx.svc_ctx());
+    f.add_points(50);
     assert_eq!(f.score(), 100);
 
-    f.complete_turn_ending(TurnEndReason::Tilted);
+    f.complete_turn(TurnEndReason::Tilted);
     f.serve();
-    f.game.add_points(10, &f.ctx.svc_ctx());
+    f.add_points(10);
     assert_eq!(f.score(), 110, "the next turn scores");
-  }
-
-  #[test]
-  fn a_large_award_is_not_rounded() {
-    let mut f = Fixture::playing(3);
-    f.game.add_points(5_000_000_001, &f.ctx.svc_ctx());
-    assert_eq!(f.score(), 5_000_000_001);
-  }
-
-  #[test]
-  fn the_score_stops_at_the_maximum() {
-    let mut f = Fixture::playing(3);
-    f.game.add_points(u64::MAX, &f.ctx.svc_ctx());
-    f.game.add_points(100, &f.ctx.svc_ctx());
-    assert_eq!(f.score(), u64::MAX);
-  }
-
-  #[test]
-  fn drains_after_a_tilt_cannot_be_saved() {
-    let mut f = Fixture::playing(3);
-    f.game.tilt(&f.ctx.svc_ctx());
-    f.ctx.routines_started();
-
-    f.event(BallsExitedPlay {
-      count: 1,
-      in_play: 0,
-    });
-    assert!(f.ctx.routines_started().is_empty(), "no BallDraining");
-  }
-
-  #[test]
-  fn a_drain_being_decided_when_tilting_is_ignored() {
-    let mut f = Fixture::playing(3);
-    f.event(BallsExitedPlay {
-      count: 1,
-      in_play: 0,
-    });
-    f.game.tilt(&f.ctx.svc_ctx());
-    f.ctx.routines_started();
-
-    f.event(done(
-      BallDraining {
-        current_player: 0,
-        turn: 0,
-        count: 1,
-        in_play: 0,
-      },
-      RoutineCompletion::AllSteps,
-    ));
-    assert!(f.turn_endings().is_empty(), "the turn is already ending");
-  }
-
-  #[test]
-  fn the_turn_advances_once_the_balls_left_after_a_tilt_drain() {
-    let mut f = Fixture::playing(3);
-    f.set_in_play(2);
-    f.game.tilt(&f.ctx.svc_ctx());
-    f.ctx.routines_started();
-
-    f.complete_turn_ending(TurnEndReason::Tilted);
-    assert!(
-      f.turn_startings().is_empty(),
-      "balls are still rolling down"
-    );
-
-    f.set_in_play(1);
-    f.event(BallsExitedPlay {
-      count: 1,
-      in_play: 1,
-    });
-    assert!(f.turn_startings().is_empty());
-
-    f.set_in_play(0);
-    f.event(BallsExitedPlay {
-      count: 1,
-      in_play: 0,
-    });
-    assert_eq!(f.turn_startings(), vec![(0, 1, TurnStartReason::Ordered)]);
-  }
-
-  #[test]
-  fn a_ball_released_during_turn_ending_is_waited_for() {
-    let mut f = Fixture::playing(3);
-    f.event(BallsExitedPlay {
-      count: 1,
-      in_play: 0,
-    });
-    f.event(done(
-      BallDraining {
-        current_player: 0,
-        turn: 0,
-        count: 1,
-        in_play: 0,
-      },
-      RoutineCompletion::AllSteps,
-    ));
-    f.ctx.routines_started();
-
-    // a mode holding a ball lets it go as the turn ends
-    f.set_in_play(1);
-    f.complete_turn_ending(TurnEndReason::Drained);
-    assert!(f.turn_startings().is_empty());
-
-    f.set_in_play(0);
-    f.event(BallsExitedPlay {
-      count: 1,
-      in_play: 0,
-    });
-    assert_eq!(f.turn_startings(), vec![(0, 1, TurnStartReason::Ordered)]);
-  }
-
-  #[test]
-  fn drains_before_turn_ending_completes_do_not_advance_the_turn() {
-    let mut f = Fixture::playing(3);
-    f.set_in_play(1);
-    f.game.tilt(&f.ctx.svc_ctx());
-    f.ctx.routines_started();
-
-    f.set_in_play(0);
-    f.event(BallsExitedPlay {
-      count: 1,
-      in_play: 0,
-    });
-    assert!(f.turn_startings().is_empty(), "TurnEnding is still running");
-
-    f.complete_turn_ending(TurnEndReason::Tilted);
-    assert_eq!(f.turn_startings(), vec![(0, 1, TurnStartReason::Ordered)]);
   }
 
   #[test]
@@ -1523,7 +988,7 @@ mod tests {
     f.game.tilt(&f.ctx.svc_ctx());
     f.ctx.routines_started();
 
-    f.complete_turn_ending(TurnEndReason::Tilted);
+    f.complete_turn(TurnEndReason::Tilted);
     assert_eq!(f.turn_startings(), vec![(0, 0, TurnStartReason::ExtraBall)]);
   }
 

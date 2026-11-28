@@ -25,6 +25,8 @@ pub enum AppMessage {
   DriverModeChange(usize, DriverMode),
   /// Spawn a child of the system
   SpawnSystem(SystemHandle, SpawnableSystemContainer),
+  /// As `SpawnSystem`, for a child that's found wherever its parent is
+  SpawnPublicSystem(SystemHandle, SpawnableSystemContainer),
   ReplaceSystem(SystemHandle, SpawnableSystemContainer),
   DespawnSystem(SystemHandle),
   /// The system lets its child with this id run again
@@ -81,6 +83,9 @@ impl Debug for AppMessage {
         write!(f, "DriverModeChange({}, {:?})", driver, mode)
       }
       AppMessage::SpawnSystem(parent, _) => write!(f, "SpawnSystem(parent={})", parent.id),
+      AppMessage::SpawnPublicSystem(parent, _) => {
+        write!(f, "SpawnPublicSystem(parent={})", parent.id)
+      }
       AppMessage::ReplaceSystem(handle, _) => write!(f, "ReplaceSystem({})", handle.id),
       AppMessage::DespawnSystem(handle) => write!(f, "DespawnSystem({})", handle.id),
       AppMessage::ActivateChild(parent, child) => {

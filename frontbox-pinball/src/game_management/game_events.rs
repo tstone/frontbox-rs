@@ -159,6 +159,14 @@ pub enum TurnEndReason {
   Tilted,
 }
 
+/// Emitted by `TurnSystem` once a turn is over: its `TurnEnding` has completed, and no ball is left in play. The game
+/// manager hears it and picks who is up next, or ends the game. Not emitted for a turn cut short by the game being
+/// quit.
+#[derive(serde::Serialize, Event)]
+pub struct TurnCompleted {
+  pub reason: TurnEndReason,
+}
+
 /// Emitted when the current player tilts (`GameManager::tilt`), just before their turn's `TurnEnding` starts. Points
 /// are ignored for the rest of the turn.
 #[derive(serde::Serialize, Event)]
@@ -169,18 +177,21 @@ pub struct PlayerTilted {
 #[derive(serde::Serialize, Event)]
 pub struct PlayerAdded;
 
-/// When a player receives points
+/// Emitted by `ScoreSystem` when a team receives points
 #[derive(serde::Serialize, Event)]
 pub struct PointsAdded {
-  pub player_index: u8,
+  /// The team that scored, which is the one that's up
+  pub team: u8,
+  /// What was added to its score, after its multiplier
   pub points_received: u64,
+  /// Its score now
   pub total_points: u64,
 }
 
 impl PointsAdded {
-  pub fn new(player_index: u8, points_received: u64, total_points: u64) -> Self {
+  pub fn new(team: u8, points_received: u64, total_points: u64) -> Self {
     Self {
-      player_index,
+      team,
       points_received,
       total_points,
     }

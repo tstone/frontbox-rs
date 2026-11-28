@@ -4,7 +4,7 @@
 
 use std::any::TypeId;
 use std::cell::{Cell, RefMut};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 
 use crate::prelude::*;
@@ -22,6 +22,11 @@ pub struct SystemGroup {
   /// Whether these are a [`Multi`]'s copies. They're left out of the type table, so they can share a type, and
   /// lookups and routines don't find them.
   pub(crate) copies: bool,
+  /// The ids of the systems here that were spawned public (`ctx.systems.spawn_public`)
+  pub(crate) public: HashSet<u64>,
+  /// Public systems kept further down, which a lookup finds here as if they were among these: each one's own type,
+  /// and the traits it provides, to where it is. A public child is found wherever its parent is.
+  pub(crate) found_here: HashMap<TypeId, SystemHandle>,
 }
 
 impl SystemGroup {
@@ -32,6 +37,8 @@ impl SystemGroup {
       owner: None,
       states: HashMap::new(),
       copies: false,
+      public: HashSet::new(),
+      found_here: HashMap::new(),
     }
   }
 

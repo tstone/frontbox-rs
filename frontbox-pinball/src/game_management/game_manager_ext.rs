@@ -16,13 +16,6 @@ pub trait GameManagerExt {
   /// The current player tilts. See `GameManager::tilt`.
   fn tilt(&self);
 
-  /// Add points to the current player/team
-  fn add_points(&self, points: u64);
-  /// Set points multiplier for current player/team
-  fn set_multiplier(&self, multiplier: f32);
-  /// Clear points multiplier for current player/team
-  fn clear_multiplier(&self);
-
   /// Give the current player an extra ball. See `GameManager::grant_extra_ball`.
   fn grant_extra_ball(&self) -> bool;
   /// Extra balls the current player has and hasn't used
@@ -41,25 +34,6 @@ impl<'a> GameManagerExt for SystemContext<'a> {
     }
     // no coordinator: a game manager on its own
     with_game_manager(self, |manager| manager.add_player(ctx.into())).unwrap_or(false)
-  }
-
-  fn add_points(&self, points: u64) {
-    let ctx = self;
-    with_game_manager(self, |manager| {
-      manager.add_points(points, ctx.into());
-    });
-  }
-
-  fn set_multiplier(&self, multiplier: f32) {
-    with_game_manager(self, |manager| {
-      manager.set_multiplier(multiplier);
-    });
-  }
-
-  fn clear_multiplier(&self) {
-    with_game_manager(self, |manager| {
-      manager.clear_multiplier();
-    });
   }
 
   fn quit_game(&self, reason: GameEndReason) {
