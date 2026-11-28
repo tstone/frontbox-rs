@@ -19,8 +19,11 @@
 //!
 //! ## Scene sounds
 //!
-//! - A scene's `Sound` layers name sounds in the app's content folder, such as `sounds/zap.mp3`
-//! - Loaded the first time a scene plays them, or ahead of time with [`SoundSystem::preload_scene`]
+//! - A scene's `Sound` layers name sounds in the app's resources: a file in its content folder, such as
+//!   `sounds/zap.mp3`, or one code added, such as `frontbox/sounds/menu-up.mp3`
+//! - Sounds code added are loaded when the system spawns. Files are loaded the first time a scene plays them, or
+//!   ahead of time with [`SoundSystem::preload_scene`]
+//! - [`SoundSystem::play_sound`] plays one by name without a scene
 //! - Each plays when the playback's clock passes one of its layer's start times, as an effect would
 //!
 //! ## Music

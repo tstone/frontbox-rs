@@ -7,13 +7,14 @@ use frontbox_sound::*;
 
 use crate::*;
 
-const SELECT_SND: &str = "dmd_menu_select";
-const INC_SOUND: &str = "dmd_menu_inc";
-const DEC_SOUND: &str = "dmd_menu_dec";
-const BACK_SND: &str = "dmd_menu_back";
-const NOT_ALLOWED_SND: &str = "dmd_menu_not_allowed";
-const MENU_BEGIN_SND: &str = "dmd_menu_begin";
-const MENU_END_SND: &str = "dmd_menu_end";
+const SELECT_SND: &str = bundled_sounds::MENU_FWD;
+const INC_SOUND: &str = bundled_sounds::MENU_UP;
+const DEC_SOUND: &str = bundled_sounds::MENU_DOWN;
+const BACK_SND: &str = bundled_sounds::MENU_BACK;
+const MENU_BEGIN_SND: &str = bundled_sounds::DOOR_OPEN;
+// frontbox comes with no sound for these two. A game's file at either path is played.
+const NOT_ALLOWED_SND: &str = "frontbox/sounds/menu-not-allowed.mp3";
+const MENU_END_SND: &str = "frontbox/sounds/menu-end.mp3";
 
 /// Rows shown at once
 const ROWS_SHOWN: usize = 4;
@@ -129,7 +130,7 @@ impl DmdMenuSystem {
     };
     match (self.screen, row) {
       (Screen::Rows, MenuRow::Heading(_)) | (Screen::Edit | Screen::About, _) => return,
-      _ => ctx.play_sfx(SELECT_SND),
+      _ => ctx.play_sound(SELECT_SND),
     }
     match (self.screen, row) {
       (Screen::Confirm, MenuRow::Action(_, _, action)) => {
@@ -151,12 +152,12 @@ impl DmdMenuSystem {
   fn navigate_back(&mut self, ctx: &SystemContext) {
     if self.screen != Screen::Rows {
       self.open(Screen::Rows);
-      ctx.play_sfx(BACK_SND);
+      ctx.play_sound(BACK_SND);
     } else if let Some((parent, selected_row)) = self.parents.pop() {
-      ctx.play_sfx(BACK_SND);
+      ctx.play_sound(BACK_SND);
       self.activate_section(parent, selected_row);
     } else {
-      ctx.play_sfx(NOT_ALLOWED_SND);
+      ctx.play_sound(NOT_ALLOWED_SND);
     }
   }
 
@@ -178,7 +179,7 @@ impl DmdMenuSystem {
       }
       _ => return,
     }
-    ctx.play_sfx(INC_SOUND);
+    ctx.play_sound(INC_SOUND);
   }
 
   fn navigate_dec(&mut self, ctx: &SystemContext) {
@@ -200,7 +201,7 @@ impl DmdMenuSystem {
       }
       _ => return,
     }
-    ctx.play_sfx(DEC_SOUND);
+    ctx.play_sound(DEC_SOUND);
   }
 
   /// Plays the parts for what the menu shows now, keeping the playbacks of parts that are still in the same place
@@ -337,14 +338,6 @@ impl System for DmdMenuSystem {
       ),
     }
 
-    if let Some(mut snd) = ctx.systems.get::<SoundSystem>() {
-      snd.preload_embedded(MENU_BEGIN_SND, menu::sounds::DOOR_OPEN);
-      snd.preload_embedded(BACK_SND, menu::sounds::MENU_BACK);
-      snd.preload_embedded(SELECT_SND, menu::sounds::MENU_FWD);
-      snd.preload_embedded(INC_SOUND, menu::sounds::MENU_UP);
-      snd.preload_embedded(DEC_SOUND, menu::sounds::MENU_DOWN);
-    }
-
     // catch the case where the coin door may already be open when the system starts
     if ctx
       .switches
@@ -357,11 +350,11 @@ impl System for DmdMenuSystem {
 
   fn on_reactivate(&mut self, ctx: &SystemContext) {
     self.requires_render = true;
-    ctx.play_sfx(MENU_BEGIN_SND);
+    ctx.play_sound(MENU_BEGIN_SND);
   }
 
   fn on_deactivate(&mut self, ctx: &SystemContext) {
-    ctx.play_sfx(MENU_END_SND);
+    ctx.play_sound(MENU_END_SND);
   }
 
   fn on_tick(&mut self, _delta: Duration, ctx: &SystemContext) {

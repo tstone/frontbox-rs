@@ -15,6 +15,9 @@ pub struct CreditsChanged {
   pub coins: u8,
 }
 
+/// The scene played each time a start press adds no player, unless `CreditsSystem::start_refused_scene` gives another
+pub const START_REFUSED_SCENE: &str = "frontbox/moments/start_refused.scene";
+
 /// Start was pressed, but no player was added. For feedback, such as a sound, a display flash, or a lamp.
 #[derive(Serialize, Event, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StartRefused {

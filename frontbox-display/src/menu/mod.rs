@@ -1,5 +1,3 @@
 mod dmd_menu_system;
-mod menu_assets;
 
 pub use dmd_menu_system::*;
-pub use menu_assets::*;

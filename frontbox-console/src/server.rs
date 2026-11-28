@@ -5,7 +5,7 @@ use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::get;
-use frontbox_core::prelude::{Resource, ResourceError, Resources};
+use frontbox_core::prelude::{Found, Resource, ResourceError, Resources};
 use frontbox_gfx::scene::{GeneratorFrame, GeneratorSetting, ImageGenerator, ShapeGenerator};
 use frontbox_scene::{Fonts, ImageGenerators, Images, Scenes, ShapeGenerators, Sounds};
 use rust_embed::RustEmbed;
@@ -292,7 +292,7 @@ async fn add_content_image(
   }
 }
 
-/// The name of every sound in the content folder. An app without one has none.
+/// The name of every sound a scene can play: those in the content folder, and those the app's code added
 async fn content_sounds(State(hub): State<ConsoleHub>) -> Response {
   let resources = hub.resources();
   match tokio::task::spawn_blocking(move || resources.names::<Sounds>()).await {
@@ -336,18 +336,19 @@ async fn content_fonts(State(hub): State<ConsoleHub>) -> Response {
   }
 }
 
-/// A sound from the content folder, read from disk on each request so it can be edited while the machine runs
+/// A sound a scene can play: its file in the content folder, read from disk on each request so it can be edited while
+/// the machine runs, or else the one the app's code added
 async fn content_sound(Path(name): Path<String>, State(hub): State<ConsoleHub>) -> Response {
-  let Ok(path) = hub.resources().path::<Sounds>(&name) else {
-    return StatusCode::NOT_FOUND.into_response();
+  let bytes = match hub.resources().find::<Sounds>(&name) {
+    Ok(Found::File(path)) => match tokio::fs::read(&path).await {
+      Ok(bytes) => bytes,
+      Err(_) => return StatusCode::NOT_FOUND.into_response(),
+    },
+    Ok(Found::Added(bytes)) => bytes.to_vec(),
+    Err(_) => return StatusCode::NOT_FOUND.into_response(),
   };
-  match tokio::fs::read(&path).await {
-    Ok(bytes) => {
-      let mime = mime_guess::from_path(&path).first_or_octet_stream();
-      ([(header::CONTENT_TYPE, mime.to_string())], bytes).into_response()
-    }
-    Err(_) => StatusCode::NOT_FOUND.into_response(),
-  }
+  let mime = mime_guess::from_path(&name).first_or_octet_stream();
+  ([(header::CONTENT_TYPE, mime.to_string())], bytes).into_response()
 }
 
 /// The shape generators the app has added, by name. They're the app's code, so there are none in the content folder.

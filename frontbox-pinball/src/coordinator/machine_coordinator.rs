@@ -7,6 +7,10 @@ use crate::*;
 
 /// How long, after an activity ends, a game waits for balls still in play to come home
 const BALL_RETURN_TIMEOUT: Duration = Duration::from_secs(30);
+/// The scene played as the menu opens, unless `menu_opened_scene` gives another
+pub const MENU_OPENED_SCENE: &str = "frontbox/moments/menu_opened.scene";
+/// The scene played as an activity is chosen from the menu, unless `activity_chosen_scene` gives another
+pub const ACTIVITY_CHOSEN_SCENE: &str = "frontbox/moments/activity_chosen.scene";
 /// How long the menu stays open with no button pressed
 const MENU_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -55,7 +59,9 @@ const MENU_TIMEOUT: Duration = Duration::from_secs(30);
 /// app.system(DmdActivityMenuSystem::new().z(10));
 /// ```
 ///
-/// `menu_opened_scene` and `activity_chosen_scene` each take a scene to play at that moment (a sound, say).
+/// A scene plays as the menu opens and as an activity is chosen. Those frontbox comes with each play a sound
+/// (`frontbox/moments/menu_opened.scene`, `frontbox/moments/activity_chosen.scene`), if the app has added them
+/// (`frontbox_display::add_bundle`). `menu_opened_scene` and `activity_chosen_scene` each give another.
 ///
 /// ## States
 /// - `MachineActivity` - The selected game type, and the activity that's running, if one is.
@@ -143,14 +149,16 @@ impl MachineCoordinator {
     self
   }
 
-  /// A scene to play each time the menu opens: a sound, say. It plays to its end, over whatever shows the menu.
+  /// A scene to play each time the menu opens, in place of the one frontbox comes with (`MENU_OPENED_SCENE`). It
+  /// plays to its end, over whatever shows the menu.
   pub fn menu_opened_scene(mut self, scene: PlayableScene<Completes>) -> Self {
     self.menu_opened_scene = Some(scene);
     self
   }
 
-  /// A scene to play each time an activity is chosen from the menu. It plays to its end, so it carries on into the
-  /// entertainment that was chosen, or into attract mode after a game type was.
+  /// A scene to play each time an activity is chosen from the menu, in place of the one frontbox comes with
+  /// (`ACTIVITY_CHOSEN_SCENE`). It plays to its end, so it carries on into the entertainment that was chosen, or into
+  /// attract mode after a game type was.
   pub fn activity_chosen_scene(mut self, scene: PlayableScene<Completes>) -> Self {
     self.activity_chosen_scene = Some(scene);
     self
@@ -482,6 +490,13 @@ impl System for MachineCoordinator {
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
     self.handle = ctx.handle();
+    if self.menu_opened_scene.is_none() {
+      self.menu_opened_scene = moment_scene::moment_scene(&ctx.resources, MENU_OPENED_SCENE);
+    }
+    if self.activity_chosen_scene.is_none() {
+      self.activity_chosen_scene =
+        moment_scene::moment_scene(&ctx.resources, ACTIVITY_CHOSEN_SCENE);
+    }
     self.publish(ctx.into());
   }
 

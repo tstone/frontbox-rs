@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use frontbox_core::prelude::*;
 use frontbox_scene::PlaybackId;
@@ -10,6 +11,8 @@ use crate::callout::CalloutRequest;
 pub(crate) enum SoundManagerMessage {
   PreloadPath(SoundKey, PathBuf),
   PreloadEmbedded(SoundKey, &'static [u8]),
+  /// A sound code added to the app's resources, as the contents a file of it would have
+  PreloadAdded(SoundKey, Arc<[u8]>),
   /// A preloaded sound, at a volume where 1.0 is as recorded, from a time into it, and cut off after a time if given.
   /// One a scene's playback plays names it, so [`StopPlaybackSfx`](Self::StopPlaybackSfx) can cut it off.
   PlaySfx(

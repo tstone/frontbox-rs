@@ -82,6 +82,7 @@ impl SoundManager {
     match message {
       SoundManagerMessage::PreloadPath(name, path) => self.preload(name, path),
       SoundManagerMessage::PreloadEmbedded(name, bytes) => self.preload_embedded(name, bytes),
+      SoundManagerMessage::PreloadAdded(name, bytes) => self.preload_embedded(name, bytes),
       SoundManagerMessage::PlaySfx(key, volume, skip, length, playback) => {
         self.play_sfx(key, volume, skip, length, playback)
       }
@@ -262,12 +263,12 @@ impl SoundManager {
     }
   }
 
-  fn preload_embedded(&mut self, name: SoundKey, bytes: &'static [u8]) {
+  fn preload_embedded(&mut self, name: SoundKey, bytes: impl AsRef<[u8]> + Send + Sync + 'static) {
     log::debug!(
       target: "frontbox::sound",
       "Preloading embedded sound '{}' ({} bytes)",
       name,
-      bytes.len()
+      bytes.as_ref().len()
     );
     match StaticSoundData::from_cursor(Cursor::new(bytes)) {
       Ok(sound) => {

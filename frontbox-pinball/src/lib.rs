@@ -146,6 +146,7 @@ mod dmd;
 mod game_management;
 mod leaderboards;
 pub mod metrics;
+mod moment_scene;
 mod scoop;
 pub mod tags;
 mod tilt;

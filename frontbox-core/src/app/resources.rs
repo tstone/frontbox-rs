@@ -143,6 +143,30 @@ impl Resources {
     }
   }
 
+  /// Where the item named `name` is, without loading it: its file in the content folder, or else the one code added.
+  /// For whatever loads a resource's files itself, as a sound player does. Looks for the file each time.
+  pub fn find<R: Resource>(&self, name: &str) -> Result<Found<R::Item>, ResourceError> {
+    let added = self.added_items::<R>().and_then(|added| added.get(name));
+    if R::EXTENSIONS.is_empty() {
+      return added
+        .cloned()
+        .map(Found::Added)
+        .ok_or_else(|| ResourceError::NotAdded {
+          resource: R::NAME,
+          name: name.into(),
+        });
+    }
+    match (self.path::<R>(name), added) {
+      (Ok(path), _) if path.is_file() => Ok(Found::File(path)),
+      (Ok(_) | Err(ResourceError::NoFolder { .. }), Some(added)) => Ok(Found::Added(added.clone())),
+      (Ok(_), None) => Err(ResourceError::Missing {
+        resource: R::NAME,
+        name: name.into(),
+      }),
+      (Err(error), _) => Err(error),
+    }
+  }
+
   /// Every name a resource has, sorted: its files in the content folder, and what code added
   pub fn names<R: Resource>(&self) -> Vec<String> {
     let mut names: Vec<String> = self.added::<R>().map(|(name, _)| name.to_owned()).collect();
@@ -350,6 +374,15 @@ pub trait Resource: 'static {
     let _ = item;
     0
   }
+}
+
+/// Where an item is ([`Resources::find`])
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Found<T> {
+  /// In this file in the content folder
+  File(PathBuf),
+  /// Added by code
+  Added(T),
 }
 
 /// Why an item in an app's [`Resources`] can't be used. `resource` is its [`Resource::NAME`].
@@ -796,6 +829,44 @@ mod tests {
 
     resources.delete::<Notes>("crate/a.txt").unwrap();
     assert_eq!(*resources.get::<Notes>("crate/a.txt").unwrap(), "added");
+  }
+
+  #[test]
+  fn an_item_is_found_as_its_file_or_else_what_code_added() {
+    let folder = Folder::new();
+    let mut resources = Resources::new(&folder.0);
+    resources.add::<Attachments>("crate/a.txt", ());
+    assert_eq!(
+      resources.find::<Attachments>("crate/a.txt").unwrap(),
+      Found::Added(())
+    );
+    assert!(matches!(
+      resources.find::<Attachments>("b.txt"),
+      Err(ResourceError::Missing { .. })
+    ));
+    assert!(matches!(
+      resources.find::<Attachments>("../b.txt"),
+      Err(ResourceError::BadName { .. })
+    ));
+
+    folder.write("crate/a.txt", b"changed");
+    assert_eq!(
+      resources.find::<Attachments>("crate/a.txt").unwrap(),
+      Found::File(folder.0.join("crate/a.txt"))
+    );
+
+    let mut resources = Resources::without_folder();
+    resources.add::<Attachments>("crate/a.txt", ());
+    resources.add::<Tools>("hammer", 1);
+    assert_eq!(
+      resources.find::<Attachments>("crate/a.txt").unwrap(),
+      Found::Added(())
+    );
+    assert!(matches!(
+      resources.find::<Attachments>("b.txt"),
+      Err(ResourceError::NoFolder { .. })
+    ));
+    assert_eq!(resources.find::<Tools>("hammer").unwrap(), Found::Added(1));
   }
 
   #[test]

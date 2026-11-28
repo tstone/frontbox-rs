@@ -23,11 +23,11 @@ pub struct SoundSystem {
   )>,
   /// Lines asked for that haven't been reported done with
   callouts_pending: usize,
-  /// The app's, where scenes' sounds are found. Until the system spawns, it's an empty one.
+  /// The app's, where sounds are found by name. Until the system spawns, it's an empty one.
   resources: Arc<Resources>,
-  /// Sounds from the content folder that have been asked to load, by name
+  /// Sounds from the app's resources that have been asked to load, by name
   content_loaded: HashSet<String>,
-  /// Sounds from the content folder asked for before the system spawned and knew where the folder is
+  /// Sounds from the app's resources asked for before the system spawned and had them
   load_on_spawn: Vec<String>,
   /// The scene time each playback was at on the last tick, so each start it passes is played once
   playback_times: HashMap<PlaybackId, f32>,
@@ -38,8 +38,10 @@ impl SoundSystem {
   /// output on a virtual one. The device is opened once the system spawns. Until it opens, and whenever it's lost after,
   /// it's tried again with a growing wait. Sounds can be preloaded and music asked for in the meantime, and carry over.
   ///
-  /// It also plays the sound layers of the scenes the `SceneSystem` shows, loading their sounds from the app's content
-  /// folder. A playback that completes lets its sounds play out, and one stopped before then has them cut off.
+  /// It also plays the sound layers of the scenes the `SceneSystem` shows, loading their sounds from the app's
+  /// resources: a file in the content folder, or else a sound code added, such as those frontbox comes with. Sounds
+  /// that code added are loaded when the system spawns, and files the first time they play. A playback that completes
+  /// lets its sounds play out, and one stopped before then has them cut off.
   pub fn new(device_name: &'static str) -> Self {
     let (tx, rx) = mpsc::unbounded_channel();
     let (completed_tx, completed_rx) = mpsc::unbounded_channel();
@@ -66,8 +68,8 @@ impl SoundSystem {
     let _ = self.tx.send(PreloadEmbedded(name.into(), bytes));
   }
 
-  /// Load the sounds a scene plays from the content folder, so the first of them isn't late while it loads. A
-  /// scene's sounds are otherwise loaded the first time it plays.
+  /// Load the sounds a scene plays from the app's resources, so the first of them isn't late while it loads. A
+  /// scene's sounds that are files are otherwise loaded the first time it plays.
   pub fn preload_scene(&mut self, scene: &Scene) {
     for name in scene.sound_names() {
       match self.manager_channels.is_some() {
@@ -75,6 +77,12 @@ impl SoundSystem {
         false => _ = self.load_from_content(name),
       }
     }
+  }
+
+  /// Play the sound named `name` in the app's resources once all the way through: a file in the content folder
+  /// (`sounds/zap.mp3`), or else one code added (`frontbox/sounds/menu-up.mp3`). A file is loaded the first time.
+  pub fn play_sound(&mut self, name: &str) {
+    self.play_from_content(name, 1.0, 0.0, None, None);
   }
 
   /// Play a pre-loaded wave file once all the way through
@@ -118,7 +126,7 @@ impl SoundSystem {
     let _ = self.tx.send(StopMusic(fade));
   }
 
-  /// Play a sound from the content folder at `volume`, from `skip` seconds in, and cut off after `length` seconds if
+  /// Play a sound from the app's resources at `volume`, from `skip` seconds in, and cut off after `length` seconds if
   /// given, loading it first if it hasn't been. `playback` is the scene playback that plays it, if one does.
   fn play_from_content(
     &mut self,
@@ -141,25 +149,24 @@ impl SoundSystem {
     }
   }
 
-  /// Ask for a sound from the content folder to be loaded, unless it already has been. Returns whether it can be
-  /// played.
+  /// Ask for a sound from the app's resources to be loaded, unless it already has been: its file in the content
+  /// folder, or else the one code added. Returns whether it can be played.
   fn load_from_content(&mut self, name: &str) -> bool {
     if self.content_loaded.contains(name) {
       return true;
     }
-    match self.resources.path::<Sounds>(name) {
-      Ok(path) => {
-        self.content_loaded.insert(name.to_string());
-        let _ = self
-          .tx
-          .send(PreloadPath(SoundKey::Owned(name.to_string()), path));
-        true
-      }
+    let key = SoundKey::Owned(name.to_string());
+    let load = match self.resources.find::<Sounds>(name) {
+      Ok(Found::File(path)) => PreloadPath(key, path),
+      Ok(Found::Added(bytes)) => PreloadAdded(key, bytes),
       Err(err) => {
-        log::error!(target: "frontbox::sound", "🔊 Can't play scene sound: {}", err);
-        false
+        log::error!(target: "frontbox::sound", "🔊 Can't play sound: {}", err);
+        return false;
       }
-    }
+    };
+    self.content_loaded.insert(name.to_string());
+    let _ = self.tx.send(load);
+    true
   }
 
   /// Play the sounds each playback shown has passed the start of since the last tick
@@ -204,7 +211,16 @@ impl System for SoundSystem {
     let Some((rx, completed_tx)) = self.manager_channels.take() else {
       return;
     };
-    for name in std::mem::take(&mut self.load_on_spawn) {
+    // what code added is known now and small, so none of it is late the first time it plays
+    let added: Vec<String> = self
+      .resources
+      .added::<Sounds>()
+      .map(|(name, _)| name.to_owned())
+      .collect();
+    for name in added
+      .into_iter()
+      .chain(std::mem::take(&mut self.load_on_spawn))
+    {
       self.load_from_content(&name);
     }
     let device = match ctx.platform {
@@ -263,11 +279,26 @@ mod tests {
 
   use super::*;
 
+  /// A content folder of its own with the sounds the tests play
+  fn content() -> std::path::PathBuf {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let folder = std::env::temp_dir().join(format!("frontbox-sound-{}-{id}", std::process::id()));
+    std::fs::create_dir_all(folder.join("sounds")).unwrap();
+    for name in ["sounds/a.wav", "sounds/b.wav"] {
+      std::fs::write(folder.join(name), b"").unwrap();
+    }
+    folder
+  }
+
   /// A system as if spawned, with the manager's end of its channel to see what it asks for
   fn context() -> (TestContext, mpsc::UnboundedReceiver<SoundManagerMessage>) {
     let mut sound = SoundSystem::new("test");
     let (rx, _) = sound.manager_channels.take().unwrap();
-    sound.resources = Arc::new(Resources::new("content"));
+    let mut resources = Resources::new(content());
+    resources.add::<Sounds>("frontbox/sounds/added.mp3", Arc::from(&b"added"[..]));
+    resources.add::<Sounds>("sounds/b.wav", Arc::from(&b"replaced"[..]));
+    sound.resources = Arc::new(resources);
     let mut context = TestContext::default();
     context.insert_system(SceneSystem::new());
     context.insert_system(sound);
@@ -389,14 +420,36 @@ mod tests {
     let mut loads = 0;
     while let Ok(message) = rx.try_recv() {
       if let PreloadPath(key, path) = message {
-        assert_eq!(
-          (key.as_ref(), path),
-          ("sounds/a.wav", Path::new("content").join("sounds/a.wav"))
-        );
+        assert_eq!(key.as_ref(), "sounds/a.wav");
+        assert!(path.ends_with("sounds/a.wav") && path.is_file());
         loads += 1;
       }
     }
     assert_eq!(loads, 1);
+  }
+
+  #[test]
+  fn a_sound_code_added_is_loaded_from_what_was_added_unless_a_file_replaces_it() {
+    let (context, mut rx) = context();
+    context.sys_ctx().systems.with::<SoundSystem, _>(|sound| {
+      sound.play_sound("frontbox/sounds/added.mp3");
+      sound.play_sound("sounds/b.wav");
+      sound.play_sound("sounds/missing.wav");
+    });
+    let Ok(PreloadAdded(key, bytes)) = rx.try_recv() else {
+      panic!("what code added is loaded");
+    };
+    assert_eq!(
+      (key.as_ref(), &*bytes),
+      ("frontbox/sounds/added.mp3", &b"added"[..])
+    );
+    assert!(matches!(rx.try_recv(), Ok(PlaySfx(..))));
+    assert!(
+      matches!(rx.try_recv(), Ok(PreloadPath(..))),
+      "the file is used in its place"
+    );
+    assert!(matches!(rx.try_recv(), Ok(PlaySfx(..))));
+    assert!(rx.try_recv().is_err(), "one that's nowhere isn't played");
   }
 
   #[test]

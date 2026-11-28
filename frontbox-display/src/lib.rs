@@ -1,6 +1,7 @@
 mod bundle;
 mod bundled_fonts;
 mod bundled_scenes;
+pub mod bundled_sounds;
 mod display_definition;
 mod display_device;
 mod display_manager;

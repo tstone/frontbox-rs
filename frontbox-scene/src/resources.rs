@@ -68,12 +68,22 @@ impl Resource for Fonts {
   }
 }
 
-/// Sounds a scene's sound layers play. Their files are only found ([`Resources::path`]); whatever plays them
-/// loads them.
+/// Sounds a scene's sound layers play. Whatever plays them loads them, so they're found, not loaded
+/// ([`Resources::find`]): a file by its path, and one code adds as its contents, encoded as a file's would be.
+///
+/// A crate adds the sounds it comes with by the path a game's own file replaces each under:
+///
+/// ```rust
+/// # use frontbox_core::prelude::*;
+/// # use frontbox_scene::*;
+/// # let mut resources = Resources::without_folder();
+/// # let bytes: &'static [u8] = &[];
+/// resources.add::<Sounds>("frontbox/sounds/menu-up.mp3", bytes.into());
+/// ```
 pub struct Sounds;
 
 impl Resource for Sounds {
-  type Item = ();
+  type Item = Arc<[u8]>;
   const NAME: &'static str = "sound";
   const EXTENSIONS: &'static [&'static str] = &SOUND_EXTENSIONS;
 }
@@ -194,6 +204,16 @@ pub(crate) fn envelope(
   name: &str,
   analysis: Analysis,
 ) -> Result<Arc<EnvelopeContent>, ResourceError> {
+  // one that code added, with no file in its place, isn't kept once analyzed, as only files are
+  if let Ok(Found::Added(bytes)) = resources.find::<Sounds>(name) {
+    return EnvelopeContent::analyze(name, bytes.to_vec(), analysis)
+      .map(Arc::new)
+      .map_err(|error| ResourceError::Load {
+        resource: Sounds::NAME,
+        name: name.into(),
+        error,
+      });
+  }
   match analysis {
     Analysis::Rms => resources.get::<RmsEnvelopes>(name),
   }

@@ -1,11 +1,17 @@
 use frontbox_core::prelude::*;
-use frontbox_scene::{Fonts, Scenes};
+use frontbox_scene::{Fonts, Scenes, Sounds};
 
-use crate::{bundled_fonts, bundled_scenes};
+use crate::{bundled_fonts, bundled_scenes, bundled_sounds};
 
-/// Adds the fonts and scenes this crate comes with to an app's resources: the pixel fonts, as
-/// `frontbox/fonts/<name>.ttf`, and the screens its systems and frontbox-pinball's show, as `frontbox/<size>/...`. An app
-/// that uses any of them calls this once while it's built:
+/// Adds the fonts, sounds, and scenes this crate comes with to an app's resources. An app that uses any of them calls
+/// this once while it's built:
+///
+/// - The pixel fonts, as `frontbox/fonts/<name>.ttf`
+/// - The sounds for buttons and menus, as `frontbox/sounds/<name>.mp3` ([`bundled_sounds`](crate::bundled_sounds)).
+///   Any scene can play them, and they show in the scene editor's list of sounds.
+/// - The screens its systems and frontbox-pinball's show, as `frontbox/<size>/...`
+/// - The scenes frontbox-pinball plays at a moment (the activity menu opening), as `frontbox/moments/...`. Each only
+///   plays a sound, so they suit any display.
 ///
 /// ```rust
 /// # use frontbox_core::prelude::*;
@@ -14,10 +20,13 @@ use crate::{bundled_fonts, bundled_scenes};
 /// ```
 ///
 /// A file at the same path in the app's content folder is used in one's place, so a game can change how a framework
-/// screen looks.
+/// screen looks or what a button sounds like.
 pub fn add_bundle(resources: &mut Resources) {
   for (name, font) in bundled_fonts::fonts() {
     resources.add::<Fonts>(name, font);
+  }
+  for (name, sound) in bundled_sounds::sounds() {
+    resources.add::<Sounds>(name, sound.into());
   }
   for (name, source) in bundled_scenes::scenes() {
     resources.add::<Scenes>(name, source.into());
@@ -53,7 +62,13 @@ mod tests {
     let resources = bundle();
     assert_eq!(resources.names::<Fonts>().len(), 13);
     for (name, _) in bundled_scenes::scenes() {
-      Scene::open(&resources, name).unwrap_or_else(|error| panic!("{error}"));
+      let scene = Scene::open(&resources, name).unwrap_or_else(|error| panic!("{error}"));
+      for sound in scene.sound_names() {
+        assert!(
+          resources.find::<Sounds>(sound).is_ok(),
+          "{name} plays {sound}"
+        );
+      }
     }
   }
 

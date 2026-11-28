@@ -5,7 +5,7 @@ use frontbox_core::toml;
 use frontbox_lighting::prelude::*;
 use frontbox_scene::{Completes, PlayableScene, SceneSystemExt};
 
-use crate::credits::{CreditsChanged, StartRefused, StartRefusedReason};
+use crate::credits::{CreditsChanged, START_REFUSED_SCENE, StartRefused, StartRefusedReason};
 use crate::{
   ActivityMenu, GameManagerExt, GamePhase, MachineActivity, PlayerEntry, configs, metrics,
 };
@@ -70,7 +70,8 @@ impl CreditsSystem {
     self
   }
 
-  /// A scene to play each time a start press adds no player: a sound, say. It isn't played for a press that chooses
+  /// A scene to play each time a start press adds no player, in place of the one frontbox comes with
+  /// (`START_REFUSED_SCENE`, a sound). It isn't played for a press that chooses
   /// from the activity menu (`StartRefusedReason::MenuOpen`), which isn't a refusal to the player. For a scene per
   /// reason, watch `StartRefused` instead.
   pub fn start_refused_scene(mut self, scene: PlayableScene<Completes>) -> Self {
@@ -218,6 +219,10 @@ impl System for CreditsSystem {
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
     self.handle = ctx.handle();
+    if self.start_refused_scene.is_none() {
+      self.start_refused_scene =
+        crate::moment_scene::moment_scene(&ctx.resources, START_REFUSED_SCENE);
+    }
   }
 
   fn on_tick(&mut self, _delta: Duration, ctx: &SystemContext) {
