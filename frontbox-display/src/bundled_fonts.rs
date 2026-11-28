@@ -2,7 +2,23 @@ use frontbox_gfx::scene::Font;
 
 /// The pixel fonts this crate comes with, by the name a scene uses for each, which is where a game's own file would
 /// replace it. Who made them is in `assets/fonts/CREDITS.md`.
-const FONTS: [(&str, &[u8]); 13] = [
+const FONTS: [(&str, &[u8]); 20] = [
+  (
+    "frontbox/fonts/16bfZX.ttf",
+    include_bytes!("../assets/fonts/16bfZX.ttf"),
+  ),
+  (
+    "frontbox/fonts/5x5PixelFont.ttf",
+    include_bytes!("../assets/fonts/5x5PixelFont.ttf"),
+  ),
+  (
+    "frontbox/fonts/ByteSize.ttf",
+    include_bytes!("../assets/fonts/ByteSize.ttf"),
+  ),
+  (
+    "frontbox/fonts/CorePixel.ttf",
+    include_bytes!("../assets/fonts/CorePixel.ttf"),
+  ),
   (
     "frontbox/fonts/DMDSmall.ttf",
     include_bytes!("../assets/fonts/DMDSmall.ttf"),
@@ -16,8 +32,16 @@ const FONTS: [(&str, &[u8]); 13] = [
     include_bytes!("../assets/fonts/LCDBlock.ttf"),
   ),
   (
+    "frontbox/fonts/ldcBlackRound.ttf",
+    include_bytes!("../assets/fonts/ldcBlackRound.ttf"),
+  ),
+  (
     "frontbox/fonts/Minimal4.ttf",
     include_bytes!("../assets/fonts/Minimal4.ttf"),
+  ),
+  (
+    "frontbox/fonts/monobit.ttf",
+    include_bytes!("../assets/fonts/monobit.ttf"),
   ),
   (
     "frontbox/fonts/MooseNooks.ttf",
@@ -46,6 +70,10 @@ const FONTS: [(&str, &[u8]); 13] = [
   (
     "frontbox/fonts/TinyPix.ttf",
     include_bytes!("../assets/fonts/TinyPix.ttf"),
+  ),
+  (
+    "frontbox/fonts/TinyTim.ttf",
+    include_bytes!("../assets/fonts/TinyTim.ttf"),
   ),
   (
     "frontbox/fonts/VSansSerif8bold.ttf",

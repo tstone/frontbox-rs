@@ -60,7 +60,7 @@ mod tests {
   #[test]
   fn every_bundled_scene_opens_with_the_bundled_fonts() {
     let resources = bundle();
-    assert_eq!(resources.names::<Fonts>().len(), 13);
+    assert_eq!(resources.names::<Fonts>().len(), 20);
     for (name, _) in bundled_scenes::scenes() {
       let scene = Scene::open(&resources, name).unwrap_or_else(|error| panic!("{error}"));
       for sound in scene.sound_names() {
