@@ -320,11 +320,15 @@
 
 /*
  * the tools down the side of the preview, each of which adds a layer. They go
- * on in a second column when there are more than fit, on rows small enough for a divider to take two
+ * on in a second column when there are more than fit, on rows small enough for a divider to take two.
+ * The height is set rather than stretched: Firefox counts auto-fill rows before stretching a flex item, so it fits
+ * one row and puts each tool in a column of its own.
  */
 .scene-tools {
   display: grid;
   flex: none;
+  height: 100%;
+  min-height: 0;
   grid-auto-flow: column;
   grid-template-rows: repeat(auto-fill, 0.25rem);
   justify-items: center;
@@ -396,6 +400,11 @@
   align-self: center;
   width: 1.5rem;
   border-top: 1px solid var(--border);
+}
+
+/* a tool's menu is short, so it's all shown rather than scrolled past the usual cap, which hid the last shape */
+.scene-dropdown-list.scene-tool-list {
+  max-height: var(--available-height, none);
 }
 
 .scene-dropdown-list.scene-tool-list [data-part='item'] {
