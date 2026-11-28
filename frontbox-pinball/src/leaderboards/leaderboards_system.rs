@@ -4,11 +4,23 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, SubsecRound, Utc};
 use frontbox_core::prelude::*;
 use frontbox_core::toml;
+use frontbox_display::bundled_sounds;
+#[cfg(feature = "sound")]
+use frontbox_sound::SoundSystemExt;
 
 use crate::{
-  GameEndReason, GameEnding, GameStarting, InitialsEntered, InitialsEntry, Leaderboard,
+  BACK, GameEndReason, GameEnding, GameStarting, InitialsEntered, InitialsEntry, Leaderboard,
   LeaderboardDefinition, LeaderboardValue, configs,
 };
+
+/// Played when the letter changes to the one after it
+const NEXT_SND: &str = bundled_sounds::MENU_UP;
+/// Played when the letter changes to the one before it
+const PREVIOUS_SND: &str = bundled_sounds::MENU_DOWN;
+/// Played when a letter is accepted, and when the last one completes the initials
+const ACCEPT_SND: &str = bundled_sounds::MENU_FWD;
+/// Played when [`BACK`] is accepted, going back to the letter before
+const BACK_SND: &str = bundled_sounds::MENU_BACK;
 
 /// How long a button is held before the letter starts changing by itself
 const REPEAT_DELAY: Duration = Duration::from_millis(400);
@@ -473,13 +485,19 @@ impl LeaderboardsSystem {
     let initials = match input {
       EntryInput::Previous => {
         entry.previous();
+        play_sound(PREVIOUS_SND, ctx);
         None
       }
       EntryInput::Next => {
         entry.next();
+        play_sound(NEXT_SND, ctx);
         None
       }
-      EntryInput::Accept => entry.accept(),
+      EntryInput::Accept => {
+        let going_back = entry.letters()[entry.cursor()] == Some(BACK);
+        play_sound(if going_back { BACK_SND } else { ACCEPT_SND }, ctx);
+        entry.accept()
+      }
     };
     match initials {
       Some(initials) => self.complete_entry(initials, ctx),
@@ -499,8 +517,14 @@ impl LeaderboardsSystem {
       return;
     };
     match input {
-      EntryInput::Previous => entry.previous(),
-      EntryInput::Next => entry.next(),
+      EntryInput::Previous => {
+        entry.previous();
+        play_sound(PREVIOUS_SND, ctx);
+      }
+      EntryInput::Next => {
+        entry.next();
+        play_sound(NEXT_SND, ctx);
+      }
       EntryInput::Accept => return,
     }
     let repeat = Timer::Once(REPEAT_INTERVAL);
@@ -669,6 +693,14 @@ pub const TEAM_TITLE_PREFIX: &str = "Team ";
 /// How the initials of an entry are shown
 fn join_names(names: &[String]) -> String {
   names.join(" & ")
+}
+
+/// Plays `name` from the app's resources. A game's file at the same path replaces the one frontbox comes with.
+fn play_sound(name: &str, ctx: &SystemContext) {
+  #[cfg(feature = "sound")]
+  ctx.play_sound(name);
+  #[cfg(not(feature = "sound"))]
+  let _ = (name, ctx);
 }
 
 /// The buttons initials are entered with

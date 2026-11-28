@@ -77,6 +77,10 @@
 //! `INITIALS_ENTRY_TIMEOUT` operator config (a minute, unless changed) gets the initials as they stand. No initials
 //! are taken after a slam tilt. [`InitialsEntered`] is emitted for each player.
 //!
+//! Each press plays one of the menu sounds from `frontbox_display::bundled_sounds`: `MENU_UP` and `MENU_DOWN` as the
+//! letter changes, `MENU_FWD` as one is accepted, and `MENU_BACK` as `<` is accepted. A game's file at the same path
+//! replaces it.
+//!
 //! What's being entered is an [`InitialsEntry`], which is the same whatever the machine shows it on. A system for the
 //! machine's display reads it from [`LeaderboardsSystem::entry`] and draws it: `DmdInitialsEntrySystem` for a DMD.
 //! Initials can be entered with nothing drawing them.

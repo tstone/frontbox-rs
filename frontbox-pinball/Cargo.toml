@@ -15,6 +15,11 @@ dyn-clone = "1.0.20"
 serde_json = "1.0.149"
 serde = { version = "1.0.228", features = ["derive"] }
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock", "serde"] }
+frontbox-sound = { path = "../frontbox-sound", optional = true }
+
+[features]
+default = ["sound"]
+sound = ["dep:frontbox-sound", "frontbox-display/sound"]
 
 [dev-dependencies]
 frontbox-core = { path = "../frontbox-core", features = ["testing"] }
