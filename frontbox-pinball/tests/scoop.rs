@@ -245,7 +245,7 @@ fn a_tilt_clears_every_hold() {
   hold_lower(&mut s, 1);
   hold_lower(&mut s, 2);
 
-  s.emit(PlayerTilted { player_index: 0 });
+  s.emit(PlayerTilted { player: 0, team: 0 });
   s.advance(past(EJECT_DELAY));
   assert_eq!(taps(&s, LOWER_COIL), 1);
 }

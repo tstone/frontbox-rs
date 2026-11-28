@@ -480,7 +480,9 @@ fn the_game_ends_after_the_last_turn_and_another_can_start() {
 #[test]
 fn points_from_a_system_outside_the_game_go_to_whoever_is_up() {
   let mut g = Game::start();
-  let endings = g.record(|e: &RoutineCompleted<GameEnding>| e.routine.scores.clone());
+  let endings = g.record(|e: &RoutineCompleted<GameEnding>| {
+    e.routine.scores.iter().map(|s| s.score).collect::<Vec<_>>()
+  });
   let score =
     |g: &mut Game| g.act(|ctx| ctx.score_system().and_then(|score| score.current_score()));
 

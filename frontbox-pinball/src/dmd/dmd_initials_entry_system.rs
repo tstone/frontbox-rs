@@ -99,7 +99,7 @@ fn entry_variables(entry: &InitialsEntry, shown_for: Duration) -> Vec<(String, V
     String::new()
   } else {
     let at = (shown_for.as_millis() / TITLE_TIME.as_millis()) as usize % placements.len();
-    placements[at].board.place_title(placements[at].rank)
+    placements[at].title()
   };
 
   let mut variables = vec![
@@ -221,7 +221,10 @@ mod tests {
       );
     leaderboards.submit(&LOOPS, 0, 5);
     let game = GameEnding {
-      scores: vec![100],
+      scores: vec![crate::PlayerScore {
+        team: 0,
+        score: 100,
+      }],
       reason: GameEndReason::Completed,
     };
     leaderboards.on_routine(&game, &context.sys_ctx());

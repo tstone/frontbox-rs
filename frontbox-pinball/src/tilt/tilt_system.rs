@@ -23,7 +23,7 @@ use crate::{GameManagerExt, TiltWarned, TurnPhase, TurnStarting, configs, metric
 /// CompetitiveGame::new(4, player_template, ball_in_play_switches).tilt_bob(&switches::TILT_BOB)
 /// ```
 ///
-/// For a different settle time or grace period, put it in the player template yourself instead:
+/// For a different settle time or grace period, put it in the game's player systems yourself (`CompetitiveGame::player_systems`) instead:
 ///
 /// ```rust,ignore
 /// TiltSystem::new(&switches::TILT_BOB)
@@ -217,7 +217,8 @@ mod tests {
 
   fn turn_starting(reason: TurnStartReason) -> TurnStarting {
     TurnStarting {
-      current_player: 0,
+      player: 0,
+      team: 0,
       turn: 0,
       reason,
     }
@@ -245,7 +246,9 @@ mod tests {
     fn tilt(&mut self, _ctx: &ServiceContext) {
       self.tilts.fetch_add(1, Ordering::SeqCst);
     }
-    fn add_player_system(&mut self, _system: ChildSystemContainer) {}
+    fn team_group(&self, _team: u8) -> Option<u64> {
+      None
+    }
     fn player_group(&self, _player: u8) -> Option<u64> {
       None
     }

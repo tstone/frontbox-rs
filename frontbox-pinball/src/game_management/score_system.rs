@@ -73,9 +73,11 @@ impl ScoreSystem {
     let points_received = (points as f64 * team.multiplier as f64) as u64;
     team.score = team.score.saturating_add(points_received);
 
-    ctx
-      .for_system(self.handle)
-      .emit(PointsAdded::new(team_up, points_received, team.score));
+    ctx.for_system(self.handle).emit(PointsAdded {
+      team: team_up,
+      points_received,
+      total_points: team.score,
+    });
   }
 
   /// What points are multiplied by as they're added, for the team that's up. It stays until cleared.

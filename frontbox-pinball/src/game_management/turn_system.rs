@@ -70,6 +70,7 @@ impl TurnSystem {
       phase: Phase::Idle,
       turn: Turn {
         player: 0,
+        team: 0,
         number: 0,
         reason: TurnStartReason::Ordered,
       },
@@ -89,7 +90,8 @@ impl TurnSystem {
     self.pending_drains.clear();
     self.set_phase(Phase::Starting { served: false }, ctx);
     ctx.routines.start(TurnStarting {
-      current_player: turn.player,
+      player: turn.player,
+      team: turn.team,
       turn: turn.number,
       reason: turn.reason,
     });
@@ -181,7 +183,11 @@ impl TurnSystem {
         .start(CheckBallsInPlay, Timer::Forever(IN_PLAY_CHECK_INTERVAL)),
     );
     self.active_at = Some(Instant::now());
-    ctx.emit(TurnActive::new(self.turn.player, self.turn.number));
+    ctx.emit(TurnActive {
+      player: self.turn.player,
+      team: self.turn.team,
+      turn: self.turn.number,
+    });
   }
 
   /// Balls left play. The routine's participants decide whether the drain stands; one that's already being decided
@@ -197,7 +203,8 @@ impl TurnSystem {
     }
 
     let draining = BallDraining {
-      current_player: self.turn.player,
+      player: self.turn.player,
+      team: self.turn.team,
       turn: self.turn.number,
       count,
       in_play,
@@ -268,7 +275,8 @@ impl TurnSystem {
       ctx.metrics.record(&metrics::BALL_TIME, active_at.elapsed());
     }
     ctx.routines.start(TurnEnding {
-      current_player: self.turn.player,
+      player: self.turn.player,
+      team: self.turn.team,
       turn: self.turn.number,
       reason,
     });
@@ -390,6 +398,8 @@ impl System for TurnSystem {
 pub struct Turn {
   /// The player who is up
   pub player: u8,
+  /// The team they play for
+  pub team: u8,
   /// How many turns they've completed, so 0 for their first
   pub number: u8,
   pub reason: TurnStartReason,
@@ -435,6 +445,7 @@ mod tests {
 
   const TURN: Turn = Turn {
     player: 0,
+    team: 0,
     number: 0,
     reason: TurnStartReason::Ordered,
   };
@@ -448,7 +459,8 @@ mod tests {
 
   fn draining(count: u8, in_play: u8) -> BallDraining {
     BallDraining {
-      current_player: 0,
+      player: 0,
+      team: 0,
       turn: 0,
       count,
       in_play,
@@ -478,7 +490,8 @@ mod tests {
       let mut f = Self::started();
       f.event(done(
         TurnStarting {
-          current_player: 0,
+          player: 0,
+          team: 0,
           turn: 0,
           reason: TurnStartReason::Ordered,
         },
@@ -510,7 +523,8 @@ mod tests {
     fn complete_turn_ending(&mut self, reason: TurnEndReason) {
       self.event(done(
         TurnEnding {
-          current_player: 0,
+          player: 0,
+          team: 0,
           turn: 0,
           reason,
         },
@@ -558,6 +572,7 @@ mod tests {
     turn.start(
       Turn {
         player: 1,
+        team: 1,
         number: 2,
         reason: TurnStartReason::ExtraBall,
       },
@@ -568,9 +583,9 @@ mod tests {
       .routines_started()
       .iter()
       .filter_map(|routine| routine.downcast_ref::<TurnStarting>())
-      .map(|t| (t.current_player, t.turn, t.reason))
+      .map(|t| (t.player, t.team, t.turn, t.reason))
       .collect();
-    assert_eq!(started, vec![(1, 2, TurnStartReason::ExtraBall)]);
+    assert_eq!(started, vec![(1, 1, 2, TurnStartReason::ExtraBall)]);
     assert_eq!(turn.phase, Phase::Starting { served: false });
   }
 
@@ -822,7 +837,8 @@ mod tests {
 
     f.event(done(
       TurnStarting {
-        current_player: 0,
+        player: 0,
+        team: 0,
         turn: 0,
         reason: TurnStartReason::Ordered,
       },

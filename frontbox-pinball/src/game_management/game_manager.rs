@@ -27,14 +27,15 @@ pub trait GameManager: SpawnableSystem {
   /// it, and drains can't be saved. Does nothing unless the turn's ball has been served, or once the turn is ending.
   fn tilt(&mut self, ctx: &ServiceContext);
 
-  /// Adds a system to the player template, so every player added from now on gets their own copy. Used at setup for
-  /// the per-player children an implementation is configured with (e.g. `CompetitiveGame::tilt_bob`).
-  fn add_player_system(&mut self, system: ChildSystemContainer);
-
   fn session(&self) -> Option<&GameSession>;
 
-  /// The id of the player's `Group`, which holds their copy of the player template. A system outside it looks up one
-  /// of the player's systems with `ctx.systems.get_in::<T>(group)`. `None` with no game started, or no such player.
+  /// The id of the team's `Group`, which holds its copy of the team systems (modes, progress). A system outside it
+  /// looks up one of the team's systems with `ctx.systems.get_in::<T>(group)`. `None` with no game started, or no
+  /// such team. A player's team is `session().player(player).team`.
+  fn team_group(&self, team: u8) -> Option<u64>;
+
+  /// The id of the player's `Group`, which holds their copy of the player systems (tilt). `None` with no game
+  /// started, no such player, or no player systems.
   fn player_group(&self, player: u8) -> Option<u64>;
 
   /// Give the current player an extra ball to be used after the current turn ends

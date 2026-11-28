@@ -9,12 +9,23 @@ pub const STANDARD_GAME_TYPE: &str = "Standard";
 static PLAYER_GROUP_NAMES: [&str; 6] = [
   "player1", "player2", "player3", "player4", "player5", "player6",
 ];
+static TEAM_GROUP_NAMES: [&str; 6] = ["team1", "team2", "team3", "team4", "team5", "team6"];
 
-/// CompetitiveGame runs a game of players competing against each other, taking turns
+/// CompetitiveGame runs a game of players taking turns, each playing for themselves or on a team
 ///
-///   1. Systems are organized by player, so that each player can have their own set of systems that are active only during their turn.
+///   1. Systems are organized by team, so that each team has its own set of systems (modes, progress) that are active
+///      only during its players' turns. A player who plays for themselves is a team of one.
 ///   2. Who is up: the next player in order, or the same one again on an extra ball
 ///   3. Starting and ending the game
+///
+/// ## Teams
+/// A game type says how many teams its players are dealt into (`GameType::teams`), in the order they join: with 2,
+/// players 1 and 3 play against 2 and 4, and with 1 everyone plays together. Each player still has their own turns
+/// and extra balls. Teammates share a score and one copy of the team systems, so one picks up a mode where another
+/// left it. A game type that names no teams puts each player on a team of their own.
+///
+/// What a player shouldn't share with their teammates goes in `player_systems`, which each player gets their own copy
+/// of, active during their turns. `tilt_bob` puts a `TiltSystem` there, so tilt warnings are a player's own.
 ///
 /// It spawns two children that do the rest: a `TurnSystem`, which runs each turn, and a `ScoreSystem`, which keeps the
 /// scores. The `ScoreSystem` is public, so every system finds it.
@@ -24,8 +35,8 @@ static PLAYER_GROUP_NAMES: [&str; 6] = [
 /// - Routine: `GameStarting` - Started at the root. The first turn begins on its `RoutineCompleted`, and players can
 ///   still be added while it runs.
 ///
-/// For each turn, the current player's group is activated and the `TurnSystem` is started, so only that player's
-/// systems take part in the turn's routines (`TurnStarting`, `BallDraining`, `TurnEnding`). See `TurnSystem` for what
+/// For each turn, the groups of the player who is up and of their team are activated and the `TurnSystem` is started,
+/// so only their systems take part in the turn's routines (`TurnStarting`, `BallDraining`, `TurnEnding`). See `TurnSystem` for what
 /// a turn goes through. A tilt (`tilt`) ends it at once, with `TurnEndReason::Tilted`.
 ///
 /// On `TurnCompleted` the turn advances: to the same player, if they have an extra ball to use
@@ -34,7 +45,7 @@ static PLAYER_GROUP_NAMES: [&str; 6] = [
 /// Once the last turn has completed, or the game is quit (`quit_game`, also on a slam tilt), play is over:
 /// - Routine: `GameEnding` - Started at the root. The game stays started while it runs, so its participants
 ///   (high-score entry, say) can take their time without a new game starting.
-/// The game ends on `GameEnding`'s `RoutineCompleted`: the player groups are despawned and the states reset before
+/// The game ends on `GameEnding`'s `RoutineCompleted`: the team and player groups are despawned and the states reset before
 /// anyone else hears it, so systems that only run outside a game hear it too.
 ///
 /// ## Game types
@@ -50,16 +61,20 @@ static PLAYER_GROUP_NAMES: [&str; 6] = [
 /// ## Requires
 /// - A `MachineCoordinator` and a `BallManager` at the root
 pub struct CompetitiveGame {
-  /// This is the template to spin up a new group for the player
-  systems_template: Vec<ChildSystemContainer>,
+  /// What each team gets a copy of, in a group of its own
+  team_template: Vec<ChildSystemContainer>,
+  /// What each player gets a copy of, in a group of their own
+  player_template: Vec<ChildSystemContainer>,
   max_players: u8,
   /// Handed to the `TurnSystem` as it's spawned
   ball_in_play_switches: SwitchQ,
-  /// The names of the game types this runs, registered to the coordinator
-  game_types: Vec<&'static str>,
+  /// The game types this runs, registered to the coordinator
+  game_types: Vec<GameType>,
   session: Option<GameSession>,
-  /// The id of each player's `Group`, a child of this system, by player index
-  player_groups: Vec<u64>,
+  /// The id of each team's `Group`, a child of this system, by team index
+  team_groups: Vec<u64>,
+  /// The id of each player's `Group`, a child of this system, by player index. `None` with no player systems.
+  player_groups: Vec<Option<u64>>,
   handle: SystemHandle,
   /// The phase of the game. Kept here as well as set as a state, since a state reads as its old value until the run
   /// loop gets to it. Turns only move on while it's `Active`.
@@ -67,9 +82,11 @@ pub struct CompetitiveGame {
 }
 
 impl CompetitiveGame {
+  /// `team_systems` is what each team gets a copy of: the game's modes and progress. Where everyone plays for
+  /// themselves, that's a copy per player.
   pub fn new(
     max_players: u8,
-    player_template: Vec<ChildSystemContainer>,
+    team_systems: Vec<ChildSystemContainer>,
     ball_in_play_switches: SwitchQ,
   ) -> Self {
     assert!(
@@ -78,11 +95,13 @@ impl CompetitiveGame {
       PLAYER_GROUP_NAMES.len()
     );
     Self {
-      systems_template: player_template,
+      team_template: team_systems,
+      player_template: Vec::new(),
       max_players,
       ball_in_play_switches,
-      game_types: vec![STANDARD_GAME_TYPE],
+      game_types: vec![GameType::new(STANDARD_GAME_TYPE)],
       session: None,
+      team_groups: Vec::new(),
       player_groups: Vec::new(),
       handle: SystemHandle::default(),
       game_phase: GamePhase::None,
@@ -92,25 +111,58 @@ impl CompetitiveGame {
   /// The machine's tilt bob. Each player gets a `TiltSystem` reading it, which warns them on a swing and tilts them
   /// once they're out of warnings.
   pub fn tilt_bob(mut self, bob: impl Into<SwitchQ>) -> Self {
-    self.add_player_system(TiltSystem::new(bob).into());
+    self.player_template.push(TiltSystem::new(bob).into());
     self
   }
 
-  /// The names of the game types this runs, in place of "Standard". The coordinator selects one by name, and its
-  /// default must be among them.
-  pub fn game_types(mut self, names: impl IntoIterator<Item = &'static str>) -> Self {
-    self.game_types = names.into_iter().collect();
+  /// Systems each player gets their own copy of, active during their turns, for what teammates shouldn't share.
+  /// They're in a group beside the team's, so they and the team's systems don't find each other by a lookup.
+  pub fn player_systems(mut self, systems: Vec<ChildSystemContainer>) -> Self {
+    self.player_template.extend(systems);
     self
   }
 
-  fn player_group_name(player: u8) -> &'static str {
-    PLAYER_GROUP_NAMES[player as usize]
+  /// The game types this runs, in place of "Standard": a name, or a `GameType` for one with teams. The coordinator
+  /// selects one by name, and its default must be among them.
+  ///
+  /// ```rust,ignore
+  /// .game_types(["Standard".into(), GameType::new("Co-op").teams(1), GameType::new("Teams").teams(2)])
+  /// ```
+  pub fn game_types(mut self, game_types: impl IntoIterator<Item = impl Into<GameType>>) -> Self {
+    self.game_types = game_types.into_iter().map(Into::into).collect();
+    self
+  }
+
+  /// Activates or deactivates the groups of the player who is up and of their team
+  fn set_groups_active(&self, active: bool, ctx: &ServiceContext) {
+    let Some(session) = &self.session else {
+      return;
+    };
+    let ctx = &ctx.for_system(self.handle);
+    let team = session
+      .current_team()
+      .and_then(|team| self.team_groups.get(team as usize).copied());
+    let player = self.player_group(session.current_player());
+    for group in team.into_iter().chain(player) {
+      if active {
+        ctx.systems.activate(group);
+      } else {
+        ctx.systems.deactivate(group);
+      }
+    }
   }
 
   fn start_game(&mut self, ctx: &ServiceContext) {
     let sys_ctx = ctx.for_system(self.handle);
     log::info!(target: "frontbox::game_manager", "Starting game with max players: {}", self.max_players);
-    self.session = Some(GameSession::new(self.max_players));
+    // the game type selected for this game says how its players are dealt into teams
+    let selected = sys_ctx.states.get::<MachineActivity>().selected;
+    let teams = self
+      .game_types
+      .iter()
+      .find(|game_type| game_type.name == selected)
+      .and_then(|game_type| game_type.teams);
+    self.session = Some(GameSession::new(self.max_players, teams));
     self.set_game_phase(GamePhase::Starting, ctx);
 
     ctx.metrics.begin_game();
@@ -125,27 +177,27 @@ impl CompetitiveGame {
     self.start_turn(TurnStartReason::Ordered, ctx);
   }
 
-  /// Whoever is up plays a turn: their group goes active, and the `TurnSystem` runs it
+  /// Whoever is up plays a turn: their groups go active, and the `TurnSystem` runs it
   fn start_turn(&mut self, reason: TurnStartReason, ctx: &ServiceContext) {
+    self.set_groups_active(true, ctx);
     let ctx = &ctx.for_system(self.handle);
     let session = self.session.as_ref().unwrap();
     let player = session.current_player();
 
-    ctx.systems.activate(self.player_groups[player as usize]);
     ctx.metrics.set_player(player);
     ctx.metrics.inc(&metrics::TURNS_PLAYED);
 
-    if let Some(team) = session.current_team() {
-      ctx
-        .systems
-        .with::<ScoreSystem, _>(|score| score.set_team_up(team));
-    }
+    let team = session.current_team().unwrap_or(0);
+    ctx
+      .systems
+      .with::<ScoreSystem, _>(|score| score.set_team_up(team));
     let turn = Turn {
       player,
+      team,
       number: session.current_player_turn(),
       reason,
     };
-    // the player's group is active by now, so its systems are the participants in the turn's routines
+    // the groups are active by now, so their systems are the participants in the turn's routines
     ctx
       .systems
       .with::<TurnSystem, _>(|turns| turns.start(turn, ctx.into()));
@@ -171,9 +223,7 @@ impl CompetitiveGame {
   /// The turn completed: the same player is up again on an extra ball, or the next player is, or the game is over
   fn advance_turn(&mut self, ctx: &ServiceContext) {
     let max_turn_count = ctx.config.get(&configs::TURN_COUNT);
-    let session = if let Some(session) = &mut self.session {
-      session
-    } else {
+    let Some(session) = &mut self.session else {
       log::error!(target: "frontbox::game_manager", "Game state should have been initialized when starting the game");
       return;
     };
@@ -184,22 +234,19 @@ impl CompetitiveGame {
       log::info!(target: "frontbox::game_manager", "Using an extra ball, {} unused", remaining);
       ctx.metrics.inc(&metrics::EXTRA_BALLS);
       ctx.metrics.flush();
-      ctx.for_system(self.handle).emit(ExtraBallUsed {
-        player_index: player,
-        remaining,
-      });
-      // the player's group stays active, as they're up again
+      ctx
+        .for_system(self.handle)
+        .emit(ExtraBallUsed { player, remaining });
+      // their groups stay active, as they're up again
       self.start_turn(TurnStartReason::ExtraBall, ctx);
       return;
     }
 
-    ctx
-      .for_system(self.handle)
-      .systems
-      .deactivate(self.player_groups[player as usize]);
+    self.set_groups_active(false, ctx);
     ctx.metrics.flush();
 
     // increment the previous player's turn before advancing to next player/turn
+    let session = self.session.as_mut().unwrap();
     session.increment_current_player_turn();
     session.advance_turn();
 
@@ -229,7 +276,7 @@ impl CompetitiveGame {
     for (player, score) in scores.iter().enumerate() {
       ctx
         .metrics
-        .record_for_player(&metrics::FINAL_SCORE, player as u8, *score);
+        .record_for_player(&metrics::FINAL_SCORE, player as u8, score.score);
     }
     ctx.metrics.end_game();
 
@@ -243,7 +290,8 @@ impl CompetitiveGame {
   fn end_game(&mut self, ctx: &ServiceContext) {
     log::info!(target: "frontbox::game_manager", "Game ended");
     let sys_ctx = &ctx.for_system(self.handle);
-    for group in self.player_groups.drain(..) {
+    let groups = self.team_groups.drain(..);
+    for group in groups.chain(self.player_groups.drain(..).flatten()) {
       sys_ctx.systems.despawn(group);
     }
     self.session = None;
@@ -255,7 +303,7 @@ impl CompetitiveGame {
   }
 
   /// Each player's score, in player order: their team's
-  fn scores(&self, ctx: &ServiceContext) -> Vec<u64> {
+  fn scores(&self, ctx: &ServiceContext) -> Vec<PlayerScore> {
     let Some(session) = &self.session else {
       return Vec::new();
     };
@@ -267,7 +315,10 @@ impl CompetitiveGame {
     session
       .players()
       .iter()
-      .map(|player| team_scores.get(player.team as usize).copied().unwrap_or(0))
+      .map(|player| PlayerScore {
+        team: player.team,
+        score: team_scores.get(player.team as usize).copied().unwrap_or(0),
+      })
       .collect()
   }
 }
@@ -288,8 +339,8 @@ impl System for CompetitiveGame {
       .spawn(TurnSystem::new(self.ball_in_play_switches.clone()));
     // public, as systems all over the app score
     ctx.systems.spawn_public(ScoreSystem::new());
-    for name in &self.game_types {
-      ctx.register_activity(Activity::Game(name));
+    for game_type in &self.game_types {
+      ctx.register_activity(Activity::Game(game_type.name));
     }
   }
 
@@ -340,22 +391,40 @@ impl GameManager for CompetitiveGame {
       session.player_count()
     );
 
-    // a copy of the template for the new player, in a group of their own that's only active during their turns
-    let copy = self.systems_template.to_vec();
-    let group_name = Self::player_group_name(player);
+    let (team_count, player_count) = (session.team_count(), session.player_count());
+    let team = session.player(player).map_or(0, |p| p.team);
 
+    // each group is only active during its players' turns
     let svc_ctx = ctx.for_system(self.handle);
-    let group = svc_ctx.systems.spawn(
-      Group::new(group_name, copy)
-        .described("One player's own systems (modes, ball save, tilt), active during their turns"),
-    );
-    svc_ctx.systems.deactivate(group);
-    self.player_groups.push(group);
-    let team_count = session.team_count();
+    if team as usize >= self.team_groups.len() {
+      // the first player on a team: a copy of the team template, which those who join the team later share
+      let group = svc_ctx.systems.spawn(
+        Group::new(TEAM_GROUP_NAMES[team as usize], self.team_template.to_vec())
+          .described("One team's systems (modes, ball save), active during its players' turns"),
+      );
+      svc_ctx.systems.deactivate(group);
+      self.team_groups.push(group);
+    }
+    let player_group = (!self.player_template.is_empty()).then(|| {
+      let group = svc_ctx.systems.spawn(
+        Group::new(
+          PLAYER_GROUP_NAMES[player as usize],
+          self.player_template.to_vec(),
+        )
+        .described("One player's own systems (tilt), active during their turns"),
+      );
+      svc_ctx.systems.deactivate(group);
+      group
+    });
+    self.player_groups.push(player_group);
     svc_ctx
       .systems
       .with::<ScoreSystem, _>(|score| score.set_team_count(team_count));
-    svc_ctx.emit(PlayerAdded);
+    svc_ctx.emit(PlayerAdded {
+      player,
+      team,
+      player_count,
+    });
     true
   }
 
@@ -374,9 +443,9 @@ impl GameManager for CompetitiveGame {
   }
 
   fn quit_game(&mut self, reason: GameEndReason, ctx: &ServiceContext) {
-    let Some(player) = self.session.as_ref().map(GameSession::current_player) else {
+    if self.session.is_none() {
       return;
-    };
+    }
     if self.game_phase == GamePhase::Ending {
       log::info!(target: "frontbox::game_manager", "Quit while the game is already ending, ignored");
       return;
@@ -389,11 +458,11 @@ impl GameManager for CompetitiveGame {
     let ctx = &ctx.for_system(self.handle);
     // quit during GameStarting: no turn has begun, so there's none to end
     if self.game_phase == GamePhase::Active {
-      // the turn is over without a TurnEnding; its group's systems stop as it deactivates
+      // the turn is over without a TurnEnding; its groups' systems stop as they deactivate
       ctx
         .systems
         .with::<TurnSystem, _>(|turns| turns.abort(ctx.into()));
-      ctx.systems.deactivate(self.player_groups[player as usize]);
+      self.set_groups_active(false, ctx.into());
       ctx.metrics.flush();
     }
     self.start_game_ending(reason, ctx.into());
@@ -410,31 +479,33 @@ impl GameManager for CompetitiveGame {
       log::info!(target: "frontbox::game_manager", "Tilt while no ball is being played, ignored");
       return;
     }
-    let Some(player) = self.session.as_ref().map(GameSession::current_player) else {
+    let Some(session) = &self.session else {
       return;
     };
+    let (player, team) = (
+      session.current_player(),
+      session.current_team().unwrap_or(0),
+    );
 
     log::info!(target: "frontbox::game_manager", "Player {} tilted", player + 1);
     ctx.metrics.inc(&metrics::TILTS);
     ctx.systems.with::<ScoreSystem, _>(ScoreSystem::set_tilted);
-    ctx.emit(PlayerTilted {
-      player_index: player,
-    });
+    ctx.emit(PlayerTilted { player, team });
     ctx
       .systems
       .with::<TurnSystem, _>(|turns| turns.end(TurnEndReason::Tilted, ctx.into()));
-  }
-
-  fn add_player_system(&mut self, system: ChildSystemContainer) {
-    self.systems_template.push(system);
   }
 
   fn session(&self) -> Option<&GameSession> {
     self.session.as_ref()
   }
 
+  fn team_group(&self, team: u8) -> Option<u64> {
+    self.team_groups.get(team as usize).copied()
+  }
+
   fn player_group(&self, player: u8) -> Option<u64> {
-    self.player_groups.get(player as usize).copied()
+    self.player_groups.get(player as usize).copied().flatten()
   }
 
   fn grant_extra_ball(&mut self, ctx: &ServiceContext) -> bool {
@@ -456,11 +527,39 @@ impl GameManager for CompetitiveGame {
     session.grant_extra_ball(player);
     let count = session.extra_balls(player);
     log::info!(target: "frontbox::game_manager", "Extra ball granted, {} unused", count);
-    ctx.for_system(self.handle).emit(ExtraBallGranted {
-      player_index: player,
-      count,
-    });
+    ctx
+      .for_system(self.handle)
+      .emit(ExtraBallGranted { player, count });
     true
+  }
+}
+
+/// A game type a `CompetitiveGame` runs: its name, as the coordinator and the menu know it, and how its players are
+/// dealt into teams. A name alone (`"Standard".into()`) is one where everyone plays for themselves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameType {
+  pub name: &'static str,
+  teams: Option<u8>,
+}
+
+impl GameType {
+  /// A game type where each player plays for themselves
+  pub fn new(name: &'static str) -> Self {
+    Self { name, teams: None }
+  }
+
+  /// The players are dealt into `count` teams, in the order they join: 1 has everyone play together, and 2 has
+  /// players 1 and 3 play against 2 and 4
+  pub fn teams(mut self, count: u8) -> Self {
+    assert!(count >= 1, "a game type needs at least one team");
+    self.teams = Some(count);
+    self
+  }
+}
+
+impl From<&'static str> for GameType {
+  fn from(name: &'static str) -> Self {
+    Self::new(name)
   }
 }
 
@@ -536,10 +635,15 @@ mod tests {
     /// The ball of the turn just started is served and enters play
     fn serve(&mut self) {
       let state = self.game.session().unwrap();
-      let (current_player, turn) = (state.current_player(), state.current_player_turn());
+      let (player, team, turn) = (
+        state.current_player(),
+        state.current_team().unwrap(),
+        state.current_player_turn(),
+      );
       self.turn_event(done(
         TurnStarting {
-          current_player,
+          player,
+          team,
           turn,
           reason: TurnStartReason::Ordered,
         },
@@ -574,7 +678,7 @@ mod tests {
     }
 
     fn score(&self) -> u64 {
-      self.game.scores(&self.ctx.svc_ctx())[0]
+      self.game.scores(&self.ctx.svc_ctx())[0].score
     }
 
     /// The reasons of the `TurnEnding` routines started since the last check
@@ -605,7 +709,7 @@ mod tests {
         .routines_started()
         .iter()
         .filter_map(|routine| routine.downcast_ref::<TurnStarting>())
-        .map(|t| (t.current_player, t.turn, t.reason))
+        .map(|t| (t.player, t.turn, t.reason))
         .collect()
     }
   }
@@ -644,12 +748,12 @@ mod tests {
     let granted: Vec<_> = events
       .iter()
       .filter_map(|e| e.event.downcast_ref::<ExtraBallGranted>())
-      .map(|e| (e.player_index, e.count))
+      .map(|e| (e.player, e.count))
       .collect();
     let used: Vec<_> = events
       .iter()
       .filter_map(|e| e.event.downcast_ref::<ExtraBallUsed>())
-      .map(|e| (e.player_index, e.remaining))
+      .map(|e| (e.player, e.remaining))
       .collect();
     assert_eq!(granted, vec![(0, 1), (0, 2)]);
     assert_eq!(used, vec![(0, 1)]);
@@ -662,10 +766,11 @@ mod tests {
   }
 
   #[test]
-  fn a_player_system_added_at_setup_joins_the_template() {
-    let mut game = CompetitiveGame::new(2, Vec::new(), SwitchQ::names([]));
-    game.add_player_system(TiltSystem::new(SwitchQ::name("tilt_bob")).into());
-    assert_eq!(game.systems_template.len(), 1);
+  fn the_tilt_bob_gives_each_player_a_tilt_system_of_their_own() {
+    let game =
+      CompetitiveGame::new(2, Vec::new(), SwitchQ::names([])).tilt_bob(SwitchQ::name("tilt_bob"));
+    assert_eq!(game.player_template.len(), 1);
+    assert!(game.team_template.is_empty());
   }
 
   #[test]
@@ -708,7 +813,8 @@ mod tests {
     });
     f.turn_event(done(
       BallDraining {
-        current_player: 0,
+        player: 0,
+        team: 0,
         turn: 0,
         count: 1,
         in_play: 0,
@@ -754,7 +860,13 @@ mod tests {
     let endings = f.game_endings();
     assert_eq!(endings.len(), 1);
     assert_eq!(endings[0].reason, GameEndReason::Completed);
-    assert_eq!(endings[0].scores, vec![100]);
+    assert_eq!(
+      endings[0].scores,
+      vec![PlayerScore {
+        team: 0,
+        score: 100
+      }]
+    );
   }
 
   #[test]
@@ -767,7 +879,32 @@ mod tests {
     f.add_points(30);
     f.play_out_turn();
 
-    assert_eq!(f.game_endings()[0].scores, vec![100, 30]);
+    assert_eq!(
+      f.game_endings()[0].scores,
+      vec![
+        PlayerScore {
+          team: 0,
+          score: 100
+        },
+        PlayerScore { team: 1, score: 30 }
+      ]
+    );
+  }
+
+  #[test]
+  fn player_added_says_who_joined_their_team_and_the_count() {
+    let mut f = Fixture::starting(2, 1);
+    f.ctx.events_emitted();
+    f.game.add_player(&f.ctx.svc_ctx());
+
+    let added: Vec<_> = f
+      .ctx
+      .events_emitted()
+      .iter()
+      .filter_map(|e| e.event.downcast_ref::<PlayerAdded>())
+      .map(|e| (e.player, e.team, e.player_count))
+      .collect();
+    assert_eq!(added, vec![(1, 1, 2)]);
   }
 
   #[test]
@@ -847,7 +984,10 @@ mod tests {
     assert!(f.ctx.sys_ctx().states.is(TurnPhase::Active));
 
     let ending = GameEnding {
-      scores: vec![100],
+      scores: vec![PlayerScore {
+        team: 0,
+        score: 100,
+      }],
       reason: GameEndReason::Completed,
     };
     f.event(done(ending, RoutineCompletion::AllSteps));
@@ -943,7 +1083,7 @@ mod tests {
       .events_emitted()
       .iter()
       .filter_map(|e| e.event.downcast_ref::<PlayerTilted>())
-      .map(|e| e.player_index)
+      .map(|e| e.player)
       .collect();
     assert_eq!(tilted, vec![0]);
   }

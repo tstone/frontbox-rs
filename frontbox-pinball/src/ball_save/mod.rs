@@ -12,7 +12,7 @@ use crate::{BallDraining, TurnActive, TurnPhase, configs, metrics};
 /// Saves balls that drain while a ball save is active, by relaunching them as though the drain never happened.
 ///
 /// ## Per player
-/// Ball save belongs in the player's `Group` (the game manager's player template), not at the top level. It is only
+/// Ball save belongs in the team's `Group` (the game manager's team systems), not at the top level. It is only
 /// active while that player's turn is beginning or active. When the turn ends it deactivates, which clears every
 /// request, so nothing carries over to the next turn. Ball management, by contrast, is global.
 ///
@@ -64,7 +64,7 @@ use crate::{BallDraining, TurnActive, TurnPhase, configs, metrics};
 ///
 /// ## Setup
 /// ```rust,ignore
-/// // in the player template
+/// // in the game's team systems
 /// BallSaveSystem::new()
 ///   .grace_period(Duration::from_secs(2))
 ///   .scene(ball_save_scene)
@@ -358,7 +358,8 @@ mod tests {
     /// Hand ball save the `BallDraining` step for a drain of `count` balls
     fn drain(&mut self, count: u8) {
       let draining = BallDraining {
-        current_player: 0,
+        player: 0,
+        team: 0,
         turn: 0,
         count,
         in_play: 0,
@@ -492,7 +493,14 @@ mod tests {
   #[test]
   fn turn_start_requests_a_save() {
     let mut f = Fixture::spawn();
-    f.save.on_event(&TurnActive::new(0, 0), &f.ctx.sys_ctx());
+    f.save.on_event(
+      &TurnActive {
+        player: 0,
+        team: 0,
+        turn: 0,
+      },
+      &f.ctx.sys_ctx(),
+    );
     assert!(f.save.is_saving());
     f.tick(8);
     assert!(f.save.requests.is_empty());
@@ -505,7 +513,14 @@ mod tests {
       .svc_ctx()
       .config
       .set(&configs::BALL_SAVE_TIME, Duration::ZERO);
-    f.save.on_event(&TurnActive::new(0, 0), &f.ctx.sys_ctx());
+    f.save.on_event(
+      &TurnActive {
+        player: 0,
+        team: 0,
+        turn: 0,
+      },
+      &f.ctx.sys_ctx(),
+    );
     assert!(!f.save.is_saving());
   }
 

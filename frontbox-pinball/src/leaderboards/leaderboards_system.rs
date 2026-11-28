@@ -32,6 +32,11 @@ pub struct LeaderboardsSystem {
   entry: Option<InitialsEntry>,
   /// The players (0 for player 1) who enter theirs after that, in order
   entry_queue: Vec<u8>,
+  /// The team each player was on in the game that just ended, by player. Empty until a game ends, and each player
+  /// counts as a team of their own.
+  teams: Vec<u8>,
+  /// Initials entered by players whose teammates haven't all entered theirs yet, by player
+  entered: BTreeMap<u8, String>,
   timeout_timer: Option<u64>,
   repeat_timer: Option<u64>,
 }
@@ -48,6 +53,8 @@ impl LeaderboardsSystem {
       entry_switches: None,
       entry: None,
       entry_queue: Vec::new(),
+      teams: Vec::new(),
+      entered: BTreeMap::new(),
       timeout_timer: None,
       repeat_timer: None,
     }
@@ -94,16 +101,26 @@ impl LeaderboardsSystem {
     &self.boards
   }
 
-  /// A board as it stands, best first: what players have earned ranked with the board's defaults. Submissions from
-  /// the game in progress aren't on it until their initials are entered.
+  /// A board as it stands for players on their own, best first: what they've earned ranked with the board's
+  /// defaults. Submissions from the game in progress aren't on it until their initials are entered.
   pub fn standings(&self, board: &LeaderboardDefinition) -> Vec<Standing> {
+    self.standings_among(board, false)
+  }
+
+  /// A board as it stands for teams of more than one player, best first. It's kept apart from
+  /// [`standings`](Self::standings), has none of the board's defaults, and is empty until a team earns a place.
+  pub fn team_standings(&self, board: &LeaderboardDefinition) -> Vec<Standing> {
+    self.standings_among(board, true)
+  }
+
+  fn standings_among(&self, board: &LeaderboardDefinition, teams: bool) -> Vec<Standing> {
     self
-      .ranked(board, &[])
+      .ranked(board, teams, &[])
       .into_iter()
       .enumerate()
       .map(|(rank, ranked)| Standing {
         rank,
-        name: ranked.name,
+        names: ranked.names,
         value: ranked.value,
         at: ranked.at,
       })
@@ -112,21 +129,50 @@ impl LeaderboardsSystem {
 
   /// [`standings`](Self::standings), with each value as the board's type
   pub fn entries<T: LeaderboardValue>(&self, board: &Leaderboard<T>) -> Vec<LeaderboardEntry<T>> {
-    self
-      .standings(board.definition())
+    Self::typed(self.standings(board.definition()))
+  }
+
+  /// [`team_standings`](Self::team_standings), with each value as the board's type
+  pub fn team_entries<T: LeaderboardValue>(
+    &self,
+    board: &Leaderboard<T>,
+  ) -> Vec<LeaderboardEntry<T>> {
+    Self::typed(self.team_standings(board.definition()))
+  }
+
+  fn typed<T: LeaderboardValue>(standings: Vec<Standing>) -> Vec<LeaderboardEntry<T>> {
+    standings
       .into_iter()
       .map(|standing| LeaderboardEntry {
         rank: standing.rank,
-        name: standing.name,
+        names: standing.names,
         value: T::from_raw(standing.value),
         at: standing.at,
       })
       .collect()
   }
 
+  /// The team a player is on. Their own, until a game has ended and said otherwise.
+  fn team_of(&self, player: u8) -> u8 {
+    self.teams.get(player as usize).copied().unwrap_or(player)
+  }
+
+  /// The players on a team, in player order
+  fn players_on(&self, team: u8) -> Vec<u8> {
+    let players: Vec<u8> = (0..self.teams.len() as u8)
+      .filter(|player| self.teams[*player as usize] == team)
+      .collect();
+    if players.is_empty() {
+      // a player no game has placed on a team is one of their own
+      vec![team]
+    } else {
+      players
+    }
+  }
+
   /// Offer a value a player (0 for player 1) earned for a board. Only the player's best for the board is kept, so a
-  /// running count can be submitted each time it goes up. It's held until the game ends: see
-  /// [`placements`](Self::placements).
+  /// running count can be submitted each time it goes up. On a team, it counts for the team: the best of what its
+  /// players submitted. It's held until the game ends: see [`placements`](Self::placements).
   pub fn submit<T: LeaderboardValue>(&mut self, board: &Leaderboard<T>, player: u8, value: T) {
     let definition = board.definition();
     let Some(registered) = self.boards.iter().find(|b| b.key == definition.key) else {
@@ -167,53 +213,97 @@ impl LeaderboardsSystem {
     }
   }
 
-  /// The boards made in the game in progress: every player's submissions ranked together against each board as it
+  /// The boards made in the game in progress: every team's best submissions ranked together against each board as it
   /// stands, in board order. A value has to beat an entry to rank above it. Each player in the result enters their
   /// initials once, with [`enter_initials`](Self::enter_initials).
   ///
-  /// Players who tie on a board in the same game are ranked in player order here, but end up in the order their
-  /// initials are entered.
+  /// A player on their own is ranked against [`standings`](Self::standings), and a team of more than one against
+  /// [`team_standings`](Self::team_standings), so the two never share a board. Who is on which team is known once the
+  /// game ends (`GameEnding`); before that, each player is ranked on their own.
+  ///
+  /// Teams that tie on a board in the same game are ranked in team order here, but end up in the order their initials
+  /// are entered.
   pub fn placements(&self) -> Vec<Placement> {
     let mut placements = Vec::new();
     for board in &self.boards {
-      let mut candidates: Vec<(u8, u64)> = self
-        .submissions
-        .iter()
-        .filter(|s| s.key == board.key)
-        .map(|s| (s.player, s.value))
-        .collect();
-      candidates.sort_by_key(|(player, _)| *player);
+      // each team's best
+      let mut best: Vec<(u8, u64)> = Vec::new();
+      for submission in self.submissions.iter().filter(|s| s.key == board.key) {
+        let team = self.team_of(submission.player);
+        match best.iter_mut().find(|(held, _)| *held == team) {
+          Some((_, held)) => {
+            if board.order(submission.value, *held).is_lt() {
+              *held = submission.value;
+            }
+          }
+          None => best.push((team, submission.value)),
+        }
+      }
+      best.sort_by_key(|(team, _)| *team);
 
-      for (rank, ranked) in self.ranked(board, &candidates).into_iter().enumerate() {
-        if let Some(player) = ranked.candidate {
-          placements.push(Placement {
-            board: board.clone(),
-            player,
-            rank,
-            value: ranked.value,
-          });
+      for teams in [false, true] {
+        let candidates: Vec<(u8, u64)> = best
+          .iter()
+          .copied()
+          .filter(|(team, _)| (self.players_on(*team).len() > 1) == teams)
+          .collect();
+        for (rank, ranked) in self
+          .ranked(board, teams, &candidates)
+          .into_iter()
+          .enumerate()
+        {
+          if let Some(team) = ranked.candidate {
+            placements.push(Placement {
+              board: board.clone(),
+              team,
+              players: self.players_on(team),
+              rank,
+              value: ranked.value,
+            });
+          }
         }
       }
     }
     placements
   }
 
-  /// Put a player's initials on every board they made this game, and save. Returns what they made, as in
-  /// [`placements`](Self::placements). The rest of what they submitted is dropped.
+  /// Take a player's initials for every board their team made this game. They go on the boards, and are saved, once
+  /// each of the team's players has entered theirs: right away for a player on their own. An entry for a team has
+  /// every teammate's initials, in player order. Returns what was put on the boards by this call, as in
+  /// [`placements`](Self::placements). The rest of what the team submitted is dropped.
   pub fn enter_initials(&mut self, player: u8, initials: &str) -> Vec<Placement> {
+    let team = self.team_of(player);
+    let players = self.players_on(team);
+    self.entered.insert(player, initials.to_string());
+    if !players.iter().all(|p| self.entered.contains_key(p)) {
+      return Vec::new();
+    }
+    let names: Vec<String> = players
+      .iter()
+      .filter_map(|p| self.entered.remove(p))
+      .collect();
+
     let made: Vec<Placement> = self
       .placements()
       .into_iter()
-      .filter(|p| p.player == player)
+      .filter(|p| p.team == team)
       .collect();
-    self.submissions.retain(|s| s.player != player);
+    let teams = self.teams.clone();
+    self
+      .submissions
+      .retain(|s| teams.get(s.player as usize).copied().unwrap_or(s.player) != team);
 
     let at = Utc::now().trunc_subsecs(0);
     for placement in &made {
       let board = &placement.board;
-      let earned = self.saved.boards.entry(board.key.to_string()).or_default();
+      let boards = if placement.is_team() {
+        &mut self.saved.team_boards
+      } else {
+        &mut self.saved.boards
+      };
+      let earned = boards.entry(board.key.to_string()).or_default();
       earned.entries.push(SavedEntry {
-        name: initials.to_string(),
+        name: SavedNames::of(&names),
         value: placement.value,
         at: Some(at),
       });
@@ -222,7 +312,8 @@ impl LeaderboardsSystem {
       earned.entries.truncate(board.capacity);
       log::info!(
         target: "frontbox::leaderboards",
-        "{initials} is {} on {} with {}",
+        "{} is {} on {} with {}",
+        join_names(&names),
         board.rank_title(placement.rank),
         board.label,
         board.format(placement.value)
@@ -235,30 +326,45 @@ impl LeaderboardsSystem {
     made
   }
 
-  /// The best `capacity` of a board's earned entries, its defaults, and `candidates` (player and value). Where values
-  /// tie, earned entries stay ahead of defaults, and both ahead of candidates.
-  fn ranked(&self, board: &LeaderboardDefinition, candidates: &[(u8, u64)]) -> Vec<Ranked> {
-    let earned = self.saved.boards.get(board.key);
+  /// The best `capacity` of a board's earned entries, its defaults, and `candidates` (team and value), among teams of
+  /// more than one player (`teams`) or players on their own. Where values tie, earned entries stay ahead of defaults,
+  /// and both ahead of candidates. The defaults are for players on their own only.
+  fn ranked(
+    &self,
+    board: &LeaderboardDefinition,
+    teams: bool,
+    candidates: &[(u8, u64)],
+  ) -> Vec<Ranked> {
+    let boards = if teams {
+      &self.saved.team_boards
+    } else {
+      &self.saved.boards
+    };
+    let earned = boards.get(board.key);
     let earned = earned
       .iter()
       .flat_map(|saved| &saved.entries)
       .map(|e| Ranked {
-        name: e.name.clone(),
+        names: e.name.to_vec(),
         value: e.value,
         at: e.at,
         candidate: None,
       });
-    let defaults = board.defaults.iter().map(|(name, value)| Ranked {
-      name: name.to_string(),
+    let defaults = board
+      .defaults
+      .iter()
+      .filter(|_| !teams)
+      .map(|(name, value)| Ranked {
+        names: vec![name.to_string()],
+        value: *value,
+        at: None,
+        candidate: None,
+      });
+    let candidates = candidates.iter().map(|(team, value)| Ranked {
+      names: Vec::new(),
       value: *value,
       at: None,
-      candidate: None,
-    });
-    let candidates = candidates.iter().map(|(player, value)| Ranked {
-      name: String::new(),
-      value: *value,
-      at: None,
-      candidate: Some(*player),
+      candidate: Some(*team),
     });
 
     let mut ranked: Vec<Ranked> = earned.chain(defaults).chain(candidates).collect();
@@ -268,6 +374,7 @@ impl LeaderboardsSystem {
   }
 
   fn on_game_ending(&mut self, game: &GameEnding) {
+    self.teams = game.scores.iter().map(|score| score.team).collect();
     if game.reason == GameEndReason::SlamTilted {
       log::info!(target: "frontbox::leaderboards", "Dropping this game's submissions after a slam tilt");
       self.submissions.clear();
@@ -283,22 +390,26 @@ impl LeaderboardsSystem {
         .iter_mut()
         .find(|s| s.key == board && s.player == player as u8)
       {
-        Some(held) => held.value = held.value.max(*score),
+        Some(held) => held.value = held.value.max(score.score),
         None => self.submissions.push(Submission {
           key: board,
           player: player as u8,
-          value: *score,
+          value: score.score,
         }),
       }
     }
   }
 
-  /// This system's step of `GameEnding`: each player who made a board enters their initials, in player order
+  /// This system's step of `GameEnding`: each player whose team made a board enters their initials, in player order
   fn on_entry_step(&mut self, game: &GameEnding, ctx: &SystemContext) {
     // in case the step comes before `RoutineStarted` is heard
     self.on_game_ending(game);
 
-    let mut players: Vec<u8> = self.placements().iter().map(|p| p.player).collect();
+    let placements = self.placements();
+    let mut players: Vec<u8> = placements
+      .iter()
+      .flat_map(|p| p.players.iter().copied())
+      .collect();
     players.sort();
     players.dedup();
     if self.entry_switches.is_none() && !players.is_empty() {
@@ -320,7 +431,7 @@ impl LeaderboardsSystem {
       let made: Vec<Placement> = self
         .placements()
         .into_iter()
-        .filter(|p| p.player == player)
+        .filter(|p| p.players.contains(&player))
         .collect();
       if made.is_empty() {
         continue;
@@ -446,6 +557,8 @@ impl System for LeaderboardsSystem {
     if event.is::<RoutineStarted<GameStarting>>() {
       // left over when the last game's initials were never entered
       self.submissions.clear();
+      self.entered.clear();
+      self.teams.clear();
     } else if let Some(started) = event.downcast_ref::<RoutineStarted<GameEnding>>() {
       self.on_game_ending(&started.routine);
     } else if let Some(SwitchClosed { switch }) = event.downcast_ref::<SwitchClosed>() {
@@ -483,11 +596,19 @@ impl System for LeaderboardsSystem {
 pub struct Standing {
   /// Counting from 0 for the best. See [`LeaderboardDefinition::rank_title`].
   pub rank: usize,
-  pub name: String,
+  /// The initials of who holds it: one player's, or each teammate's on a team board, in player order
+  pub names: Vec<String>,
   /// The raw value. Show it with [`LeaderboardDefinition::format`].
   pub value: u64,
   /// When the initials were entered. `None` for one of the board's defaults.
   pub at: Option<DateTime<Utc>>,
+}
+
+impl Standing {
+  /// The initials as they're shown: "TMS", or "TMS & JKL" for a team
+  pub fn name(&self) -> String {
+    join_names(&self.names)
+  }
 }
 
 /// One rank of a board as it stands, with its value as the board's type. From [`LeaderboardsSystem::entries`].
@@ -495,22 +616,59 @@ pub struct Standing {
 pub struct LeaderboardEntry<T> {
   /// Counting from 0 for the best
   pub rank: usize,
-  pub name: String,
+  /// The initials of who holds it: one player's, or each teammate's on a team board, in player order
+  pub names: Vec<String>,
   pub value: T,
   /// When the initials were entered. `None` for one of the board's defaults.
   pub at: Option<DateTime<Utc>>,
 }
 
-/// A rank a player earned in the game in progress, waiting for their initials
+impl<T> LeaderboardEntry<T> {
+  /// The initials as they're shown: "TMS", or "TMS & JKL" for a team
+  pub fn name(&self) -> String {
+    join_names(&self.names)
+  }
+}
+
+/// A rank a team earned in the game in progress, waiting for its players' initials. A player on their own is a team
+/// of one.
 #[derive(Debug, Clone)]
 pub struct Placement {
   pub board: LeaderboardDefinition,
-  /// 0 for player 1
-  pub player: u8,
+  /// The team that earned it
+  pub team: u8,
+  /// The players on the team (0 for player 1), who each enter their initials
+  pub players: Vec<u8>,
   /// Counting from 0 for the best. See [`LeaderboardDefinition::rank_title`].
   pub rank: usize,
   /// The raw value. Show it with [`LeaderboardDefinition::format`].
   pub value: u64,
+}
+
+impl Placement {
+  /// Whether more than one player earned it together, so it goes on the board kept for teams
+  /// ([`LeaderboardsSystem::team_standings`])
+  pub fn is_team(&self) -> bool {
+    self.players.len() > 1
+  }
+
+  /// What the place is called: "Grand Champion", or "Team Grand Champion" on the board kept for teams
+  pub fn title(&self) -> String {
+    let title = self.board.place_title(self.rank);
+    if self.is_team() {
+      format!("{TEAM_TITLE_PREFIX}{title}")
+    } else {
+      title
+    }
+  }
+}
+
+/// What a place on a board kept for teams is called, ahead of what it's called for a player on their own
+pub const TEAM_TITLE_PREFIX: &str = "Team ";
+
+/// How the initials of an entry are shown
+fn join_names(names: &[String]) -> String {
+  names.join(" & ")
 }
 
 /// The buttons initials are entered with
@@ -547,10 +705,10 @@ struct Submission {
 
 /// An entry while a board is being ranked
 struct Ranked {
-  name: String,
+  names: Vec<String>,
   value: u64,
   at: Option<DateTime<Utc>>,
-  /// The player whose submission this is, when it isn't on the board yet
+  /// The team whose submission this is, when it isn't on the board yet
   candidate: Option<u8>,
 }
 
@@ -558,7 +716,11 @@ struct Ranked {
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct SavedLeaderboards {
+  /// What players on their own have earned
   boards: BTreeMap<String, SavedBoard>,
+  /// What teams of more than one player have earned, kept apart
+  #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+  team_boards: BTreeMap<String, SavedBoard>,
 }
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -570,10 +732,34 @@ struct SavedBoard {
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct SavedEntry {
-  name: String,
+  name: SavedNames,
   value: u64,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   at: Option<DateTime<Utc>>,
+}
+
+/// Whose entry it is: a player's initials (`name = "TMS"`), or each teammate's (`name = ["TMS", "JKL"]`)
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+enum SavedNames {
+  Player(String),
+  Team(Vec<String>),
+}
+
+impl SavedNames {
+  fn of(names: &[String]) -> Self {
+    match names {
+      [name] => Self::Player(name.clone()),
+      names => Self::Team(names.to_vec()),
+    }
+  }
+
+  fn to_vec(&self) -> Vec<String> {
+    match self {
+      Self::Player(name) => vec![name.clone()],
+      Self::Team(names) => names.clone(),
+    }
+  }
 }
 
 #[cfg(test)]
@@ -619,12 +805,12 @@ mod tests {
 
   fn names(boards: &LeaderboardsSystem, board: &LeaderboardDefinition) -> Vec<String> {
     let standings = boards.standings(board);
-    standings.into_iter().map(|s| s.name).collect()
+    standings.into_iter().map(|s| s.name()).collect()
   }
 
-  /// (board key, player, rank)
+  /// (board key, team, rank)
   fn placed(placements: &[Placement]) -> Vec<(&'static str, u8, usize)> {
-    let placed = placements.iter().map(|p| (p.board.key, p.player, p.rank));
+    let placed = placements.iter().map(|p| (p.board.key, p.team, p.rank));
     placed.collect()
   }
 
@@ -694,7 +880,7 @@ mod tests {
     let loaded = system(&path);
     assert_eq!(names(&loaded, SCORES.definition()), ["TMS", "AAA", "BBB"]);
     let loops = loaded.entries(&LOOPS);
-    assert_eq!((loops[0].name.as_str(), loops[0].value), ("TMS", 7));
+    assert_eq!((loops[0].name().as_str(), loops[0].value), ("TMS", 7));
     assert!(loops[0].at.is_some());
     assert!(loaded.standings(SCORES.definition())[1].at.is_none());
   }
@@ -717,7 +903,13 @@ mod tests {
     let mut boards = system(&test_path("final"));
     let ending = |reason| RoutineStarted {
       routine: GameEnding {
-        scores: vec![50, 400],
+        scores: vec![
+          crate::PlayerScore { team: 0, score: 50 },
+          crate::PlayerScore {
+            team: 1,
+            score: 400,
+          },
+        ],
         reason,
       },
     };
@@ -753,7 +945,17 @@ mod tests {
   }
 
   fn ending(scores: Vec<u64>, reason: GameEndReason) -> GameEnding {
-    GameEnding { scores, reason }
+    GameEnding {
+      scores: scores
+        .into_iter()
+        .enumerate()
+        .map(|(player, score)| crate::PlayerScore {
+          team: player as u8,
+          score,
+        })
+        .collect(),
+      reason,
+    }
   }
 
   #[test]
@@ -780,6 +982,119 @@ mod tests {
     assert!(boards.entry().is_none());
     assert!(context.routine_step_completed::<GameEnding>());
     assert_eq!(names(&boards, SCORES.definition()), ["BAA", "AAA", "A"]);
+  }
+
+  /// A game where the players were on these teams, by player, each with their team's score
+  fn team_ending(teams: &[u8], team_scores: &[u64]) -> GameEnding {
+    GameEnding {
+      scores: teams
+        .iter()
+        .map(|team| crate::PlayerScore {
+          team: *team,
+          score: team_scores[*team as usize],
+        })
+        .collect(),
+      reason: GameEndReason::Completed,
+    }
+  }
+
+  #[test]
+  fn a_team_goes_on_its_own_board_with_every_teammates_initials() {
+    let context = TestContext::default();
+    let path = test_path("team");
+    let mut boards = system(&path);
+    // players 1 and 3 against 2 and 4
+    let game = RoutineStarted {
+      routine: team_ending(&[0, 1, 0, 1], &[500, 50]),
+    };
+    boards.on_event(&game, &context.sys_ctx());
+
+    // both teams place, as the board for teams starts empty
+    let placements = boards.placements();
+    assert_eq!(placed(&placements), [("scores", 0, 0), ("scores", 1, 1)]);
+    assert_eq!(placements[0].players, [0, 2]);
+    assert_eq!(placements[0].title(), "Team Grand Champion");
+
+    // nothing is on the board until both have entered theirs
+    assert!(boards.enter_initials(2, "JKL").is_empty());
+    assert!(boards.team_standings(SCORES.definition()).is_empty());
+    assert_eq!(placed(&boards.enter_initials(0, "TMS")), [("scores", 0, 0)]);
+
+    let loaded = system(&path);
+    let team = loaded.team_standings(SCORES.definition());
+    assert_eq!(team.len(), 1);
+    assert_eq!(team[0].names, ["TMS", "JKL"]);
+    assert_eq!(team[0].name(), "TMS & JKL");
+    // and never on the one for players on their own
+    assert_eq!(names(&loaded, SCORES.definition()), ["AAA", "BBB", "CCC"]);
+  }
+
+  #[test]
+  fn a_team_board_has_none_of_the_defaults_to_beat() {
+    let context = TestContext::default();
+    let mut boards = system(&test_path("team-defaults"));
+    // 50 beats none of the defaults, which are for players on their own
+    let game = RoutineStarted {
+      routine: team_ending(&[0, 0], &[50]),
+    };
+    boards.on_event(&game, &context.sys_ctx());
+    assert_eq!(placed(&boards.placements()), [("scores", 0, 0)]);
+  }
+
+  #[test]
+  fn a_teams_value_is_the_best_any_of_its_players_submitted() {
+    let context = TestContext::default();
+    let mut boards = system(&test_path("team-best"));
+    boards.submit(&LOOPS, 0, 3);
+    boards.submit(&LOOPS, 1, 8);
+    let game = RoutineStarted {
+      routine: team_ending(&[0, 0], &[0]),
+    };
+    boards.on_event(&game, &context.sys_ctx());
+
+    let loops: Vec<_> = boards
+      .placements()
+      .into_iter()
+      .filter(|p| p.board.key == "loops")
+      .collect();
+    assert_eq!(loops.len(), 1);
+    assert_eq!((loops[0].value, loops[0].is_team()), (8, true));
+  }
+
+  #[test]
+  fn a_player_alone_on_a_team_goes_on_the_board_for_players() {
+    let context = TestContext::default();
+    let mut boards = system(&test_path("team-of-one"));
+    // three players dealt into two teams: player 2 is alone on theirs
+    let game = RoutineStarted {
+      routine: team_ending(&[0, 1, 0], &[500, 400]),
+    };
+    boards.on_event(&game, &context.sys_ctx());
+
+    let placements = boards.placements();
+    assert_eq!(placed(&placements), [("scores", 1, 0), ("scores", 0, 0)]);
+    assert!(!placements[0].is_team());
+    assert!(placements[1].is_team());
+  }
+
+  #[test]
+  fn every_teammate_enters_initials_before_the_step_completes() {
+    let mut context = TestContext::default();
+    let mut boards = with_entry(&test_path("team-entry"));
+    let game = team_ending(&[0, 0], &[400]);
+    boards.on_routine(&game, &context.sys_ctx());
+
+    assert_eq!(boards.entry().unwrap().player(), 0);
+    boards.on_event(&EntryTimedOut, &context.sys_ctx());
+    assert_eq!(boards.entry().unwrap().player(), 1);
+    assert!(!context.routine_step_completed::<GameEnding>());
+    boards.on_entry_input(EntryInput::Next, &context.sys_ctx());
+    boards.on_event(&EntryTimedOut, &context.sys_ctx());
+
+    assert!(boards.entry().is_none());
+    assert!(context.routine_step_completed::<GameEnding>());
+    let team = boards.team_standings(SCORES.definition());
+    assert_eq!(team[0].name(), "A & B");
   }
 
   #[test]

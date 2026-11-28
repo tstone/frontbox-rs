@@ -3,7 +3,9 @@ use frontbox_display::menu::DmdMenuSystem;
 use frontbox_display::prelude::*;
 
 use crate::dmd::open_scene;
-use crate::{GameEnding, GamePhase, LeaderboardsSystem, MachineActivity, PlayerEntry};
+use crate::{
+  GameEnding, GamePhase, LeaderboardsSystem, MachineActivity, PlayerEntry, TEAM_TITLE_PREFIX,
+};
 
 const LAST_SCORE_SCENE: &str = "frontbox/128x32/attract/last_score.scene";
 const LEADERBOARD_SCENE: &str = "frontbox/128x32/attract/leaderboard.scene";
@@ -231,7 +233,7 @@ impl System for DmdAttractSystem {
       self.step(1, ctx);
       self.schedule_next(ctx);
     } else if let Some(ended) = event.downcast_ref::<RoutineCompleted<GameEnding>>() {
-      self.last_scores = ended.routine.scores.clone();
+      self.last_scores = ended.routine.scores.iter().map(|s| s.score).collect();
       // the scores the players finished with
       if let Some(first) = self
         .screens
@@ -276,8 +278,9 @@ pub enum AttractScreen {
   PressStart,
   /// Every entry on every leaderboard (`LeaderboardsSystem`), one at a time, in the order the boards were added and
   /// best first: `frontbox/128x32/attract/leaderboard.scene`, sent the entry's `title` ("Grand Champion", "High Scores
-  /// #1", or the board's name where it keeps a single entry), `name` and `value`. Skipped with no leaderboards, or
-  /// none with an entry.
+  /// #1", or the board's name where it keeps a single entry), `name` and `value`. The boards kept for teams come
+  /// after those for players on their own, each with "Team" ahead of its `title` and its teammates' initials as
+  /// `name` ("TMS & JKL"). Skipped with no leaderboards, or none with an entry.
   Leaderboards,
 }
 
@@ -298,7 +301,17 @@ fn leaderboard_pages(ctx: &SystemContext) -> Vec<LeaderboardPage> {
     for standing in leaderboards.standings(board) {
       pages.push(LeaderboardPage {
         title: board.place_title(standing.rank),
-        name: standing.name,
+        name: standing.name(),
+        value: board.format(standing.value),
+      });
+    }
+  }
+  // the boards kept for teams come after, and have no pages until a team has earned a place
+  for board in leaderboards.boards() {
+    for standing in leaderboards.team_standings(board) {
+      pages.push(LeaderboardPage {
+        title: format!("{TEAM_TITLE_PREFIX}{}", board.place_title(standing.rank)),
+        name: standing.name(),
         value: board.format(standing.value),
       });
     }
@@ -318,7 +331,7 @@ const LEADERBOARD_SENDS: Sends = Sends {
       name: "name",
       sent_as: VariableType::Text,
       values: &[],
-      about: "The initials of the player who holds it",
+      about: "The initials of the player who holds it, or of each teammate: TMS & JKL",
     },
     SentVariable {
       name: "value",
@@ -383,7 +396,16 @@ mod tests {
     let mut context = TestContext::default();
     let mut attract = spawned(&mut context, SCREENS.to_vec());
     let ending = GameEnding {
-      scores: vec![100, 200],
+      scores: vec![
+        crate::PlayerScore {
+          team: 0,
+          score: 100,
+        },
+        crate::PlayerScore {
+          team: 1,
+          score: 200,
+        },
+      ],
       reason: crate::GameEndReason::Completed,
     };
     attract.on_event(

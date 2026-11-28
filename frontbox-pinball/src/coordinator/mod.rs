@@ -34,11 +34,15 @@
 //! - Entertainment or a utility is active while `MachineActivity::is_running` names it.
 //! - A menu display (`DmdActivityMenuSystem`) reads [`ActivityMenu`].
 //! - `CreditsSystem` reads `PlayerEntry`, and adds a player with `ctx.add_player()`.
-//! - A game manager doesn't read it yet: it's started by the call in 4, and runs every game type the same way.
+//! - A game manager is started by the call in 4, and reads which of its game types is selected as the game starts:
+//!   `CompetitiveGame` deals the players into the teams that game type names.
 //!
 //! ```rust,ignore
 //! app.system(MachineCoordinator::new("Standard"));
-//! app.system(CompetitiveGame::new(4, player_systems, in_play_switches).game_types(["Standard", "Co-op"]));
+//! app.system(
+//!   CompetitiveGame::new(4, team_systems, in_play_switches)
+//!     .game_types(["Standard".into(), GameType::new("Co-op").teams(1)]),
+//! );
 //! app.system(JukeboxSystem::new());
 //!
 //! impl System for JukeboxSystem {

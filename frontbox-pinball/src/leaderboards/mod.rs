@@ -61,6 +61,16 @@
 //! Every player's submissions are ranked together against the boards as they stand. Each player who made one enters
 //! their initials once, in player order, and they go on every board the player made.
 //!
+//! ### Teams
+//!
+//! In a game with teams (`GameType::teams`), a place is earned by a team: the best of what its players submitted, and
+//! their shared score. Each teammate enters their initials, and the entry holds all of them ("TMS & JKL").
+//!
+//! Every board is kept twice, once for players on their own and once for teams of more than one, so a team is never
+//! ranked against a player. The app declares each board once, and the system files an entry by who earned it. The
+//! boards for teams have none of the defaults, and are read with `team_standings` and `team_entries`. A player who
+//! is the only one on their team is ranked with the players on their own.
+//!
 //! [`LeaderboardsSystem`] takes the initials as its step of the `GameEnding` routine, with the buttons given to
 //! `initials_entry`: two change the letter (and keep changing it while held), and one accepts it. From the second
 //! letter on, `<` is among the choices, and accepting it goes back a letter. A player who presses nothing for the
@@ -96,8 +106,8 @@ pub use leaderboards_system::*;
 
 use frontbox_core::prelude::*;
 
-/// Emitted when a player's initials have gone on the boards they made, whether they entered them all or ran out of
-/// time
+/// Emitted when a player's initials are in, whether they entered them all or ran out of time. They're on the boards
+/// by now for a player on their own, and once the last teammate's are in for a team.
 #[derive(serde::Serialize, Event)]
 pub struct InitialsEntered {
   /// 0 for player 1

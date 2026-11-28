@@ -91,7 +91,7 @@ fn names(s: &mut Scenario) -> Vec<String> {
   s.act(|ctx| {
     let leaderboards = ctx.systems.expect::<LeaderboardsSystem>();
     let entries = leaderboards.entries(&HIGH_SCORES);
-    entries.into_iter().map(|entry| entry.name).collect()
+    entries.into_iter().map(|entry| entry.name()).collect()
   })
 }
 

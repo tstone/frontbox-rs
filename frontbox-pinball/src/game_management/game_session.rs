@@ -10,16 +10,21 @@ pub struct GameSession {
   current_player: u8,
   players: Vec<Player>,
   team_count: u8,
+  /// How many teams the players are dealt into. `None` puts each on a team of their own.
+  teams: Option<u8>,
 }
 
 impl GameSession {
-  /// A game nobody has joined yet, which takes up to `max_players`
-  pub fn new(max_players: u8) -> Self {
+  /// A game nobody has joined yet, which takes up to `max_players`. With `teams`, the players are dealt into that
+  /// many teams in the order they join: with 2, players 1 and 3 play against 2 and 4. With `None`, everyone plays for
+  /// themselves.
+  pub fn new(max_players: u8, teams: Option<u8>) -> Self {
     Self {
       max_players,
       current_player: 0,
       players: Vec::new(),
       team_count: 0,
+      teams: teams.map(|teams| teams.max(1)),
     }
   }
 
@@ -82,11 +87,16 @@ impl GameSession {
       .map_or(0, |player| player.extra_balls_granted)
   }
 
-  /// Adds a player, on a new team of their own. Returns the player's index.
+  /// Adds a player, on the next team in turn. Returns the player's index.
   pub(crate) fn add_player(&mut self) -> u8 {
-    self.team_count += 1;
+    let player = self.player_count();
+    let team = match self.teams {
+      Some(teams) => player % teams,
+      None => player,
+    };
+    self.team_count = self.team_count.max(team + 1);
     self.players.push(Player {
-      team: self.team_count - 1,
+      team,
       turn: 0,
       extra_balls: 0,
       extra_balls_granted: 0,
@@ -147,7 +157,7 @@ mod tests {
   use super::*;
 
   fn session(players: u8) -> GameSession {
-    let mut session = GameSession::new(4);
+    let mut session = GameSession::new(4, None);
     (0..players).for_each(|_| {
       session.add_player();
     });
@@ -161,6 +171,24 @@ mod tests {
     assert_eq!(session.team_count(), 3);
     assert_eq!(session.player(2).unwrap().team, 2);
     assert_eq!(session.players_on_team(1), vec![1]);
+  }
+
+  #[test]
+  fn players_are_dealt_into_teams_in_the_order_they_join() {
+    let mut session = GameSession::new(4, Some(2));
+    (0..4).for_each(|_| {
+      session.add_player();
+    });
+    assert_eq!(session.team_count(), 2);
+    assert_eq!(session.players_on_team(0), vec![0, 2]);
+    assert_eq!(session.players_on_team(1), vec![1, 3]);
+  }
+
+  #[test]
+  fn a_team_exists_once_it_has_a_player() {
+    let mut session = GameSession::new(4, Some(2));
+    session.add_player();
+    assert_eq!(session.team_count(), 1);
   }
 
   #[test]

@@ -580,7 +580,7 @@ impl GameTransition {
           .map(|value| value as u8)
       };
       Some(Self::TurnStarting {
-        player: field("current_player")?,
+        player: field("player")?,
         turn: field("turn")?,
       })
     } else {
