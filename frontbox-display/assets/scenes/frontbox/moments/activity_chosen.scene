@@ -1,10 +1,13 @@
 Scene(
   version: 2,
   timing: (
-    duration: 0.1,
+    duration: 1.02,
     cycle: Once,
   ),
   layers: [
-    Sound(sound: "frontbox/sounds/menu-fwd.mp3"),
+    Sound(
+      sound: "frontbox/sounds/menu-fwd.mp3",
+      start: 0.0,
+    ),
   ],
 )

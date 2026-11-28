@@ -19,7 +19,13 @@ Scene(
       layer: (
         name: "Label",
         fill: (
-          base: Solid(Fixed(255, 255, 255, 255)),
+          transform: [
+            Rotate(
+              degrees: Fixed(90.0),
+              anchor: Fixed(0.0, 0.0),
+            ),
+          ],
+          base: Solid(Fixed(85, 212, 212, 255)),
         ),
         region: (
           transform: [
@@ -27,8 +33,8 @@ Scene(
           ],
           base: Text(
             text: Variable("label"),
-            font: "frontbox/fonts/TinyPixie2.ttf",
-            size: Fixed(6.0),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
             width: Fixed(118.0),
             height: Fixed(7.0),
             align: Left,

@@ -3,13 +3,34 @@ Scene(
   variables: {
     "version": Text("0.1.0"),
   },
+  modulators: {
+    "Modulator 1": (
+      waveform: (
+        attack: Linear,
+      ),
+      rate: 1.0,
+    ),
+  },
+  timing: (
+    duration: 8.0,
+    cycle: Forever,
+  ),
   layers: [
     Display(
       display: "Dmd",
       layer: (
         name: "Background",
         fill: (
-          base: Gradient(
+          base: Noise(
+            style: Ridged,
+            scale: Fixed(0.69),
+            octaves: 3,
+            evolution: Modulated(
+              modulator: "Modulator 1",
+              spread: Float(0.0, 1.0),
+              phase: Fixed(0.0),
+            ),
+            seed: 539025815,
             stops: [
               (
                 at: Fixed(0.0),
@@ -24,7 +45,6 @@ Scene(
                 color: Fixed(249, 38, 114, 255),
               ),
             ],
-            style: Linear,
           ),
         ),
       ),
@@ -48,7 +68,7 @@ Scene(
             height: Fixed(16.0),
             align: Center,
             vertical_align: Middle,
-            kerning: Fixed(0.0),
+            kerning: Fixed(4.0),
             leading: Fixed(0.0),
           ),
         ),
@@ -67,8 +87,8 @@ Scene(
           ],
           base: Text(
             text: Variable("version"),
-            font: "frontbox/fonts/TinyPixie2.ttf",
-            size: Fixed(6.0),
+            font: "frontbox/fonts/TinyPix.ttf",
+            size: Fixed(16.0),
             width: Fixed(124.0),
             height: Fixed(7.0),
             align: Center,
@@ -92,8 +112,8 @@ Scene(
           ],
           base: Text(
             text: Fixed("Neon Blue Pinball 2026"),
-            font: "frontbox/fonts/TinyPixie2.ttf",
-            size: Fixed(6.0),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
             width: Fixed(124.0),
             height: Fixed(7.0),
             align: Center,

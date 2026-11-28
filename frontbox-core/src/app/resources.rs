@@ -37,7 +37,7 @@ use std::time::SystemTime;
 ///   comes with, and what can't be a file at all.
 ///
 /// A name is the path of the file that would replace it: an item added to a resource kept in files is named as a file
-/// of it would be (`frontbox/fonts/TinyPixie2.ttf`), and a file at that path in the folder is used in its place.
+/// of it would be (`frontbox/fonts/DMDSmall.ttf`), and a file at that path in the folder is used in its place.
 /// That's how a game changes what a crate comes with. A resource that's never a file has plain names (`tentacle`).
 ///
 /// What's added is fixed once the app runs, so anything with state, a lifecycle, or events is a system instead.

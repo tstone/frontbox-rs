@@ -18,11 +18,9 @@ copyright name in the font file.
 | TenFatGuys | Geoff | https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?id=332 |
 | TimesNewPixel | IshPassion | https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?id=1890 |
 | TinyPix | BlastBrothers | https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?id=4440 |
-| TinyPixie2 | TinyPixie | https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?id=5554 |
 | VSansSerif8bold | quatrus | https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?id=399 |
 | Webslinger | JayWright | https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?id=922 |
 
 The gallery also has a different, earlier "TimesNewPixel" by pentacom (id 57). The one here is IshPassion's.
 
-Each is one scene unit to a font pixel at its design size, and crisp at whole multiples of it: 16 for most of them,
-and 6 for TinyPixie2, which was drawn 6 pixels to the em.
+Each is one scene unit to a font pixel at its design size, 16, and crisp at whole multiples of it.

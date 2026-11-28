@@ -44,8 +44,8 @@ Scene(
           ],
           base: Text(
             text: Variable("label"),
-            font: "frontbox/fonts/TinyPixie2.ttf",
-            size: Fixed(6.0),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
             width: Fixed(121.0),
             height: Fixed(7.0),
             align: Left,
@@ -70,8 +70,8 @@ Scene(
           ],
           base: Text(
             text: Fixed("Are you sure?"),
-            font: "frontbox/fonts/TinyPixie2.ttf",
-            size: Fixed(6.0),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
             width: Fixed(124.0),
             height: Fixed(7.0),
             align: Center,
@@ -95,8 +95,8 @@ Scene(
           ],
           base: Text(
             text: Fixed("Select: yes   Back: no"),
-            font: "frontbox/fonts/TinyPixie2.ttf",
-            size: Fixed(6.0),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
             width: Fixed(124.0),
             height: Fixed(7.0),
             align: Center,

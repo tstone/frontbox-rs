@@ -35,8 +35,8 @@ Scene(
           ],
           base: Text(
             text: Variable("text"),
-            font: "frontbox/fonts/TinyPixie2.ttf",
-            size: Fixed(6.0),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
             width: Fixed(121.0),
             height: Fixed(7.0),
             align: Left,

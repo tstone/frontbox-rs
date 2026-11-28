@@ -1,5 +1,17 @@
 Scene(
   version: 2,
+  modulators: {
+    "Modulator 1": (
+      waveform: (
+        attack: Linear,
+      ),
+      rate: 1.0,
+    ),
+  },
+  timing: (
+    duration: 12.0,
+    cycle: Forever,
+  ),
   layers: [
     Display(
       display: "Dmd",
@@ -30,7 +42,29 @@ Scene(
               width: Fixed(1.0),
               align: Inside,
               fill: (
-                base: Solid(Fixed(0, 0, 217, 255)),
+                transform: [
+                  Rotate(
+                    degrees: Modulated(
+                      modulator: "Modulator 1",
+                      spread: Float(-180.0, 180.0),
+                      phase: Fixed(0.0),
+                    ),
+                    anchor: Fixed(0.0, 0.0),
+                  ),
+                ],
+                base: Gradient(
+                  stops: [
+                    (
+                      at: Fixed(0.0),
+                      color: Fixed(0, 0, 217, 255),
+                    ),
+                    (
+                      at: Fixed(1.0),
+                      color: Fixed(0, 217, 255, 255),
+                    ),
+                  ],
+                  style: Linear,
+                ),
               ),
             ),
           ],

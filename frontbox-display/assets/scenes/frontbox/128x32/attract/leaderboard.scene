@@ -1,8 +1,8 @@
 Scene(
   version: 2,
   variables: {
-    "title": Text("Grand Champion"),
     "name": Text("AAA"),
+    "title": Text("Grand Champion"),
     "value": Text("4,231,890"),
   },
   layers: [
@@ -24,13 +24,13 @@ Scene(
         ),
         region: (
           transform: [
-            Translate(Fixed(64.0, 8.5)),
+            Translate(Fixed(44.0, 8.5)),
           ],
           base: Text(
             text: Variable("title"),
-            font: "frontbox/fonts/TinyPixie2.ttf",
-            size: Fixed(6.0),
-            width: Fixed(118.0),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(78.0),
             height: Fixed(7.0),
             align: Left,
             vertical_align: Middle,
@@ -49,13 +49,13 @@ Scene(
         ),
         region: (
           transform: [
-            Translate(Fixed(64.0, 8.5)),
+            Translate(Fixed(106.0, 8.5)),
           ],
           base: Text(
             text: Variable("name"),
-            font: "frontbox/fonts/TinyPixie2.ttf",
-            size: Fixed(6.0),
-            width: Fixed(118.0),
+            font: "frontbox/fonts/LCDBlock.ttf",
+            size: Fixed(16.0),
+            width: Fixed(34.0),
             height: Fixed(7.0),
             align: Right,
             vertical_align: Middle,

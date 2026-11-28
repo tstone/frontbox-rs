@@ -2,7 +2,7 @@ use frontbox_gfx::scene::Font;
 
 /// The pixel fonts this crate comes with, by the name a scene uses for each, which is where a game's own file would
 /// replace it. Who made them is in `assets/fonts/CREDITS.md`.
-const FONTS: [(&str, &[u8]); 13] = [
+const FONTS: [(&str, &[u8]); 12] = [
   (
     "frontbox/fonts/DMDSmall.ttf",
     include_bytes!("../assets/fonts/DMDSmall.ttf"),
@@ -44,10 +44,6 @@ const FONTS: [(&str, &[u8]); 13] = [
     include_bytes!("../assets/fonts/TinyPix.ttf"),
   ),
   (
-    "frontbox/fonts/TinyPixie2.ttf",
-    include_bytes!("../assets/fonts/TinyPixie2.ttf"),
-  ),
-  (
     "frontbox/fonts/VSansSerif8bold.ttf",
     include_bytes!("../assets/fonts/VSansSerif8bold.ttf"),
   ),
@@ -58,7 +54,7 @@ const FONTS: [(&str, &[u8]); 13] = [
 ];
 
 /// The pixel fonts this crate comes with, by the name a scene uses for them. Each is crisp at its
-/// [`Font::pixel_size`], or a whole multiple of it: 16 for most, and 6 for `TinyPixie2`.
+/// [`Font::pixel_size`], or a whole multiple of it: 16 for each of them.
 pub(crate) fn fonts() -> impl Iterator<Item = (&'static str, Font)> {
   FONTS.into_iter().map(|(name, bytes)| {
     (
@@ -90,12 +86,7 @@ mod tests {
       let size = font
         .pixel_size()
         .unwrap_or_else(|| panic!("{name} is a pixel font"));
-      let expected = if name == "frontbox/fonts/TinyPixie2.ttf" {
-        6.0
-      } else {
-        16.0
-      };
-      assert_eq!(size, expected, "{name}");
+      assert_eq!(size, 16.0, "{name}");
       let mut assets = Assets::new();
       assets.insert_font(name, font);
       let text = Shape::new(ShapeNode::text(

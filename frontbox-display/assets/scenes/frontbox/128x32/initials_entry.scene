@@ -33,8 +33,8 @@ Scene(
           ],
           base: Text(
             text: Variable("player"),
-            font: "frontbox/fonts/TinyPixie2.ttf",
-            size: Fixed(6.0),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
             width: Fixed(118.0),
             height: Fixed(7.0),
             align: Left,
@@ -58,8 +58,8 @@ Scene(
           ],
           base: Text(
             text: Variable("title"),
-            font: "frontbox/fonts/TinyPixie2.ttf",
-            size: Fixed(6.0),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
             width: Fixed(118.0),
             height: Fixed(7.0),
             align: Right,

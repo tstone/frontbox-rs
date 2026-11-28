@@ -12,7 +12,7 @@ Scene(
           base: Solid(Fixed(255, 255, 255, 255)),
         ),
         region: (
-          base: Text(text: Fixed("BALL 1"), font: "frontbox/fonts/TinyPixie2.ttf", size: Fixed(6.0), width: Fixed(48.0), height: Fixed(8.0), align: Right, vertical_align: Bottom),
+          base: Text(text: Fixed("BALL 1"), font: "frontbox/fonts/DMDSmall.ttf", size: Fixed(16.0), width: Fixed(48.0), height: Fixed(8.0), align: Right, vertical_align: Bottom),
           transform: [
             Translate(Fixed(104.0, 28.0)),
           ],
