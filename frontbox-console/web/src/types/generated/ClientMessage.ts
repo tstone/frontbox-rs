@@ -29,4 +29,20 @@ cycle: number, reference: ReferenceScene | null,
 /**
  * As for `RenderScene`
  */
-seed: number, } | { "type": "PlaySound", sound: string, volume: number, skip: number, length: number | null, };
+seed: number, } | { "type": "ShowOnMachine", source: SceneSource, 
+/**
+ * Seconds into a cycle of the scene
+ */
+time: number, 
+/**
+ * Which cycle, counting from zero. With none, it's the second, or the only one.
+ */
+cycle: number | null, 
+/**
+ * What the scene's random choices come from, as for `RenderScene`
+ */
+seed: number, 
+/**
+ * Whether the machine plays on from there, or holds that moment
+ */
+playing: boolean, } | { "type": "ClearMachinePreview" } | { "type": "PlaySound", sound: string, volume: number, skip: number, length: number | null, };

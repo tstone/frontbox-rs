@@ -315,6 +315,14 @@ pub(crate) fn scene_file(source: SceneSource) -> Result<String, String> {
   }
 }
 
+/// The scene a source shows, as it's written to a file, to tell one from another
+pub(crate) fn shown_scene(source: SceneSource) -> Result<(Scene, String), String> {
+  let (scene, preview) = read(source)?;
+  let shown = preview.unwrap_or(scene);
+  let ron = shown.save().map_err(|err| err.to_string())?;
+  Ok((shown, ron))
+}
+
 /// The scene, and what to draw in its place if it's only being previewed
 fn read(source: SceneSource) -> Result<(Scene, Option<Scene>), String> {
   match source {
@@ -332,7 +340,7 @@ fn checked(scene: Scene) -> Result<Scene, String> {
 
 /// The scene with the images and fonts it draws. Each is only loaded the first time, so this is cheap for every frame the
 /// client asks for.
-fn with_assets(scene: Scene, resources: &Resources) -> Result<Scene, String> {
+pub(crate) fn with_assets(scene: Scene, resources: &Resources) -> Result<Scene, String> {
   scene.with_assets(resources).map_err(|err| err.to_string())
 }
 

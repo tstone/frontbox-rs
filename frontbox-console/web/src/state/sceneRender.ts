@@ -34,6 +34,9 @@ const newSeed = () => Math.floor(Math.random() * 2 ** 32)
  */
 let seed = newSeed()
 
+/** What the preview's random choices come from now, for showing the same ones elsewhere */
+export const scenePreviewSeed = () => seed
+
 /** Starts a new play of the scene, with random choices of its own. Clips of the last one are let go. */
 export function reseedScenePreview() {
   seed = newSeed()

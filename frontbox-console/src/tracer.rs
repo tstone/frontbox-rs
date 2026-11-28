@@ -4,9 +4,9 @@ use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::sync::mpsc;
 
-use crate::ConsoleDisplay;
 use crate::console_hub::ConsoleHub;
 use crate::server;
+use crate::{ConsoleDisplay, EditorPreviewSystem};
 
 pub const DEFAULT_ADDR: ([u8; 4], u16) = ([0, 0, 0, 0], 3000);
 
@@ -67,6 +67,18 @@ impl WebTracer {
   /// ```
   pub fn display_view(&self) -> ConsoleDisplay {
     ConsoleDisplay::new(self.hub.clone())
+  }
+
+  /// Shows the scene open in the console's scene editor on the machine itself, when added to the app. See
+  /// [`EditorPreviewSystem`].
+  ///
+  /// ```rust,ignore
+  /// let console = WebTracer::new();
+  /// app.system(console.editor_preview());
+  /// app.tracer(console);
+  /// ```
+  pub fn editor_preview(&self) -> EditorPreviewSystem {
+    EditorPreviewSystem::new(self.hub.clone())
   }
 
   fn start(&mut self) {

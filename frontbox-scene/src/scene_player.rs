@@ -135,6 +135,39 @@ impl<C> ScenePlayer<C> {
     self.scene.set_variable(name, to);
   }
 
+  /// Puts the playback at `time` into the scene, if it's started. See [`Playback::seek`]. The next start is from the
+  /// top again.
+  pub fn seek(&self, time: Duration, ctx: &SystemContext) {
+    self.with_playback(ctx, |playback| playback.seek(time));
+  }
+
+  /// Stops the playback's clock where it is, still shown, if it's started. The next start plays as usual.
+  pub fn pause(&self, ctx: &SystemContext) {
+    self.with_playback(ctx, Playback::pause);
+  }
+
+  /// Starts the playback's clock again after [`ScenePlayer::pause`]
+  pub fn resume(&self, ctx: &SystemContext) {
+    self.with_playback(ctx, Playback::resume);
+  }
+
+  /// Has the playback draw its random choices from `seed`, if it's started. See [`Playback::set_seed`]. The next start
+  /// has a seed of its own again.
+  pub fn set_seed(&self, seed: u32, ctx: &SystemContext) {
+    self.with_playback(ctx, |playback| playback.set_seed(seed));
+  }
+
+  /// Whether its playback is still held by the [`SceneSystem`]: it was started, and hasn't been stopped or completed
+  /// and gone
+  pub fn is_held(&self, ctx: &SystemContext) -> bool {
+    self.playing.is_some_and(|id| {
+      ctx
+        .systems
+        .with::<SceneSystem, _>(|scenes| scenes.contains(id))
+        .unwrap_or(false)
+    })
+  }
+
   /// The scene and the values bound to it, such as its [`length`](PlayableScene::length)
   pub fn scene(&self) -> &PlayableScene<C> {
     &self.scene

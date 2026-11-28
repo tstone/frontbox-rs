@@ -477,6 +477,22 @@ pub enum ClientMessage {
     #[serde(default)]
     seed: u32,
   },
+  /// Show a moment of a scene on the machine itself, while its editor preview is running (`EditorPreviewSystem`).
+  /// Nothing happens otherwise, or for a scene that can't be drawn, which leaves the last one showing.
+  ShowOnMachine {
+    source: SceneSource,
+    /// Seconds into a cycle of the scene
+    time: f32,
+    /// Which cycle, counting from zero. With none, it's the second, or the only one.
+    cycle: Option<u32>,
+    /// What the scene's random choices come from, as for `RenderScene`
+    #[serde(default)]
+    seed: u32,
+    /// Whether the machine plays on from there, or holds that moment
+    playing: bool,
+  },
+  /// Take the scene shown with `ShowOnMachine` off the machine
+  ClearMachinePreview,
   /// Play a sound from the content folder on the machine, as a scene preview reaches the start of one of its sounds. Nothing plays if
   /// the app has no sound system.
   PlaySound {

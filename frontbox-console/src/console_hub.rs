@@ -7,6 +7,7 @@ use frontbox_core::prelude::{
 };
 use frontbox_metrics::MetricsDb;
 use frontbox_pinball::{GameEnding, GameStarting, TurnStarting};
+use frontbox_scene::Scene;
 use std::any::type_name;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -14,8 +15,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::sync::{broadcast, mpsc};
 
+use crate::editor_preview::{MachinePreview, MachineScene};
 use crate::protocol::*;
-use crate::scene_render::{PreviewMachine, render_clip, render_scene};
+use crate::scene_render::{PreviewMachine, render_clip, render_scene, shown_scene, with_assets};
 
 const LOG_CAPACITY: usize = 2500;
 const RECENT_EVENTS_PER_SYSTEM: usize = 10;
@@ -63,6 +65,8 @@ impl ConsoleHub {
         led_names: HashMap::new(),
         pending_leds: BTreeMap::new(),
         display_frames: Vec::new(),
+        machine_preview: None,
+        machine_scene: None,
       })),
       tx,
       leds_tx,
@@ -238,6 +242,60 @@ impl ConsoleHub {
         failed("The clip stopped rendering".into())
       }
     }
+  }
+
+  /// Has the machine show a moment of a scene, for `EditorPreviewSystem` to take. Only the newest waits. Reading the
+  /// scene's assets runs off the runtime. A scene that can't be drawn changes nothing, as the editor says why.
+  pub async fn show_on_machine(
+    &self,
+    source: SceneSource,
+    time: f32,
+    cycle: Option<u32>,
+    seed: u32,
+    playing: bool,
+  ) {
+    let resources = self.resources();
+    let last = self.state.lock().unwrap().machine_scene.clone();
+    let read = tokio::task::spawn_blocking(move || {
+      let (scene, ron) = shown_scene(source)?;
+      match last {
+        Some((last_ron, scene)) if last_ron == ron => Ok((ron, scene)),
+        _ => Ok((ron, Arc::new(with_assets(scene, &resources)?))),
+      }
+    });
+    let (ron, scene) = match read.await {
+      Ok(Ok(read)) => read,
+      Ok(Err::<_, String>(error)) => {
+        log::debug!(target: "frontbox::console", "A scene can't be shown on the machine: {error}");
+        return;
+      }
+      Err(err) => {
+        log::error!(target: "frontbox::console", "Reading a scene to show on the machine stopped: {err}");
+        return;
+      }
+    };
+    // out of a play, the editor shows a cycle partway through the scene
+    let time = scene
+      .timing
+      .map_or(time, |timing| timing.cycle_time(cycle.unwrap_or(1), time));
+    let mut state = self.state.lock().unwrap();
+    state.machine_scene = Some((ron, scene.clone()));
+    state.machine_preview = Some(MachinePreview::Show(MachineScene {
+      scene,
+      time,
+      playing,
+      seed,
+    }));
+  }
+
+  /// Has the machine show nothing in place of the scene from `show_on_machine`
+  pub fn clear_machine_preview(&self) {
+    self.state.lock().unwrap().machine_preview = Some(MachinePreview::Clear);
+  }
+
+  /// What the scene editor asked the machine to show since the last call
+  pub(crate) fn take_machine_preview(&self) -> Option<MachinePreview> {
+    self.state.lock().unwrap().machine_preview.take()
   }
 
   pub fn set_light_radius(&self, radius: f32) {
@@ -896,6 +954,10 @@ struct HubState {
   pending_leds: BTreeMap<String, Rgb>,
   /// For `snapshot.displays`, by the same index
   display_frames: Vec<DisplayFrame>,
+  /// What the scene editor last asked the machine to show, until `EditorPreviewSystem` takes it
+  machine_preview: Option<MachinePreview>,
+  /// The last scene shown on the machine, by how it's written to a file, so one that hasn't changed isn't loaded again
+  machine_scene: Option<(String, Arc<Scene>)>,
 }
 
 /// (expansion board address, breakout, index) to LED name

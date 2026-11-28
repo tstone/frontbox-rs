@@ -178,6 +178,10 @@ async fn client_session(mut socket: WebSocket, hub: ConsoleHub) {
                 }
               });
             }
+            // awaited, so they reach the machine in the order they were sent
+            Ok(ClientMessage::ShowOnMachine { source, time, cycle, seed, playing }) => {
+              hub.show_on_machine(source, time, cycle, seed, playing).await;
+            }
             Ok(message) => held.handle(message),
             Err(err) => log::warn!(target: "frontbox::console", "Ignoring a message from a console client: {err}"),
           },
@@ -588,8 +592,10 @@ impl HeldSwitches {
         skip,
         length,
       } => self.hub.play_sound(sound, volume, skip, length),
+      ClientMessage::ClearMachinePreview => self.hub.clear_machine_preview(),
       // replied to by the session, which has the socket
       ClientMessage::QueryMetrics
+      | ClientMessage::ShowOnMachine { .. }
       | ClientMessage::RenderScene { .. }
       | ClientMessage::RenderClip { .. } => {}
     }

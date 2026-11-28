@@ -12,6 +12,7 @@ import { cssColor } from '../../lib/leds'
 import { machine } from '../../state/console'
 import { addContentScene, contentScenes, saveContentScene } from '../../state/contentScenes'
 import { playContentSound } from '../../state/contentSounds'
+import { clearMachinePreview, machinePreviewAvailable, machinePreviewRunning, setMachinePreview, showOnMachine } from '../../state/machinePreview'
 import {
   forgetSceneRender,
   renderClips,
@@ -20,6 +21,7 @@ import {
   sceneClip,
   sceneClipError,
   sceneClipRendering,
+  scenePreviewSeed,
   sceneRender,
   type ClipCanvasFrames,
   type SceneClip,
@@ -194,8 +196,11 @@ export default function SceneEditor(props: {
   })
 
   let latest: SceneSource = { Ron: props.source }
+  // `latest`, for what follows it
+  const [sent, setSent] = createSignal<SceneSource>(latest)
   const send = (source: SceneSource) => {
     latest = source
+    setSent(source)
     renderScene(source, size(), moment(), momentCycle(), reference())
     if (playback.playing()) renderClips(source, size(), reference(), untrack(clipCycles))
   }
@@ -209,6 +214,14 @@ export default function SceneEditor(props: {
   })
 
   createEffect(on(reference, () => send(latest), { defer: true }))
+
+  // while the machine's editor preview is on, it shows the same moment on its own lights and displays. It's told when
+  // the scene changes and when play starts, pauses, or is moved, and keeps its own time while playing.
+  createEffect(() => {
+    if (!machinePreviewRunning() || machine.connection !== 'connected') return
+    showOnMachine({ source: sent(), time: moment(), cycle: momentCycle(), seed: untrack(scenePreviewSeed), playing: playback.playing() })
+  })
+  onCleanup(clearMachinePreview)
 
   /**
    * What's on show from the clips, which stays put if the next cycle is late back from the machine. `null` is when the
@@ -283,7 +296,8 @@ export default function SceneEditor(props: {
       if (from === null) return at === position
       return (from.cycle !== cycle || at > from.position) && at <= position
     }
-    clip.sounds.filter(passed).forEach(({ sound, volume, skip, length }) => playContentSound(sound, volume, skip, length))
+    // the machine plays them itself while it's showing the scene
+    if (!untrack(machinePreviewRunning)) clip.sounds.filter(passed).forEach(({ sound, volume, skip, length }) => playContentSound(sound, volume, skip, length))
     heard = { cycle, position }
   })
 
@@ -937,6 +951,18 @@ export default function SceneEditor(props: {
               <button type="button" class="scene-icon-button scene-history-button" aria-label="Redo" title={`Redo (${MOD}+Shift+Z)`} disabled={!history.canRedo()} onClick={redo}>
                 <icons.Redo2 aria-hidden="true" />
               </button>
+              <Show when={machinePreviewAvailable()}>
+                <button
+                  type="button"
+                  class="scene-button"
+                  classList={{ active: machinePreviewRunning() }}
+                  aria-pressed={machinePreviewRunning()}
+                  title={machinePreviewRunning() ? 'The machine is showing this scene. Click to give it back.' : 'Show this scene on the machine itself. It only comes on while no game is running.'}
+                  onClick={() => setMachinePreview(!machinePreviewRunning())}
+                >
+                  {machinePreviewRunning() ? 'On machine' : 'Show on machine'}
+                </button>
+              </Show>
               <button type="button" class="scene-button" disabled={!unsaved() || fileWork() !== null} onClick={save}>
                 {fileWork() === 'saving' ? 'Saving…' : 'Save'}
               </button>

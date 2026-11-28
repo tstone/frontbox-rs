@@ -20,6 +20,10 @@ pub struct Playback {
   /// How much of the scene plays in a second
   speed: f32,
   playback_seed: u32,
+  /// Whether the clock is stopped
+  paused: bool,
+  /// The scene time the clock last started moving from
+  played_from: f32,
 }
 
 impl Playback {
@@ -32,7 +36,47 @@ impl Playback {
       elapsed: Duration::ZERO,
       speed: playable.speed(),
       playback_seed: rand::random(),
+      paused: false,
+      played_from: 0.0,
     }
+  }
+
+  /// Puts the clock at `time` into the scene, counting every cycle before it, for something that shows a moment of its
+  /// own choosing, such as an editor's preview. It goes on from there unless it's paused. One put past its last cycle
+  /// is complete, and is removed like any other unless it holds its last moment.
+  pub fn seek(&mut self, time: Duration) {
+    self.elapsed = time;
+    self.played_from = time.as_secs_f32();
+  }
+
+  /// Stops the clock where it is. The playback is still shown. Eased variables keep moving.
+  pub fn pause(&mut self) {
+    self.paused = true;
+  }
+
+  /// Starts the clock again from where it was paused
+  pub fn resume(&mut self) {
+    if self.paused {
+      self.paused = false;
+      self.played_from = self.elapsed.as_secs_f32();
+    }
+  }
+
+  pub fn is_paused(&self) -> bool {
+    self.paused
+  }
+
+  /// The scene time the clock last started moving from: the top, or where it was last put with [`Playback::seek`] or
+  /// resumed. What plays something as the clock passes it, as sounds are, plays nothing from before this, so a seek
+  /// doesn't play everything it skipped.
+  pub fn played_from(&self) -> f32 {
+    self.played_from
+  }
+
+  /// Draws its random choices from `seed`, in place of the seed of its own it started with. Two playbacks of a scene
+  /// with the same seed make the same choices.
+  pub fn set_seed(&mut self, seed: u32) {
+    self.playback_seed = seed;
   }
 
   /// Sets a variable, taking the place of the scene's default, and of any ease toward another value
@@ -81,7 +125,7 @@ impl Playback {
     }
   }
 
-  /// Moves time forward by `delta`. Eased variables keep moving once the scene has completed.
+  /// Moves time forward by `delta`. Eased variables keep moving once the scene has completed, and while it's paused.
   pub(crate) fn advance(&mut self, delta: Duration) {
     for (name, ease) in &mut self.easing {
       ease.elapsed = (ease.elapsed + delta).min(ease.duration);
@@ -89,7 +133,7 @@ impl Playback {
     }
     self.easing.retain(|_, ease| ease.elapsed < ease.duration);
 
-    if !self.is_complete() {
+    if !self.paused && !self.is_complete() {
       self.elapsed += delta.mul_f32(self.speed);
     }
   }
@@ -191,6 +235,41 @@ mod tests {
       .map(|_| Playback::new(&playable).moment().playback_seed)
       .collect();
     assert!(seeds.iter().any(|seed| *seed != seeds[0]), "{seeds:?}");
+  }
+
+  #[test]
+  fn a_paused_one_keeps_its_time_until_resumed() {
+    let mut playback = Playback::new(&timed(1.0, Cycle::Once));
+    playback.advance(Duration::from_millis(250));
+    playback.pause();
+    playback.advance(Duration::from_millis(250));
+    assert_eq!(playback.moment().time, 0.25);
+    assert!(playback.is_shown());
+
+    playback.resume();
+    playback.advance(Duration::from_millis(250));
+    assert_eq!(playback.moment().time, 0.5);
+    assert_eq!(playback.played_from(), 0.25);
+  }
+
+  #[test]
+  fn seeking_puts_the_clock_there_and_it_goes_on() {
+    let mut playback = Playback::new(&timed(1.0, Cycle::Times(3)));
+    playback.seek(Duration::from_millis(1500));
+    assert_eq!(playback.moment().time, 1.5);
+    assert_eq!(playback.played_from(), 1.5);
+    playback.advance(Duration::from_millis(250));
+    assert_eq!(playback.moment().time, 1.75);
+
+    playback.seek(Duration::from_secs(3));
+    assert!(playback.is_complete());
+  }
+
+  #[test]
+  fn a_seed_can_be_given() {
+    let mut playback = Playback::new(&timed(0.5, Cycle::Once));
+    playback.set_seed(7);
+    assert_eq!(playback.moment().playback_seed, 7);
   }
 
   #[test]

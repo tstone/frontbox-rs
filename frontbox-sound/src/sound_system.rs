@@ -177,9 +177,20 @@ impl SoundSystem {
     };
     let mut started = Vec::new();
     for (id, playback) in scenes.shown() {
+      // one that's paused plays nothing, and goes on from where it's resumed
+      if playback.is_paused() {
+        self.playback_times.remove(&id);
+        continue;
+      }
       let moment = playback.moment();
-      // a playback first seen here has just started, so plays what's right at its top
-      let after = self.playback_times.insert(id, moment.time);
+      let from = playback.played_from();
+      let after = match self.playback_times.insert(id, moment.time) {
+        Some(last) if (from..=moment.time).contains(&last) => Some(last),
+        // its clock was put somewhere else since the last tick, so what it skipped isn't played
+        _ if from > 0.0 => Some(from),
+        // it has just started, or was put back at its top, so plays what's right at its top
+        _ => None,
+      };
       let sounds = playback.scene().sounds_started(&moment, after);
       started.extend(sounds.into_iter().map(|start| {
         (
@@ -366,6 +377,48 @@ mod tests {
       )],
       "from partway in, cut off at its end"
     );
+  }
+
+  fn names(rx: &mut mpsc::UnboundedReceiver<SoundManagerMessage>) -> Vec<String> {
+    played(rx).into_iter().map(|(sound, ..)| sound).collect()
+  }
+
+  #[test]
+  fn a_seek_doesnt_play_what_it_skipped() {
+    let (context, mut rx) = context();
+    let mut player = ScenePlayer::new(scene(Cycle::Once));
+    player.start(&context.sys_ctx());
+    player.seek(Duration::from_millis(700), &context.sys_ctx());
+    tick(&context, Duration::from_millis(100));
+    assert!(names(&mut rx).is_empty(), "both sounds start before it");
+
+    player.seek(Duration::from_millis(400), &context.sys_ctx());
+    tick(&context, Duration::from_millis(200));
+    assert_eq!(
+      names(&mut rx),
+      ["sounds/b.wav"],
+      "played as it's passed again"
+    );
+
+    player.seek(Duration::ZERO, &context.sys_ctx());
+    tick(&context, Duration::ZERO);
+    assert_eq!(names(&mut rx), ["sounds/a.wav"], "back at the top");
+  }
+
+  #[test]
+  fn a_paused_playback_plays_nothing_until_its_resumed() {
+    let (context, mut rx) = context();
+    let mut player = ScenePlayer::new(scene(Cycle::Once));
+    player.start(&context.sys_ctx());
+    player.pause(&context.sys_ctx());
+    tick(&context, Duration::ZERO);
+    player.seek(Duration::from_millis(450), &context.sys_ctx());
+    tick(&context, Duration::from_millis(100));
+    assert!(names(&mut rx).is_empty());
+
+    player.resume(&context.sys_ctx());
+    tick(&context, Duration::from_millis(100));
+    assert_eq!(names(&mut rx), ["sounds/b.wav"]);
   }
 
   #[test]

@@ -184,6 +184,7 @@ function applyTrace(s: ConsoleState, record: TraceRecord) {
       parent,
       active,
       group,
+      public: event.SystemSpawned.public,
       description,
       spawned_ms: at_ms,
       despawned_ms: null,
