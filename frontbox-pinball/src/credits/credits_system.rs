@@ -124,13 +124,7 @@ impl CreditsSystem {
       return;
     }
 
-    let Some(mut game_manager) = ctx.game_manager() else {
-      log::warn!(target: "frontbox::credits", "No game manager running, can't add a player");
-      return;
-    };
-    let added = game_manager.add_player(ctx.into());
-    drop(game_manager);
-    if !added {
+    if !ctx.add_player() {
       Self::refuse(Self::entry_closed_reason(ctx), ctx);
       return;
     }
@@ -250,6 +244,9 @@ mod tests {
 
   impl GameManager for RefusingGame {
     fn add_player(&mut self, _ctx: &ServiceContext) -> bool {
+      false
+    }
+    fn can_add_player(&self) -> bool {
       false
     }
     fn quit_game(&mut self, _reason: GameEndReason, _ctx: &ServiceContext) {}

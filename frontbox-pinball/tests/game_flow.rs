@@ -122,6 +122,7 @@ fn app_with(ball_manager: StandardBallManager) -> App {
   });
   app
     .system(ball_manager)
+    .system(MachineCoordinator::new(STANDARD_GAME_TYPE))
     .system(CompetitiveGame::new(
       1,
       vec![
@@ -602,6 +603,30 @@ fn a_ball_that_never_comes_home_stops_being_waited_for() {
 
   g.advance(Duration::from_secs(31));
   assert!(g.act(|ctx| ctx.states.is(PlayerEntry::Open)));
+}
+
+#[test]
+fn a_search_for_a_ball_left_out_after_a_game_doesnt_carry_into_the_next() {
+  let mut g = Game::start();
+  g.hit_switch(START);
+  g.serve();
+  g.act(|ctx| ctx.quit_game(GameEndReason::Quit));
+
+  // The ball never comes home. A search for it is on its last round by the time another game can start.
+  let rounds = g.record(|e: &RoutineStarted<BallSearching>| e.routine.round);
+  g.advance(Duration::from_secs(31));
+  assert_eq!(rounds.take().last(), Some(&3));
+  let given_up = g.record(|_: &BallSearchFailed| ());
+  let endings = g.record(|e: &RoutineStarted<TurnEnding>| e.routine.reason);
+
+  // The next game is played with the balls that are home, and the ball that's out isn't looked for any more: the
+  // search doesn't give up during this game, and take its ball out of the count too
+  g.hit_switch(START);
+  g.serve();
+  g.outlast_ball_save();
+  assert!(given_up.take().is_empty());
+  g.drain();
+  assert_eq!(endings.take(), [TurnEndReason::Drained]);
 }
 
 #[test]

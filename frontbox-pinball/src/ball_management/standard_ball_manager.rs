@@ -670,11 +670,20 @@ impl BallManager for StandardBallManager {
   fn establish_ball_count(&mut self, ctx: &ServiceContext) {
     let ctx = &ctx.for_system(self.handle);
     let occupancy = ctx.systems.expect::<TroughSystem>().occupancy();
+    let max_before = self.max_in_play();
     self.balls_found = occupancy + self.available_balls() + self.balls_held() + self.balls_locked();
 
     let installed = self.balls_installed(ctx);
     if self.balls_found < installed {
       log::warn!(target: "frontbox::ball_management", "Only {} of {} installed balls found", self.balls_found, installed);
+    }
+    // A ball that was out and isn't counted any more is no longer waited for, or searched for
+    let delta = self.max_in_play() as i8 - max_before as i8;
+    if delta != 0 {
+      ctx.emit(MaxBallsInPlayChanged {
+        max_in_play: self.max_in_play(),
+        delta,
+      });
     }
     self.report(ctx);
   }
@@ -1527,6 +1536,18 @@ mod tests {
     assert_eq!(f.balls_in_play(), 0);
   }
 
+  #[test]
+  fn establish_ball_count_says_when_the_count_changed() {
+    let mut f = Fixture::spawn(4);
+    f.system.establish_ball_count(&f.ctx.svc_ctx());
+    assert!(f.max_changed_events().is_empty(), "every ball is home");
+
+    // one went out and never came back
+    f.system.balls_found = 5;
+    f.system.establish_ball_count(&f.ctx.svc_ctx());
+    assert_eq!(f.max_changed_events(), vec![(4, -1)]);
+  }
+
   // -- Unexpected balls --
 
   #[test]
@@ -1573,7 +1594,11 @@ mod tests {
     f.system.establish_ball_count(&f.ctx.svc_ctx());
     assert_eq!(f.system.balls_found, 5);
     assert_eq!(f.balls_in_play(), 1, "the held ball");
-    assert!(f.events().is_empty());
+    assert_eq!(
+      f.events(),
+      ["MaxBallsInPlayChanged"],
+      "two fewer balls could be in play"
+    );
   }
 
   #[test]

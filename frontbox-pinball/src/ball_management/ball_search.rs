@@ -21,6 +21,11 @@ const COIL_INTERVAL: Duration = Duration::from_millis(250);
 /// the search. If none has by the end of the last round's pause, it gives up with `BallSearchFailed`, taking one ball
 /// out of the count as lost. The delay then starts over, so another ball still in play is searched for in turn.
 ///
+/// A ball taken out of the count some other way ends the search too, as the ball it was looking for is no longer
+/// expected: the count being established for a new game (`establish_ball_count`), or a lock taking the ball. Otherwise
+/// a search begun for a ball left out after one game would give up during the next, and take one of its balls out of
+/// the count as well.
+///
 /// Each round runs the routine, then fires the `coils` (e.g. pop bumpers and slingshots, which have nothing to decide)
 /// one at a time in driver order. Ending the search cancels the round in progress, so no more coils fire.
 ///
@@ -252,6 +257,16 @@ impl System for BallSearchSystem {
       event.downcast_ref::<MaxBallsInPlayChanged>()
     {
       // a lock released its ball, or one that wasn't counted turned up, which may not have hit a switch yet
+      self.restart_delay(ctx);
+    } else if let Some(MaxBallsInPlayChanged { delta: ..0, .. }) =
+      event.downcast_ref::<MaxBallsInPlayChanged>()
+    {
+      // a ball was taken out of the count (a new game established it, a lock took one, or this search gave up on
+      // it), so it isn't the one being looked for any more
+      if self.is_searching() {
+        log::info!(target: "frontbox::ball_management::ball_search", "A ball was taken out of the count, ending the search");
+        self.stop_search(ctx);
+      }
       self.restart_delay(ctx);
     } else if let Some(changed) = event.downcast_ref::<StateChanged<CoinDoor>>() {
       match changed.to {

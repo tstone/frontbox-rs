@@ -57,6 +57,7 @@ fn app(max_players: u8, credits: CreditsSystem) -> App {
   });
   app
     .system(StandardBallManager::builder(TROUGH, EJECT).build())
+    .system(MachineCoordinator::new(STANDARD_GAME_TYPE))
     .system(CompetitiveGame::new(
       max_players,
       vec![],

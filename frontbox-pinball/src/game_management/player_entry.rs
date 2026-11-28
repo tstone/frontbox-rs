@@ -1,11 +1,11 @@
 use frontbox_core::prelude::*;
 
-/// Whether a player can be added, set by the game manager: by pressing start, say. Read it with
+/// Whether a player can be added, set by `MachineCoordinator`: by pressing start, say. Read it with
 /// `ctx.states.get::<PlayerEntry>()`, or watch `StateChanged<PlayerEntry>`.
 #[derive(State, Serialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum PlayerEntry {
-  /// No player can be added: the first turn is over, the game is full, or it's ending. Also the case with no game
-  /// manager running.
+  /// No player can be added: the first turn is over, the game is full, it's ending, a utility is running, or balls
+  /// from the last game are still coming home. Also the case with no coordinator running.
   #[default]
   Closed,
   /// A player can be added. With no game started, adding one starts a game; otherwise they join the game in progress,

@@ -9,8 +9,18 @@
 //! turn ends as usual (bonus, mode cleanup), and the next `TurnStarting` is the same player's, with
 //! `TurnStartReason::ExtraBall` and the same turn number.
 //!
+//! # Overview: The Machine Coordinator
+//! `MachineCoordinator` (at the root) keeps track of what the machine is doing, and publishes it as the
+//! `MachineActivity` state. It runs nothing itself: every system decides from that state when to be active.
+//! - Systems register the activities they run (`ctx.register_activity`): a game manager its game types, and a utility
+//!   that isn't a game (a jukebox, an LED test) itself.
+//! - One game type is selected: the default at boot and after each activity, or another chosen with `select`.
+//! - When the first player is added, a game of the selected type starts.
+//! - A utility runs as soon as it's selected, and ends when its system says so (`ctx.end_utility()`).
+//! - With nothing running (`MachineActivity::running` is `None`), the machine is in attract mode.
+//!
 //! # Overview: Game Start
-//! When the first player is added (e.g. by `CreditsSystem`, on a start press), the game manager starts the game and starts the `GameStarting` routine at the root.
+//! When the first player is added (e.g. by `CreditsSystem`, on a start press), the coordinator passes them to the game manager, which starts the game and starts the `GameStarting` routine at the root.
 //! 1. `RoutineStarted<GameStarting>` is broadcast first. The game is started, but no turn has begun and the playfield drivers are still off.
 //! 2. Each participant (game-start sound, start-of-game display, etc.) takes its turn. More players can still be added meanwhile.
 //! 3. Once the last participant completes its step, the first turn begins with `TurnStarting`.
@@ -74,6 +84,7 @@
 //! ## Required Systems
 //!
 //! To receive the benefits of this crate, these systems must be added to the root of the app:
+//! - `MachineCoordinator` - keeps the selected game type and what's running, and starts a game for the first player
 //! - A `GameManager` - e.g. `CompetitiveGame`
 //! - `PlayfieldDrivers` - makes the playfield's switch-fired drivers live during each turn
 //! - `BallManager` - e.g. `StandardBallManager::builder`
@@ -124,6 +135,7 @@ pub mod ball_management;
 mod ball_save;
 mod coin_door;
 pub mod configs;
+mod coordinator;
 mod cradle;
 mod credits;
 mod dmd;
@@ -138,6 +150,7 @@ pub use attract_system::*;
 pub use ball_management::*;
 pub use ball_save::*;
 pub use coin_door::*;
+pub use coordinator::*;
 pub use cradle::*;
 pub use credits::*;
 pub use dmd::*;

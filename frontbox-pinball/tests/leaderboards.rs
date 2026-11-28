@@ -63,6 +63,7 @@ fn start(name: &str) -> Scenario {
   });
   app
     .system(StandardBallManager::builder(TROUGH, EJECT).build())
+    .system(MachineCoordinator::new(STANDARD_GAME_TYPE))
     .system(CompetitiveGame::new(2, vec![], SwitchQ::name(START)))
     .system(LayeredLightManager::new())
     .system(CreditsSystem::new(SwitchQ::name(START)))

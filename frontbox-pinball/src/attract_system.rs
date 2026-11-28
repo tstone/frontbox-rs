@@ -1,7 +1,7 @@
 use frontbox_core::prelude::*;
 use frontbox_scene::{Scene, ScenePlayer};
 
-use crate::GamePhase;
+use crate::{GamePhase, MachineActivity};
 
 /// Attract mode: while no game is running, plays a list of scenes, each until it completes, and starts over at the end of
 /// the list
@@ -30,11 +30,11 @@ impl AttractSystem {
 
 impl System for AttractSystem {
   fn description() -> Option<&'static str> {
-    Some("Plays the attract mode scenes while no game is running")
+    Some("Plays the attract mode scenes while no game or utility is running")
   }
 
   fn is_active(&self, ctx: &SystemContext) -> bool {
-    ctx.states.is(GamePhase::None)
+    ctx.states.is(GamePhase::None) && !ctx.states.get::<MachineActivity>().is_any_utility()
   }
 
   /// Picks up on the scene it left, from the top, rather than partway through

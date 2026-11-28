@@ -1,3 +1,4 @@
+- Review implementations that are DMD-specific and identify if they can be split into system/presenter
 - ShotSystem which is a generalized system to handle emitting an event on shot hit (re-roll delay/dedupe, multi-entrance, optional hit scene)
 - Generalized systems: lane (single/multi-entrance), StartupEject (takes pairs of SwitchQ/DriverQ and fires drivers who have an active switch)
 - Menu: switch test mode
@@ -12,6 +13,7 @@
 - Menu: editing a setting saves on every press, with no way back. Restore a setting's default from its edit screen, and repeat inc/dec while the button is held.
 - Menu: metrics show on the DMD menu
 - Operator metrics can be reset (e.g. when a coil is replaced) lifetime vs current
+- Revisit SwitchCombo system. Holding a button should be a thing, and why is there 'quit_game_combo"
 - DmdMatch system that takes a DMD scene or something. Its scene (`frontbox/128x32/match.scene`) reads `match`, and `player_1` to `player_4` (each score's last two digits); the numbers cycling before the match lands are keyframes in the scene.
 - Cooperative game management
 - DMD: brightness as an operator config, applied in the output.

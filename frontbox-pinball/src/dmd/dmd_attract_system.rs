@@ -3,7 +3,7 @@ use frontbox_display::menu::DmdMenuSystem;
 use frontbox_display::prelude::*;
 
 use crate::dmd::open_scene;
-use crate::{GameEnding, GamePhase, LeaderboardsSystem, PlayerEntry};
+use crate::{GameEnding, GamePhase, LeaderboardsSystem, MachineActivity, PlayerEntry};
 
 const LAST_SCORE_SCENE: &str = "frontbox/128x32/attract/last_score.scene";
 const LEADERBOARD_SCENE: &str = "frontbox/128x32/attract/leaderboard.scene";
@@ -187,6 +187,7 @@ impl System for DmdAttractSystem {
 
   fn is_active(&self, ctx: &SystemContext) -> bool {
     ctx.states.is(GamePhase::None)
+      && !ctx.states.get::<MachineActivity>().is_any_utility()
       && !ctx
         .systems
         .get::<DmdMenuSystem>()

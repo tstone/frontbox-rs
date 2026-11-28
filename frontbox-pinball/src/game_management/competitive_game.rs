@@ -8,15 +8,15 @@ use crate::ball_management::{
 };
 use crate::*;
 
+/// The game type registered unless `game_types` names others
+pub const STANDARD_GAME_TYPE: &str = "Standard";
+
 static PLAYER_GROUP_NAMES: [&str; 6] = [
   "player1", "player2", "player3", "player4", "player5", "player6",
 ];
 
 /// How often an active turn checks for no ball in play without a drain having been reported
 const IN_PLAY_CHECK_INTERVAL: Duration = Duration::from_secs(1);
-/// How long, after a game ends, another waits for balls still in play to come home
-const BALL_RETURN_TIMEOUT: Duration = Duration::from_secs(30);
-
 /// CompetitiveGame manages the game state against players competing against each other
 ///
 ///   1. Systems are organized by player, so that each player can have their own set of systems that are active only during their turn.
@@ -53,24 +53,27 @@ const BALL_RETURN_TIMEOUT: Duration = Duration::from_secs(30);
 /// - Routine: `GameEnding` - Started at the root. The game stays started while it runs, so its participants
 ///   (high-score entry, say) can take their time without a new game starting.
 /// The game ends on `GameEnding`'s `RoutineCompleted`: the player groups are despawned and the states reset before
-/// anyone else hears it, so systems that only run outside a game hear it too. If balls from it are still in play (e.g.
-/// after a quit during multiball), `PlayerEntry` stays closed until they come home, or for 30 seconds at most.
+/// anyone else hears it, so systems that only run outside a game hear it too.
+///
+/// ## Game types
+/// It registers the game types it runs to `MachineCoordinator`, which starts a game by adding the first player:
+/// "Standard" unless `game_types` names others.
 ///
 /// ## States
-/// Set at the root, so every group reads them:
+/// Machine-wide, so every system reads them:
 /// - `GamePhase` - Starting while `GameStarting` runs, then Active until play is over, then Ending while `GameEnding`
 ///   runs.
 /// - `TurnPhase` - The current turn's Starting, Active, and Ending.
-/// - `PlayerEntry` - Open while a player can be added: no game is started, or the first turn is still going and the
-///   game isn't full.
 ///
 /// ## Requires
-/// - A `BallManager` at the root
+/// - A `MachineCoordinator` and a `BallManager` at the root
 pub struct CompetitiveGame {
   /// This is the template to spin up a new group for the player
   systems_template: Vec<ChildSystemContainer>,
   max_players: u8,
   ball_in_play_switches: SwitchQ,
+  /// The names of the game types this runs, registered to the coordinator
+  game_types: Vec<&'static str>,
   session: Option<GameSession>,
   /// The phase of the current turn. Kept here as well as set as a state, since a state reads as its old value until the
   /// run loop gets to it.
@@ -94,9 +97,6 @@ pub struct CompetitiveGame {
   in_play_check_timer: Option<u64>,
   /// Whether the last of those checks found no ball in play
   found_no_ball_in_play: bool,
-  /// Set when a game ends with balls from it still in play. Player entry stays closed until they come home, or this
-  /// timer times out.
-  ball_return_timer: Option<u64>,
   /// The phase of the game, kept here for the same reason as `turn_phase`. While it's `Starting` or `Ending`, no turn
   /// moves on.
   game_phase: GamePhase,
@@ -117,6 +117,7 @@ impl CompetitiveGame {
       systems_template: player_template,
       max_players,
       ball_in_play_switches,
+      game_types: vec![STANDARD_GAME_TYPE],
       session: None,
       turn_phase: TurnPhase::None,
       player_groups: Vec::new(),
@@ -129,7 +130,6 @@ impl CompetitiveGame {
       waiting_for_balls: false,
       in_play_check_timer: None,
       found_no_ball_in_play: false,
-      ball_return_timer: None,
       game_phase: GamePhase::None,
     }
   }
@@ -138,6 +138,13 @@ impl CompetitiveGame {
   /// once they're out of warnings.
   pub fn tilt_bob(mut self, bob: impl Into<SwitchQ>) -> Self {
     self.add_player_system(TiltSystem::new(bob).into());
+    self
+  }
+
+  /// The names of the game types this runs, in place of "Standard". The coordinator selects one by name, and its
+  /// default must be among them.
+  pub fn game_types(mut self, names: impl IntoIterator<Item = &'static str>) -> Self {
+    self.game_types = names.into_iter().collect();
     self
   }
 
@@ -150,12 +157,6 @@ impl CompetitiveGame {
     log::info!(target: "frontbox::game_manager", "Starting game with max players: {}", self.max_players);
     self.session = Some(GameSession::competitive(self.max_players));
     self.set_game_phase(GamePhase::Starting, ctx);
-
-    // Start a game assuming the number of balls in the trough is how many there should be
-    // this avoids weird cases where a ball search may have abandoned a ball previously
-    if let Some(mut ball_manager) = sys_ctx.ball_manager() {
-      ball_manager.establish_ball_count(ctx);
-    }
 
     ctx.metrics.begin_game();
     ctx.metrics.inc(&metrics::GAMES_STARTED);
@@ -179,7 +180,6 @@ impl CompetitiveGame {
 
     log::info!(target: "frontbox::game_manager", "Transitioning current turn to starting");
     self.set_turn_phase(TurnPhase::Starting, ctx.into());
-    self.update_player_entry(ctx.into());
     self.ball_served = false;
     self.draining = false;
     self.pending_drains.clear();
@@ -212,32 +212,6 @@ impl CompetitiveGame {
 
   fn is_game_started(&self) -> bool {
     self.session.is_some()
-  }
-
-  /// Whether a player can be added right now. Others read this as `PlayerEntry`, published by `update_player_entry`.
-  fn is_player_addable(&self) -> bool {
-    if self.game_phase == GamePhase::Ending || self.ball_return_timer.is_some() {
-      return false;
-    }
-    // if the game is started, then it must be the first player's turn on their first ball
-    if let Some(session) = &self.session {
-      return session.current_player() == 0
-        && session.current_player_turn() == 0
-        && session.player_count() < session.max_players();
-    }
-
-    true
-  }
-
-  /// Publishes `PlayerEntry`, from `is_player_addable`. Called after anything that could change it; setting it to the
-  /// value it already has broadcasts nothing.
-  fn update_player_entry(&self, ctx: &ServiceContext) {
-    let entry = if self.is_player_addable() {
-      PlayerEntry::Open
-    } else {
-      PlayerEntry::Closed
-    };
-    ctx.for_system(self.handle).states.set(entry);
   }
 
   fn serve_ball(&mut self, ctx: &ServiceContext) {
@@ -449,7 +423,6 @@ impl CompetitiveGame {
   fn start_game_ending(&mut self, reason: GameEndReason, ctx: &ServiceContext) {
     log::info!(target: "frontbox::game_manager", "Game ending ({:?})", reason);
     self.set_game_phase(GamePhase::Ending, ctx);
-    self.update_player_entry(ctx);
     self.draining = false;
     self.pending_drains.clear();
     self.waiting_for_balls = false;
@@ -470,7 +443,7 @@ impl CompetitiveGame {
       .start(GameEnding { scores, reason });
   }
 
-  /// `GameEnding` completed: the game is over
+  /// `GameEnding` completed: the game is over. The coordinator waits for any balls still in play.
   fn end_game(&mut self, ctx: &ServiceContext) {
     log::info!(target: "frontbox::game_manager", "Game ended");
     for group in self.player_groups.drain(..) {
@@ -479,28 +452,6 @@ impl CompetitiveGame {
     self.session = None;
     self.set_game_phase(GamePhase::None, ctx);
     self.set_turn_phase(TurnPhase::None, ctx);
-
-    // A game started now would count too few balls, so another can't start until these come home
-    let in_play = self.balls_in_play(ctx);
-    if in_play > 0 {
-      log::info!(target: "frontbox::game_manager", "Waiting for {} ball(s) to come home before another game can start", in_play);
-      self.ball_return_timer = Some(
-        ctx
-          .for_system(self.handle)
-          .timers
-          .start(BallReturnTimedOut, BALL_RETURN_TIMEOUT.once()),
-      );
-    }
-    self.update_player_entry(ctx);
-  }
-
-  /// The balls from the last game came home, or stopped being waited for
-  fn balls_returned(&mut self, ctx: &ServiceContext) {
-    ctx
-      .for_system(self.handle)
-      .timers
-      .cancel(self.ball_return_timer.take());
-    self.update_player_entry(ctx);
   }
 
   /// Each player's score, in player order
@@ -531,7 +482,9 @@ impl System for CompetitiveGame {
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
     self.handle = ctx.handle();
-    self.update_player_entry(ctx.into());
+    for name in &self.game_types {
+      ctx.register_activity(Activity::Game(name));
+    }
   }
 
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
@@ -546,17 +499,6 @@ impl System for CompetitiveGame {
         // routines still running after a quit complete on their own, and are ignored
         if event.is::<RoutineCompleted<GameEnding>>() {
           self.end_game(ctx.into());
-        }
-        return;
-      }
-      GamePhase::None if self.ball_return_timer.is_some() => {
-        if is_last_ball_gone(event) {
-          self.balls_returned(ctx.into());
-        } else if event.is::<BallReturnTimedOut>() {
-          // they're left out of the next game's count (see `establish_ball_count`)
-          log::warn!(target: "frontbox::game_manager", "Balls from the last game didn't come home, no longer waiting for them");
-          self.ball_return_timer = None;
-          self.balls_returned(ctx.into());
         }
         return;
       }
@@ -615,7 +557,7 @@ impl System for CompetitiveGame {
 impl GameManager for CompetitiveGame {
   fn add_player(&mut self, ctx: &ServiceContext) -> bool {
     // checked here as well as through `PlayerEntry`, which reads as its old value until the run loop gets to it
-    if !self.is_player_addable() {
+    if !self.can_add_player() {
       log::warn!(target: "frontbox::game_manager", "A player can't be added now, ignored");
       return false;
     }
@@ -649,7 +591,20 @@ impl GameManager for CompetitiveGame {
     svc_ctx.systems.deactivate(group);
     self.player_groups.push(group);
     svc_ctx.emit(PlayerAdded);
-    self.update_player_entry(ctx);
+    true
+  }
+
+  fn can_add_player(&self) -> bool {
+    if self.game_phase == GamePhase::Ending {
+      return false;
+    }
+    // if the game is started, then it must be the first player's turn on their first ball
+    if let Some(session) = &self.session {
+      return session.current_player() == 0
+        && session.current_player_turn() == 0
+        && session.player_count() < session.max_players();
+    }
+
     true
   }
 
@@ -782,7 +737,7 @@ impl GameManager for CompetitiveGame {
 }
 
 /// No ball is left in play: the last one drained, or was lost
-fn is_last_ball_gone(event: &dyn Event) -> bool {
+pub(crate) fn is_last_ball_gone(event: &dyn Event) -> bool {
   matches!(
     event.downcast_ref::<BallsExitedPlay>(),
     Some(BallsExitedPlay { in_play: 0, .. })
@@ -796,9 +751,6 @@ fn is_last_ball_gone(event: &dyn Event) -> bool {
 
 #[derive(serde::Serialize, Event)]
 struct CheckBallsInPlay;
-
-#[derive(serde::Serialize, Event)]
-struct BallReturnTimedOut;
 
 #[cfg(test)]
 mod tests {
@@ -1180,7 +1132,7 @@ mod tests {
   #[test]
   fn players_can_be_added_while_game_starting_runs() {
     let mut f = Fixture::starting(2, 1);
-    assert!(f.game.is_player_addable());
+    assert!(f.game.can_add_player());
     f.game.add_player(&f.ctx.svc_ctx());
     assert_eq!(f.game.session().unwrap().player_count(), 2);
     assert!(
@@ -1230,11 +1182,10 @@ mod tests {
     f.play_out_turn();
     let ending = f.game_endings().remove(0);
     assert!(f.game.is_game_started());
-    assert!(!f.game.is_player_addable(), "no new game during GameEnding");
+    assert!(!f.game.can_add_player(), "no new game during GameEnding");
 
     f.event(done(ending, RoutineCompletion::AllSteps));
     assert!(!f.game.is_game_started());
-    assert!(f.game.is_player_addable());
   }
 
   #[test]
