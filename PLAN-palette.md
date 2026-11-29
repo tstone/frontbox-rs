@@ -27,14 +27,14 @@ and its dark entries are lost on the DMD. This phase is useful with or without a
 
 ### The correction
 
-A `ColorCorrection` (`frontbox-core/src/hardware/color_correction.rs`) is a gamma, three gains, and a level, declared
-once and given to LED definitions (`.correction(&GI_COLOR)`) or a `DisplayDefinition`. Its values are operator configs
-keyed by its name, and the code gives their defaults. LEDs without one use `LIGHTS_CORRECTION`, and a `Pin2Dmd` uses
-`DMD_CORRECTION`. Both default to gamma 2.2. `brightness_only()` is for colored inserts.
+A `ColorCorrection` (`frontbox-core/src/hardware/color_correction.rs`) is a gamma, a linear segment, three gains, and a
+level, declared once and given to LED definitions (`.correction(&GI_COLOR)`) or a `DisplayDefinition`. Its values
+are operator configs keyed by its name, and the code gives their defaults. LEDs without one use `LIGHTS_CORRECTION`,
+and a `Pin2Dmd` uses `DMD_CORRECTION`. Both default to gamma 2.2. `brightness_only()` is for colored inserts.
 
 - A gamma per channel, if step 2 of the tuning shows a tint in mid gray with a neutral white.
-- A straight section near black (MPF's `linear_slope` and `linear_cutoff`), if the darkest gray steps vanish on the
-  LEDs.
+- A minimum level (anything above black is sent at least this), if the LEDs show nothing below some value even with
+  a linear segment. The gray steps with compare held tell: lights that stay dark at 17 uncorrected need one.
 - `ctx.lights.set_white` (RZ) isn't corrected.
 
 ### `Pin2Dmd` gamma

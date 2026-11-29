@@ -40,6 +40,7 @@ pub static COLOR_CORRECTION: LazyLock<Config<bool>> = LazyLock::new(|| {
 pub struct ColorCorrection {
   name: &'static str,
   gamma: Config<Hundredths>,
+  linear_segment: Config<Percent>,
   /// Red, green, and blue. `None` for a correction that only sets brightness.
   gains: Option<[Config<Percent>; 3]>,
   level: Config<Percent>,
@@ -54,6 +55,7 @@ impl ColorCorrection {
     Self {
       name,
       gamma: Self::gamma_config(&keys, DEFAULT_GAMMA),
+      linear_segment: Self::linear_segment_config(&keys, 0.0),
       gains: Some(Self::gain_configs(&keys, [1.0; 3])),
       level: Self::level_config(&keys, 1.0),
       keys,
@@ -63,6 +65,14 @@ impl ColorCorrection {
   /// The default gamma, from 1.0 (sent as it is) to 3.5
   pub fn gamma(mut self, gamma: f32) -> Self {
     self.gamma = Self::gamma_config(&self.keys, gamma);
+    self
+  }
+
+  /// The default linear segment, from 0.0 (none) to 1.0: the share of the input range, up from black, that's sent in a
+  /// straight line rather than on the gamma curve. The line meets the curve where it ends. Near black a gamma curve is
+  /// so flat that dark values all come out as almost nothing; the line keeps them apart.
+  pub fn linear_segment(mut self, below: f32) -> Self {
+    self.linear_segment = Self::linear_segment_config(&self.keys, below);
     self
   }
 
@@ -79,7 +89,7 @@ impl ColorCorrection {
     self
   }
 
-  /// No gains, only gamma and level: for a light behind a colored insert, which passes one hue whatever it's sent
+  /// No gains, only gamma, linear segment, and level: for a light behind a colored insert, which passes one hue whatever it's sent
   pub fn brightness_only(mut self) -> Self {
     self.gains = None;
     self
@@ -96,7 +106,7 @@ impl ColorCorrection {
 
   /// Its configs, for listing in a menu
   pub fn configs(&self) -> Vec<&ConfigDefinition> {
-    let mut configs = vec![self.gamma.display()];
+    let mut configs = vec![self.gamma.display(), self.linear_segment.display()];
     if let Some(gains) = &self.gains {
       configs.extend(gains.iter().map(Config::display));
     }
@@ -122,6 +132,7 @@ impl ColorCorrection {
     };
     ColorCorrectionValues {
       gamma: config.get(&self.gamma).value(),
+      linear_segment: config.get(&self.linear_segment).ratio(),
       gains: [gain(0), gain(1), gain(2)],
       level: config.get(&self.level).ratio(),
     }
@@ -139,6 +150,16 @@ impl ColorCorrection {
       },
     )
     .key(keys.gamma)
+  }
+
+  fn linear_segment_config(keys: &Keys, below: f32) -> Config<Percent> {
+    Config::new(
+      "Linear Segment",
+      "Inputs below this share of full go out in a straight line from black, not on the gamma curve, so dark colors stay apart. 0% is the gamma curve all the way.",
+      Percent::from_ratio(below),
+      PercentRange,
+    )
+    .key(keys.linear_segment)
   }
 
   fn gain_configs(keys: &Keys, gains: [f32; 3]) -> [Config<Percent>; 3] {
@@ -173,6 +194,9 @@ impl ColorCorrection {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ColorCorrectionValues {
   pub gamma: f32,
+  /// The share of the input range, up from black, sent in a straight line that meets the gamma curve where it ends.
+  /// 0.0 is none.
+  pub linear_segment: f32,
   /// Red, green, and blue, each from 0.0 to 1.0
   pub gains: [f32; 3],
   /// From 0.0 to 1.0
@@ -183,6 +207,7 @@ impl ColorCorrectionValues {
   /// Sends every value as it is
   pub const NONE: Self = Self {
     gamma: 1.0,
+    linear_segment: 0.0,
     gains: [1.0; 3],
     level: 1.0,
   };
@@ -192,10 +217,18 @@ impl ColorCorrectionValues {
     self.gains[channel] * self.brightness(value)
   }
 
-  /// `value` with gamma and level, but no gain: for a single-channel light, which shows a brightness rather than one
-  /// part of a color
+  /// `value` with gamma, linear segment, and level, but no gain: for a single-channel light, which shows a brightness
+  /// rather than one part of a color
   pub fn brightness(&self, value: u8) -> f32 {
-    self.level * (value as f32 / 255.0).powf(self.gamma)
+    let input = value as f32 / 255.0;
+    let end = self.linear_segment;
+    let curved = if input < end {
+      // a line from black to the curve at `end`
+      input * end.powf(self.gamma - 1.0)
+    } else {
+      input.powf(self.gamma)
+    };
+    self.level * curved
   }
 
   /// `value` of a channel scaled to `max`, rounded to the nearest level
@@ -225,6 +258,7 @@ const DEFAULT_GAMMA: f32 = 2.2;
 #[derive(Clone, Debug)]
 struct Keys {
   gamma: &'static str,
+  linear_segment: &'static str,
   gains: [&'static str; 3],
   level: &'static str,
 }
@@ -236,6 +270,7 @@ impl Keys {
       |suffix: &str| -> &'static str { Box::leak(format!("{name} {suffix}").into_boxed_str()) };
     Self {
       gamma: key("Gamma"),
+      linear_segment: key("Linear Segment"),
       gains: [key("Red Gain"), key("Green Gain"), key("Blue Gain")],
       level: key("Level"),
     }
@@ -378,9 +413,36 @@ mod tests {
   }
 
   #[test]
+  fn a_linear_segment_lifts_dark_values_and_meets_the_curve_where_it_ends() {
+    let curve = ColorCorrectionValues {
+      gamma: 2.2,
+      ..ColorCorrectionValues::NONE
+    };
+    let segment = ColorCorrectionValues {
+      linear_segment: 0.2,
+      ..curve
+    };
+    // on the gamma curve alone, 17 of 255 rounds to black on a 6-bit display
+    assert_eq!(curve.channel_to(0, 17, 63), 0);
+    assert_eq!(segment.channel_to(0, 17, 63), 1);
+    // a straight line: twice the input is twice the output
+    let ratio = segment.brightness(34) / segment.brightness(17);
+    assert!((ratio - 2.0).abs() < 0.001, "{ratio}");
+    // the same as the curve from where it ends
+    assert_eq!(segment.brightness(51), curve.brightness(51));
+    assert_eq!(segment.brightness(255), 1.0);
+    // and no jump where it does
+    // it ends at 51, 0.2 of 255
+    let below = segment.brightness(50);
+    let above = segment.brightness(51);
+    assert!(above > below && above - below < 0.005, "{below} {above}");
+  }
+
+  #[test]
   fn configs_are_keyed_by_name_and_resolve_to_their_defaults() {
     let correction = ColorCorrection::new("Test Resolve")
       .gamma(2.5)
+      .linear_segment(0.1)
       .gains(1.0, 0.75, 0.8)
       .level(0.9);
     let keys: Vec<_> = correction
@@ -392,6 +454,7 @@ mod tests {
       keys,
       [
         "Test Resolve Gamma",
+        "Test Resolve Linear Segment",
         "Test Resolve Red Gain",
         "Test Resolve Green Gain",
         "Test Resolve Blue Gain",
@@ -402,6 +465,7 @@ mod tests {
       correction.resolve(&ConfigCollection::default()),
       ColorCorrectionValues {
         gamma: 2.5,
+        linear_segment: 0.1,
         gains: [1.0, 0.75, 0.8],
         level: 0.9,
       }
@@ -411,7 +475,8 @@ mod tests {
   #[test]
   fn brightness_only_has_no_gains() {
     let correction = ColorCorrection::new("Test Brightness").brightness_only();
-    assert_eq!(correction.configs().len(), 2);
+    // gamma, linear segment, and level
+    assert_eq!(correction.configs().len(), 3);
     assert_eq!(
       correction.resolve(&ConfigCollection::default()).gains,
       [1.0; 3]

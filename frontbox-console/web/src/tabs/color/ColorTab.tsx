@@ -13,7 +13,7 @@ const CORRECTION_TOGGLE = 'color_correction'
 /** `DMD_FORMAT` and `DMD_DITHERING` in `frontbox-dmd/src/pin2dmd.rs`, listed with the DMD's correction */
 const DMD_SETTINGS = ['dmd_format', 'dmd_dithering']
 /** The order a correction's configs are listed in, by label */
-const CORRECTION_ORDER = ['Gamma', 'Red Gain', 'Green Gain', 'Blue Gain', 'Level']
+const CORRECTION_ORDER = ['Gamma', 'Linear Segment', 'Red Gain', 'Green Gain', 'Blue Gain', 'Level']
 
 type Rgb = [number, number, number]
 type Swatch = { name: string; rgb: Rgb }
