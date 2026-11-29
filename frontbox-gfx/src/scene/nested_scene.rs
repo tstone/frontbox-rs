@@ -107,7 +107,7 @@ mod tests {
   const BLUE: Rgba<u8> = Rgba([0, 0, 255, 255]);
 
   /// A scene drawn as columns, red for as many whole seconds as it's been playing and blue for the rest, or red for
-  /// its `reds` variable's number of them when that's set
+  /// its `reds` variable's number of them when that's set. It has a named value of its own, `two`.
   #[derive(Debug, Default)]
   struct Columns {
     draws: AtomicUsize,
@@ -118,6 +118,7 @@ mod tests {
       self.draws.fetch_add(1, Ordering::Relaxed);
       let reds = match variables.get("reds") {
         Some(Value::Float(reds)) => *reds,
+        Some(Value::Named(name)) if name == "two" => 2.0,
         _ => time.floor(),
       };
       RgbaImage::from_fn(
@@ -197,6 +198,12 @@ mod tests {
     let named = Variables::from([("page_reds".into(), Value::named("three"))]);
     let values = Values::from([("three".into(), NamedValue::Float(Prop::Fixed(3.0)))]);
     assert_eq!(row(&fill, 0.0, &named, &values), [RED, RED, RED, BLUE]);
+    // pointing at one this scene doesn't have, it gets the name, to look up among its own
+    let its_own = Variables::from([("page_reds".into(), Value::named("two"))]);
+    assert_eq!(
+      row(&fill, 0.0, &its_own, &Values::new()),
+      [RED, RED, BLUE, BLUE]
+    );
   }
 
   #[test]

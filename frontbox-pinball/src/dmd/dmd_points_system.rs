@@ -267,7 +267,7 @@ mod tests {
   }
 
   fn game(players: u8) -> GameSession {
-    let mut state = GameSession::new(4, None);
+    let mut state = GameSession::new(4, crate::TeamLayout::Separate);
     (0..players).for_each(|_| {
       state.add_player();
     });

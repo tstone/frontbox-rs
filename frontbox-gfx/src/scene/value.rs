@@ -207,14 +207,15 @@ impl<'a> Env<'a> {
     self.variables.get(name).or_else(|| self.defaults.get(name))
   }
 
-  /// A variable's value, and for one that points at a named value, what that named value is now. `None` if there's no
-  /// such variable, or it points at no named value.
+  /// A variable's value, and for one that points at a named value, what that named value is now. One pointing at a
+  /// value this scene doesn't have keeps the name, for a scene it's passed to to look up. `None` if there's no such
+  /// variable.
   pub(crate) fn variable_value(&self, name: &str) -> Option<Value> {
     match self.variable(name)? {
-      Value::Named(named) => {
-        let (named, env) = self.named(named)?;
-        Some(named.value(&env))
-      }
+      Value::Named(named) => match self.named(named) {
+        Some((value, env)) => Some(value.value(&env)),
+        None => Some(Value::Named(named.clone())),
+      },
       value => Some(value.clone()),
     }
   }

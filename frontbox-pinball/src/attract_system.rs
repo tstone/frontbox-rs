@@ -81,7 +81,7 @@ impl AttractSystem {
     self.leaderboard_scene = name;
     self
   }
-
+ 
   /// The scene for `AttractScreen::PressStart`, by name, in place of the bundled one
   pub fn press_start_scene(mut self, name: &'static str) -> Self {
     self.press_start_scene = name;

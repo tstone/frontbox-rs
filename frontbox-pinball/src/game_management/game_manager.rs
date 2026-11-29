@@ -34,6 +34,13 @@ pub trait GameManager: SpawnableSystem {
   /// such team. A player's team is `session().player(player).team`.
   fn team_group(&self, team: u8) -> Option<u64>;
 
+  /// The team each player would be on in a game of type `game_type`, by player, for as many players as a game takes:
+  /// `[0, 1, 0, 1]` for two teams of two. A menu shows it so players see how they'd line up. `None` if `game_type`
+  /// isn't one of this game manager's.
+  fn team_layout(&self, _game_type: &str) -> Option<Vec<u8>> {
+    None
+  }
+
   /// The id of the player's `Group`, which holds their copy of the player systems (tilt). `None` with no game
   /// started, no such player, or no player systems.
   fn player_group(&self, player: u8) -> Option<u64>;

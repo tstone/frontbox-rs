@@ -10,21 +10,20 @@ pub struct GameSession {
   current_player: u8,
   players: Vec<Player>,
   team_count: u8,
-  /// How many teams the players are dealt into. `None` puts each on a team of their own.
-  teams: Option<u8>,
+  /// Which team each player is put on as they join
+  layout: TeamLayout,
 }
 
 impl GameSession {
-  /// A game nobody has joined yet, which takes up to `max_players`. With `teams`, the players are dealt into that
-  /// many teams in the order they join: with 2, players 1 and 3 play against 2 and 4. With `None`, everyone plays for
-  /// themselves.
-  pub fn new(max_players: u8, teams: Option<u8>) -> Self {
+  /// A game nobody has joined yet, which takes up to `max_players`, with each player put on a team by `layout` as they
+  /// join
+  pub fn new(max_players: u8, layout: TeamLayout) -> Self {
     Self {
       max_players,
       current_player: 0,
       players: Vec::new(),
       team_count: 0,
-      teams: teams.map(|teams| teams.max(1)),
+      layout,
     }
   }
 
@@ -87,13 +86,10 @@ impl GameSession {
       .map_or(0, |player| player.extra_balls_granted)
   }
 
-  /// Adds a player, on the next team in turn. Returns the player's index.
+  /// Adds a player, on the team the layout puts them on. Returns the player's index.
   pub(crate) fn add_player(&mut self) -> u8 {
     let player = self.player_count();
-    let team = match self.teams {
-      Some(teams) => player % teams,
-      None => player,
-    };
+    let team = self.layout.team_of(player);
     self.team_count = self.team_count.max(team + 1);
     self.players.push(Player {
       team,
@@ -152,12 +148,36 @@ pub struct Player {
   pub extra_balls_granted: u8,
 }
 
+/// Which team each player of a game is on, by the order they joined
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum TeamLayout {
+  /// Each player is on a team of their own
+  #[default]
+  Separate,
+  /// The players are dealt into this many teams in the order they join: with 2, players 1 and 3 play against 2 and
+  /// 4, and with 1 everyone plays together
+  InTurn(u8),
+  /// Player 1 is on a team alone, and everyone else is on the other
+  FirstAlone,
+}
+
+impl TeamLayout {
+  /// The team of the player at `player`, both from 0
+  pub fn team_of(&self, player: u8) -> u8 {
+    match *self {
+      Self::Separate => player,
+      Self::InTurn(teams) => player % teams.max(1),
+      Self::FirstAlone => u8::from(player > 0),
+    }
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
 
   fn session(players: u8) -> GameSession {
-    let mut session = GameSession::new(4, None);
+    let mut session = GameSession::new(4, TeamLayout::Separate);
     (0..players).for_each(|_| {
       session.add_player();
     });
@@ -175,7 +195,7 @@ mod tests {
 
   #[test]
   fn players_are_dealt_into_teams_in_the_order_they_join() {
-    let mut session = GameSession::new(4, Some(2));
+    let mut session = GameSession::new(4, TeamLayout::InTurn(2));
     (0..4).for_each(|_| {
       session.add_player();
     });
@@ -185,8 +205,19 @@ mod tests {
   }
 
   #[test]
+  fn the_first_player_can_play_alone_against_everyone_else() {
+    let mut session = GameSession::new(4, TeamLayout::FirstAlone);
+    (0..4).for_each(|_| {
+      session.add_player();
+    });
+    assert_eq!(session.team_count(), 2);
+    assert_eq!(session.players_on_team(0), vec![0]);
+    assert_eq!(session.players_on_team(1), vec![1, 2, 3]);
+  }
+
+  #[test]
   fn a_team_exists_once_it_has_a_player() {
-    let mut session = GameSession::new(4, Some(2));
+    let mut session = GameSession::new(4, TeamLayout::InTurn(2));
     session.add_player();
     assert_eq!(session.team_count(), 1);
   }

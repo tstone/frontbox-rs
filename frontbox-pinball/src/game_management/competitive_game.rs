@@ -20,7 +20,8 @@ static TEAM_GROUP_NAMES: [&str; 6] = ["team1", "team2", "team3", "team4", "team5
 ///
 /// ## Teams
 /// A game type says how many teams its players are dealt into (`GameType::teams`), in the order they join: with 2,
-/// players 1 and 3 play against 2 and 4, and with 1 everyone plays together. Each player still has their own turns
+/// players 1 and 3 play against 2 and 4, and with 1 everyone plays together. Or player 1 plays alone against everyone
+/// else (`GameType::first_player_alone`). Turns go in player order whatever the teams. Each player still has their own turns
 /// and extra balls. Teammates share a score and one copy of the team systems, so one picks up a mode where another
 /// left it. A game type that names no teams puts each player on a team of their own.
 ///
@@ -126,7 +127,12 @@ impl CompetitiveGame {
   /// selects one by name, and its default must be among them.
   ///
   /// ```rust,ignore
-  /// .game_types(["Standard".into(), GameType::new("Co-op").teams(1), GameType::new("Teams").teams(2)])
+  /// .game_types([
+  ///   "Standard".into(),
+  ///   GameType::new("Co-op").teams(1),
+  ///   GameType::new("1v3").first_player_alone(),
+  ///   GameType::new("2v2").teams(2),
+  /// ])
   /// ```
   pub fn game_types(mut self, game_types: impl IntoIterator<Item = impl Into<GameType>>) -> Self {
     self.game_types = game_types.into_iter().map(Into::into).collect();
@@ -157,12 +163,10 @@ impl CompetitiveGame {
     log::info!(target: "frontbox::game_manager", "Starting game with max players: {}", self.max_players);
     // the game type selected for this game says how its players are dealt into teams
     let selected = sys_ctx.states.get::<MachineActivity>().selected;
-    let teams = self
-      .game_types
-      .iter()
-      .find(|game_type| game_type.name == selected)
-      .and_then(|game_type| game_type.teams);
-    self.session = Some(GameSession::new(self.max_players, teams));
+    let layout = self
+      .game_type(selected)
+      .map_or(TeamLayout::Separate, GameType::layout);
+    self.session = Some(GameSession::new(self.max_players, layout));
     self.set_game_phase(GamePhase::Starting, ctx);
 
     ctx.metrics.begin_game();
@@ -201,6 +205,14 @@ impl CompetitiveGame {
     ctx
       .systems
       .with::<TurnSystem, _>(|turns| turns.start(turn, ctx.into()));
+  }
+
+  /// The game type of this one's named `name`
+  fn game_type(&self, name: &str) -> Option<&GameType> {
+    self
+      .game_types
+      .iter()
+      .find(|game_type| game_type.name == name)
   }
 
   fn set_game_phase(&mut self, game_phase: GamePhase, ctx: &ServiceContext) {
@@ -508,6 +520,11 @@ impl GameManager for CompetitiveGame {
     self.team_groups.get(team as usize).copied()
   }
 
+  fn team_layout(&self, game_type: &str) -> Option<Vec<u8>> {
+    let layout = self.game_type(game_type)?.layout();
+    Some((0..self.max_players).map(|player| layout.team_of(player)).collect())
+  }
+
   fn player_group(&self, player: u8) -> Option<u64> {
     self.player_groups.get(player as usize).copied().flatten()
   }
@@ -544,7 +561,7 @@ impl GameManager for CompetitiveGame {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GameType {
   pub name: &'static str,
-  teams: Option<u8>,
+  layout: TeamLayout,
   description: Option<&'static str>,
 }
 
@@ -553,7 +570,7 @@ impl GameType {
   pub fn new(name: &'static str) -> Self {
     Self {
       name,
-      teams: None,
+      layout: TeamLayout::Separate,
       description: None,
     }
   }
@@ -562,8 +579,19 @@ impl GameType {
   /// players 1 and 3 play against 2 and 4
   pub fn teams(mut self, count: u8) -> Self {
     assert!(count >= 1, "a game type needs at least one team");
-    self.teams = Some(count);
+    self.layout = TeamLayout::InTurn(count);
     self
+  }
+
+  /// Player 1 plays alone against a team of everyone else: 1v1, 1v2 or 1v3
+  pub fn first_player_alone(mut self) -> Self {
+    self.layout = TeamLayout::FirstAlone;
+    self
+  }
+
+  /// Which team each player is on
+  pub fn layout(&self) -> TeamLayout {
+    self.layout
   }
 
   /// A line about it for the menu to show under its name, such as "Everyone on one team"

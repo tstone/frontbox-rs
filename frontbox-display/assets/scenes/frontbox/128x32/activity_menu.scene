@@ -1,8 +1,23 @@
 Scene(
   version: 2,
   variables: {
-    "name": Text("Co-op"),
+    "name": Text("2v2"),
     "description": Text("Everyone on one team"),
+    "description_visible": Bool(false),
+    "player_1_color": Value("team_1"),
+    "player_1_visible": Bool(true),
+    "player_2_color": Value("team_2"),
+    "player_2_visible": Bool(true),
+    "player_3_color": Value("team_1"),
+    "player_3_visible": Bool(true),
+    "player_4_color": Value("team_2"),
+    "player_4_visible": Bool(true),
+  },
+  values: {
+    "team_1": Color(Fixed(255, 70, 70, 255)),
+    "team_2": Color(Fixed(80, 130, 255, 255)),
+    "team_3": Color(Fixed(90, 220, 90, 255)),
+    "team_4": Color(Fixed(255, 210, 60, 255)),
   },
   modulators: {
     "Modulator 1": (
@@ -68,6 +83,7 @@ Scene(
       display: "Dmd",
       layer: (
         name: "Description",
+        visible: Variable("description_visible"),
         fill: (
           base: Solid(Fixed(217, 217, 217, 255)),
         ),
@@ -80,6 +96,114 @@ Scene(
             font: "frontbox/fonts/DMDSmall.ttf",
             size: Fixed(16.0),
             width: Fixed(112.0),
+            height: Fixed(7.0),
+            align: Center,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Player 1",
+        visible: Variable("player_1_visible"),
+        fill: (
+          base: Solid(Variable("player_1_color")),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(31.0, 25.5)),
+          ],
+          base: Text(
+            text: Fixed("P1"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(16.0),
+            height: Fixed(7.0),
+            align: Center,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Player 2",
+        visible: Variable("player_2_visible"),
+        fill: (
+          base: Solid(Variable("player_2_color")),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(49.0, 25.5)),
+          ],
+          base: Text(
+            text: Fixed("P2"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(16.0),
+            height: Fixed(7.0),
+            align: Center,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Player 3",
+        visible: Variable("player_3_visible"),
+        fill: (
+          base: Solid(Variable("player_3_color")),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(67.0, 25.5)),
+          ],
+          base: Text(
+            text: Fixed("P3"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(16.0),
+            height: Fixed(7.0),
+            align: Center,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Player 4",
+        visible: Variable("player_4_visible"),
+        fill: (
+          base: Solid(Variable("player_4_color")),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(85.0, 25.5)),
+          ],
+          base: Text(
+            text: Fixed("P4"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(16.0),
             height: Fixed(7.0),
             align: Center,
             vertical_align: Middle,
