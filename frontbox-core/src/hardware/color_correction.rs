@@ -19,7 +19,10 @@ pub static COLOR_CORRECTION: LazyLock<Config<bool>> = LazyLock::new(|| {
 });
 
 /// How an output turns a color into the value it's sent, so it looks like the color does in a browser (sRGB): a
-/// gamma, a gain for each of red, green, and blue, and an overall level.
+/// gamma, a linear segment near black, a minimum, a gain for each of red, green, and blue, and an overall level.
+///
+/// Its defaults send values as they are (a gamma of 1.0). That suits LEDs on FAST's EXP boards, which already apply a
+/// gamma of their own; a display that doesn't, such as a PIN2DMD, takes a higher one.
 ///
 /// A correction is declared once and given to the LEDs and displays it applies to. Its values are operator configs,
 /// so they're tuned on the machine and saved there; the values given here are their defaults. LEDs given no
@@ -31,7 +34,7 @@ pub static COLOR_CORRECTION: LazyLock<Config<bool>> = LazyLock::new(|| {
 /// ```rust
 /// # use frontbox_core::prelude::*;
 /// hardware_defs! {
-///   pub GI_COLOR: ColorCorrection = ColorCorrection::new("GI").gamma(2.2).gains(1.0, 0.75, 0.85);
+///   pub GI_COLOR: ColorCorrection = ColorCorrection::new("GI").gains(1.0, 0.75, 0.85);
 ///
 ///   pub LEFT_SLING: LedDefinition = LedDefinition::single("gi_l_sling").correction(&GI_COLOR);
 /// }
@@ -41,6 +44,7 @@ pub struct ColorCorrection {
   name: &'static str,
   gamma: Config<Hundredths>,
   linear_segment: Config<Percent>,
+  minimum: Config<Percent>,
   /// Red, green, and blue. `None` for a correction that only sets brightness.
   gains: Option<[Config<Percent>; 3]>,
   level: Config<Percent>,
@@ -56,6 +60,7 @@ impl ColorCorrection {
       name,
       gamma: Self::gamma_config(&keys, DEFAULT_GAMMA),
       linear_segment: Self::linear_segment_config(&keys, 0.0),
+      minimum: Self::minimum_config(&keys, 0.0),
       gains: Some(Self::gain_configs(&keys, [1.0; 3])),
       level: Self::level_config(&keys, 1.0),
       keys,
@@ -76,6 +81,13 @@ impl ColorCorrection {
     self
   }
 
+  /// The default minimum, from 0.0 (none) to 1.0: the least a channel above black is sent at. For LEDs that show
+  /// nothing below some value, so dark colors come out dim rather than off. Black stays off.
+  pub fn minimum(mut self, minimum: f32) -> Self {
+    self.minimum = Self::minimum_config(&self.keys, minimum);
+    self
+  }
+
   /// The default gain of red, green, and blue, each from 0.0 to 1.0. Lower the strongest channels until white is
   /// neutral.
   pub fn gains(mut self, red: f32, green: f32, blue: f32) -> Self {
@@ -89,7 +101,8 @@ impl ColorCorrection {
     self
   }
 
-  /// No gains, only gamma, linear segment, and level: for a light behind a colored insert, which passes one hue whatever it's sent
+  /// No gains, only gamma, linear segment, minimum, and level: for a light behind a colored insert, which passes one hue
+  /// whatever it's sent
   pub fn brightness_only(mut self) -> Self {
     self.gains = None;
     self
@@ -106,7 +119,11 @@ impl ColorCorrection {
 
   /// Its configs, for listing in a menu
   pub fn configs(&self) -> Vec<&ConfigDefinition> {
-    let mut configs = vec![self.gamma.display(), self.linear_segment.display()];
+    let mut configs = vec![
+      self.gamma.display(),
+      self.linear_segment.display(),
+      self.minimum.display(),
+    ];
     if let Some(gains) = &self.gains {
       configs.extend(gains.iter().map(Config::display));
     }
@@ -133,6 +150,7 @@ impl ColorCorrection {
     ColorCorrectionValues {
       gamma: config.get(&self.gamma).value(),
       linear_segment: config.get(&self.linear_segment).ratio(),
+      minimum: config.get(&self.minimum).ratio(),
       gains: [gain(0), gain(1), gain(2)],
       level: config.get(&self.level).ratio(),
     }
@@ -160,6 +178,16 @@ impl ColorCorrection {
       PercentRange,
     )
     .key(keys.linear_segment)
+  }
+
+  fn minimum_config(keys: &Keys, minimum: f32) -> Config<Percent> {
+    Config::new(
+      "Minimum",
+      "The least a color above black is sent at, for LEDs that show nothing below some value. Black stays off.",
+      Percent::from_ratio(minimum),
+      PercentRange,
+    )
+    .key(keys.minimum)
   }
 
   fn gain_configs(keys: &Keys, gains: [f32; 3]) -> [Config<Percent>; 3] {
@@ -197,6 +225,8 @@ pub struct ColorCorrectionValues {
   /// The share of the input range, up from black, sent in a straight line that meets the gamma curve where it ends.
   /// 0.0 is none.
   pub linear_segment: f32,
+  /// The least a channel above black is sent at, from 0.0 to 1.0
+  pub minimum: f32,
   /// Red, green, and blue, each from 0.0 to 1.0
   pub gains: [f32; 3],
   /// From 0.0 to 1.0
@@ -208,27 +238,41 @@ impl ColorCorrectionValues {
   pub const NONE: Self = Self {
     gamma: 1.0,
     linear_segment: 0.0,
+    minimum: 0.0,
     gains: [1.0; 3],
     level: 1.0,
   };
 
   /// `value` of a channel (0 red, 1 green, 2 blue) as the share of full output it's sent at, from 0.0 to 1.0
   pub fn channel(&self, channel: usize, value: u8) -> f32 {
-    self.gains[channel] * self.brightness(value)
+    self.at_least_minimum(self.gains[channel] * self.level * self.curve(value))
   }
 
-  /// `value` with gamma, linear segment, and level, but no gain: for a single-channel light, which shows a brightness
-  /// rather than one part of a color
+  /// `value` with everything but gain: for a single-channel light, which shows a brightness rather than one part of a
+  /// color
   pub fn brightness(&self, value: u8) -> f32 {
+    self.at_least_minimum(self.level * self.curve(value))
+  }
+
+  /// `value` on the gamma curve, with the linear segment near black
+  fn curve(&self, value: u8) -> f32 {
     let input = value as f32 / 255.0;
     let end = self.linear_segment;
-    let curved = if input < end {
+    if input < end {
       // a line from black to the curve at `end`
       input * end.powf(self.gamma - 1.0)
     } else {
       input.powf(self.gamma)
-    };
-    self.level * curved
+    }
+  }
+
+  /// `share` raised into the range from the minimum to full, after gain and level, as the LEDs it's for go dark below
+  /// a value they're sent whatever the gain or level. Nothing (black, or a gain of 0) stays nothing.
+  fn at_least_minimum(&self, share: f32) -> f32 {
+    if share <= 0.0 {
+      return 0.0;
+    }
+    self.minimum + (1.0 - self.minimum) * share
   }
 
   /// `value` of a channel scaled to `max`, rounded to the nearest level
@@ -252,13 +296,14 @@ fn to_level(share: f32, max: u8) -> u8 {
   (share.clamp(0.0, 1.0) * max as f32).round() as u8
 }
 
-const DEFAULT_GAMMA: f32 = 2.2;
+const DEFAULT_GAMMA: f32 = 1.0;
 
 /// A correction's config keys, made from its name once
 #[derive(Clone, Debug)]
 struct Keys {
   gamma: &'static str,
   linear_segment: &'static str,
+  minimum: &'static str,
   gains: [&'static str; 3],
   level: &'static str,
 }
@@ -271,6 +316,7 @@ impl Keys {
     Self {
       gamma: key("Gamma"),
       linear_segment: key("Linear Segment"),
+      minimum: key("Minimum"),
       gains: [key("Red Gain"), key("Green Gain"), key("Blue Gain")],
       level: key("Level"),
     }
@@ -439,6 +485,23 @@ mod tests {
   }
 
   #[test]
+  fn a_minimum_raises_everything_above_black_and_leaves_black_off() {
+    let values = ColorCorrectionValues {
+      minimum: 0.12,
+      gains: [1.0, 0.0, 1.0],
+      ..ColorCorrectionValues::NONE
+    };
+    assert_eq!(values.channel_to(0, 0, 255), 0);
+    // 1 of 255 goes out just above the minimum of 31 of 255
+    assert_eq!(values.channel_to(0, 1, 255), 31);
+    assert_eq!(values.channel_to(0, 255, 255), 255);
+    // a channel turned off by its gain stays off
+    assert_eq!(values.channel_to(1, 255, 255), 0);
+    // steps above it stay in order
+    assert!(values.channel(0, 17) < values.channel(0, 34));
+  }
+
+  #[test]
   fn configs_are_keyed_by_name_and_resolve_to_their_defaults() {
     let correction = ColorCorrection::new("Test Resolve")
       .gamma(2.5)
@@ -455,6 +518,7 @@ mod tests {
       [
         "Test Resolve Gamma",
         "Test Resolve Linear Segment",
+        "Test Resolve Minimum",
         "Test Resolve Red Gain",
         "Test Resolve Green Gain",
         "Test Resolve Blue Gain",
@@ -466,6 +530,7 @@ mod tests {
       ColorCorrectionValues {
         gamma: 2.5,
         linear_segment: 0.1,
+        minimum: 0.0,
         gains: [1.0, 0.75, 0.8],
         level: 0.9,
       }
@@ -475,8 +540,8 @@ mod tests {
   #[test]
   fn brightness_only_has_no_gains() {
     let correction = ColorCorrection::new("Test Brightness").brightness_only();
-    // gamma, linear segment, and level
-    assert_eq!(correction.configs().len(), 3);
+    // gamma, linear segment, minimum, and level
+    assert_eq!(correction.configs().len(), 4);
     assert_eq!(
       correction.resolve(&ConfigCollection::default()).gains,
       [1.0; 3]

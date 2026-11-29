@@ -673,10 +673,10 @@ mod tests {
   fn an_undefined_led_takes_the_lights_correction() {
     let (lights, corrections) = corrected(vec![&*CORRECTED_RGB]);
     let led = led_of(&lights, "corrected_rgb");
-    // sRGB middle gray at the default gamma of 2.2
+    // sent as it is, not with the half green of the defined LED
     assert_eq!(
       lights.wire_color(led.exp, 200, Rgb::new(128, 128, 128), &corrections),
-      Rgb::new(56, 56, 56)
+      Rgb::new(128, 128, 128)
     );
   }
 

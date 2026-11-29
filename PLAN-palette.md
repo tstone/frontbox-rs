@@ -15,7 +15,7 @@ output has a correction that turns sRGB into what it has to be sent so it looks 
 | Browser preview | Shows sRGB                                          | None. It's the reference.               |
 | LCD display     | Shows sRGB                                          | None, or the monitor's own settings     |
 | `Pin2Dmd`       | A gamma table of about 2.5, into 6 bits per channel | Its own gamma, and a gain per channel   |
-| RGB LEDs        | Values sent as they are                             | A gamma, and a gain per channel         |
+| RGB LEDs (FAST) | The EXP board applies its own gamma; dark under ~34 | A gain per channel, and a minimum       |
 
 Scenes store the color itself, as `(r, g, b, a)`. A scene never refers to a palette entry. A color that matches an
 entry is on the palette, and nothing else ties them together.
@@ -27,14 +27,14 @@ and its dark entries are lost on the DMD. This phase is useful with or without a
 
 ### The correction
 
-A `ColorCorrection` (`frontbox-core/src/hardware/color_correction.rs`) is a gamma, a linear segment, three gains, and a
-level, declared once and given to LED definitions (`.correction(&GI_COLOR)`) or a `DisplayDefinition`. Its values
-are operator configs keyed by its name, and the code gives their defaults. LEDs without one use `LIGHTS_CORRECTION`,
-and a `Pin2Dmd` uses `DMD_CORRECTION`. Both default to gamma 2.2. `brightness_only()` is for colored inserts.
+A `ColorCorrection` (`frontbox-core/src/hardware/color_correction.rs`) is a gamma, a linear segment, a minimum, three
+gains, and a level, declared once and given to LED definitions (`.correction(&GI_COLOR)`) or a `DisplayDefinition`.
+Its values are operator configs keyed by its name, and the code gives their defaults. LEDs without one use
+`LIGHTS_CORRECTION`, and a `Pin2Dmd` uses `DMD_CORRECTION`. Lights default to a gamma of 1.0, since the EXP board
+applies its own (the gray steps are even uncorrected), and the DMD to 2.2. `brightness_only()` is for colored
+inserts.
 
 - A gamma per channel, if step 2 of the tuning shows a tint in mid gray with a neutral white.
-- A minimum level (anything above black is sent at least this), if the LEDs show nothing below some value even with
-  a linear segment. The gray steps with compare held tell: lights that stay dark at 17 uncorrected need one.
 - `ctx.lights.set_white` (RZ) isn't corrected.
 
 ### `Pin2Dmd` gamma

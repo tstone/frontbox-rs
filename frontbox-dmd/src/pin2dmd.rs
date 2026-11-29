@@ -21,7 +21,7 @@ const DITHER_REWRITE: Duration = Duration::from_millis(6);
 
 /// The default correction a `Pin2Dmd` takes unless its `DisplayDefinition` is given another
 pub static DMD_CORRECTION: LazyLock<ColorCorrection> =
-  LazyLock::new(|| ColorCorrection::new("DMD"));
+  LazyLock::new(|| ColorCorrection::new("DMD").gamma(2.2));
 
 pub static DMD_FORMAT: LazyLock<Config<Pin2DmdFormat>> = LazyLock::new(|| {
   Config::new(
