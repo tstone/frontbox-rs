@@ -298,6 +298,7 @@ const VERTICAL_ALIGN_OPTIONS: { value: VerticalAlign; label: string }[] = [
 const TEXT_OVERFLOW_OPTIONS: { value: TextOverflow; label: string }[] = [
   { value: 'Wrap', label: 'Wraps onto more lines' },
   { value: 'Ellipsis', label: 'Cut short with …' },
+  { value: 'Scroll', label: 'Slides back and forth' },
 ]
 const NOISE_STYLE_OPTIONS: { value: NoiseStyle; label: string }[] = [
   { value: 'Smooth', label: 'Smooth' },

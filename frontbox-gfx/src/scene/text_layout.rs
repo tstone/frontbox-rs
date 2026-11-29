@@ -60,12 +60,34 @@ pub enum TextOverflow {
   /// Stays on one line, cut short with "…" (or "..." in a font without it) where it would run past the box. Line breaks
   /// in the text still start new lines.
   Ellipsis,
+  /// Stays on one line, and where it's wider than the box, slides back and forth to show all of it: it waits at its
+  /// start, slides to its end, waits, and slides back, over the scene's time. It starts at the left whatever the
+  /// alignment. A line that fits is aligned as usual. Line breaks in the text still start new lines.
+  Scroll,
 }
 
 impl TextOverflow {
   pub(crate) fn is_wrap(&self) -> bool {
     *self == Self::Wrap
   }
+}
+
+/// Seconds a scrolling line waits at each end
+const SCROLL_PAUSE: f32 = 1.0;
+/// How fast a scrolling line slides, in its capital's heights a second
+const SCROLL_SPEED: f32 = 4.0;
+
+/// How far left a line `overflow` wider than its box has slid `time` seconds in, sliding at `speed`. It waits, slides
+/// all the way, waits, and slides back, over and over.
+fn scroll_offset(time: f32, overflow: f32, speed: f32) -> f32 {
+  if overflow <= 0.0 || speed <= 0.0 {
+    return 0.0;
+  }
+  let slide = overflow / speed;
+  let at = time.max(0.0) % (2.0 * (SCROLL_PAUSE + slide));
+  let out = (at - SCROLL_PAUSE).clamp(0.0, slide);
+  let back = (at - 2.0 * SCROLL_PAUSE - slide).clamp(0.0, slide);
+  (out - back) * speed
 }
 
 /// `text` laid out in a box `frame` wide and tall around the origin, at `size`, with y down. Lines are a line height
@@ -77,7 +99,8 @@ impl TextOverflow {
 /// In a pixel font, spacing is rounded to whole font pixels, and each line starts on a grid so it stays crisp wherever
 /// the box and alignment put it. `moved_to` is where the box's center is in scene space when it's only moved, not
 /// scaled or turned. Then the grid is whole scene units, as a display's pixels are, or the font's pixels where those are
-/// smaller. Otherwise it's the font's pixels, counted from the box's top left.
+/// smaller. Otherwise it's the font's pixels, counted from the box's top left. `time` is seconds since the scene
+/// started, which a scrolling line slides over.
 pub(crate) fn layout_text(
   font: &Font,
   text: &str,
@@ -88,6 +111,7 @@ pub(crate) fn layout_text(
   overflow: TextOverflow,
   spacing: Vec2,
   moved_to: Option<Vec2>,
+  time: f32,
 ) -> TextOutline {
   let pixel = font
     .pixel_size()
@@ -98,6 +122,10 @@ pub(crate) fn layout_text(
   let lines = match overflow {
     TextOverflow::Wrap => wrap_text(font, text, size, kerning, frame.x),
     TextOverflow::Ellipsis => cut_text(font, text, size, kerning, frame.x),
+    TextOverflow::Scroll => text
+      .split('\n')
+      .map(|line| line.trim_end_matches('\r').to_owned())
+      .collect(),
   };
   let corner = -frame / 2.0;
   // the grid's size, and where one of its points is in local space
@@ -116,7 +144,11 @@ pub(crate) fn layout_text(
   let height = cap + advance * (lines.len() - 1) as f32;
   let top = vertical.fraction() * (frame.y - height);
   let placed = lines.iter().enumerate().map(|(i, line)| {
-    let x = align.fraction() * (frame.x - font.measure(line, size, kerning).x);
+    let room = frame.x - font.measure(line, size, kerning).x;
+    let x = match overflow {
+      TextOverflow::Scroll if room < 0.0 => -scroll_offset(time, -room, SCROLL_SPEED * cap),
+      _ => align.fraction() * room,
+    };
     let y = top + cap + advance * i as f32;
     (line.as_str(), snap(corner + Vec2::new(x, y)))
   });
@@ -221,6 +253,50 @@ mod tests {
   #[test]
   fn a_line_with_no_room_is_the_ellipsis_alone() {
     assert_eq!(cut_text(&pixel_font(), "ABCDEFG", 8.0, 0.0, 1.0), ["..."]);
+  }
+
+  #[test]
+  fn a_scrolling_line_waits_slides_to_its_end_waits_and_slides_back() {
+    // 10 over at 5 a second: 1s waiting, 2s sliding, each way
+    assert_eq!(scroll_offset(0.5, 10.0, 5.0), 0.0);
+    assert_eq!(scroll_offset(2.0, 10.0, 5.0), 5.0);
+    assert_eq!(scroll_offset(3.5, 10.0, 5.0), 10.0);
+    assert_eq!(scroll_offset(5.0, 10.0, 5.0), 5.0);
+    assert_eq!(scroll_offset(6.0, 10.0, 5.0), 0.0);
+    assert_eq!(scroll_offset(8.0, 10.0, 5.0), 5.0);
+    // a line that fits doesn't move
+    assert_eq!(scroll_offset(2.0, 0.0, 5.0), 0.0);
+  }
+
+  #[test]
+  fn a_line_too_wide_to_scroll_stays_whole_and_one_that_fits_is_aligned() {
+    let font = pixel_font();
+    let letter = font.measure("A", 16.0, 0.0).x;
+    let frame = Vec2::new(3.0 * letter, 100.0);
+    let left = |text: &str, time: f32| {
+      layout_text(
+        &font,
+        text,
+        16.0,
+        frame,
+        TextAlign::Right,
+        VerticalAlign::Middle,
+        TextOverflow::Scroll,
+        Vec2::ZERO,
+        None,
+        time,
+      )
+      .extent()
+      .min
+      .x
+    };
+    // too wide: starts at the left whatever the alignment, then slides left
+    let start = left("ABCDEF", 0.0);
+    assert!((start - -frame.x / 2.0).abs() < 1.0);
+    assert!(left("ABCDEF", SCROLL_PAUSE + 0.5) < start);
+    // fits: right-aligned, and still
+    assert!(left("A", 0.0) > 0.0);
+    assert_eq!(left("A", 0.0), left("A", 3.0));
   }
 
   #[test]

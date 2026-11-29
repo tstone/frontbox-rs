@@ -5,4 +5,4 @@
  *
  * [`ShapeNode::Text`]: crate::scene::ShapeNode::Text
  */
-export type TextOverflow = "Wrap" | "Ellipsis";
+export type TextOverflow = "Wrap" | "Ellipsis" | "Scroll";

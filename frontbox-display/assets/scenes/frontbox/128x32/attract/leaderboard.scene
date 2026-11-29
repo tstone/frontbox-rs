@@ -28,18 +28,19 @@ Scene(
         ),
         region: (
           transform: [
-            Translate(Fixed(44.0, 8.5)),
+            Translate(Fixed(36.5, 8.5)),
           ],
           base: Text(
             text: Variable("title"),
             font: "frontbox/fonts/DMDSmall.ttf",
             size: Fixed(16.0),
-            width: Fixed(78.0),
+            width: Fixed(67.0),
             height: Fixed(7.0),
             align: Left,
             vertical_align: Middle,
             kerning: Fixed(0.0),
             leading: Fixed(0.0),
+            overflow: Scroll,
           ),
         ),
       ),
@@ -53,18 +54,19 @@ Scene(
         ),
         region: (
           transform: [
-            Translate(Fixed(106.0, 8.5)),
+            Translate(Fixed(99.0, 8.5)),
           ],
           base: Text(
             text: Variable("name"),
             font: "frontbox/fonts/LCDBlock.ttf",
             size: Fixed(16.0),
-            width: Fixed(34.0),
+            width: Fixed(52.0),
             height: Fixed(7.0),
             align: Right,
             vertical_align: Middle,
             kerning: Fixed(0.0),
             leading: Fixed(0.0),
+            overflow: Scroll,
           ),
         ),
       ),

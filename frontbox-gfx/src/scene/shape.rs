@@ -684,9 +684,11 @@ impl ShapeNode {
         height,
         kerning,
         leading,
+        overflow,
         ..
       } => {
-        text.is_animated()
+        *overflow == TextOverflow::Scroll
+          || text.is_animated()
           || [size, width, height, kerning, leading]
             .iter()
             .any(|prop| prop.is_animated())
@@ -979,6 +981,7 @@ impl ShapeNode {
               *overflow,
               spacing,
               moved_to,
+              env.elapsed(),
             ),
             reach,
           )
