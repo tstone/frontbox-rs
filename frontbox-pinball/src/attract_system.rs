@@ -34,6 +34,9 @@ pub struct AttractSystem {
   scenes: Vec<Option<Scene>>,
   /// The switches that step back and forward through the screens
   flippers: Option<(SwitchQ, SwitchQ)>,
+  last_score_scene: &'static str,
+  leaderboard_scene: &'static str,
+  press_start_scene: &'static str,
   z: i8,
   /// The screen that's shown, or is shown next if none is
   current: usize,
@@ -49,6 +52,9 @@ impl AttractSystem {
       screens,
       scenes: Vec::new(),
       flippers: None,
+      last_score_scene: LAST_SCORE_SCENE,
+      leaderboard_scene: LEADERBOARD_SCENE,
+      press_start_scene: PRESS_START_SCENE,
       z: 0,
       current: 0,
       page: 0,
@@ -61,6 +67,24 @@ impl AttractSystem {
   /// Without them, the screens only move on as each completes.
   pub fn flippers(mut self, previous: impl Into<SwitchQ>, next: impl Into<SwitchQ>) -> Self {
     self.flippers = Some((previous.into(), next.into()));
+    self
+  }
+
+  /// The scene for `AttractScreen::LastScore`, by name, in place of the bundled one. It's sent the same variables.
+  pub fn last_score_scene(mut self, name: &'static str) -> Self {
+    self.last_score_scene = name;
+    self
+  }
+
+  /// The scene for `AttractScreen::Leaderboards`, by name, in place of the bundled one. It's sent the same variables.
+  pub fn leaderboard_scene(mut self, name: &'static str) -> Self {
+    self.leaderboard_scene = name;
+    self
+  }
+
+  /// The scene for `AttractScreen::PressStart`, by name, in place of the bundled one
+  pub fn press_start_scene(mut self, name: &'static str) -> Self {
+    self.press_start_scene = name;
     self
   }
 
@@ -171,14 +195,14 @@ impl System for AttractSystem {
       .map(|screen| match screen {
         AttractScreen::Scene(name) => open_scene(resources, name, Sends { variables: &[] }, self.z),
         AttractScreen::LastScore(_) => {
-          open_scene(resources, LAST_SCORE_SCENE, LAST_SCORE_SENDS, self.z)
+          open_scene(resources, self.last_score_scene, LAST_SCORE_SENDS, self.z)
         }
         AttractScreen::Leaderboards => {
-          open_scene(resources, LEADERBOARD_SCENE, LEADERBOARD_SENDS, self.z)
+          open_scene(resources, self.leaderboard_scene, LEADERBOARD_SENDS, self.z)
         }
         AttractScreen::PressStart => open_scene(
           resources,
-          PRESS_START_SCENE,
+          self.press_start_scene,
           Sends { variables: &[] },
           self.z,
         ),
@@ -235,13 +259,15 @@ impl System for AttractSystem {
 pub enum AttractScreen {
   /// A scene from the app's resources, by name
   Scene(&'static str),
-  /// The score player `n` (from 0) finished the last game with: `frontbox/128x32/attract/last_score.scene`, sent the
-  /// player's `label` ("Player 1" for player 0) and `score`. Skipped until a game has been played, and for a player who wasn't in it.
+  /// The score player `n` (from 0) finished the last game with: `frontbox/128x32/attract/last_score.scene` unless
+  /// [`AttractSystem::last_score_scene`] names another, sent the player's `label` ("Player 1" for player 0) and `score`. Skipped until a game has been played, and for a player who wasn't in it.
   LastScore(usize),
-  /// `frontbox/128x32/attract/press_start.scene`, while a game can be started. Skipped otherwise.
+  /// `frontbox/128x32/attract/press_start.scene` unless [`AttractSystem::press_start_scene`] names another, while a game
+  /// can be started. Skipped otherwise.
   PressStart,
   /// Every entry on every leaderboard (`LeaderboardsSystem`), one at a time, in the order the boards were added and
-  /// best first: `frontbox/128x32/attract/leaderboard.scene`, sent the entry's `title` ("Grand Champion", "High Scores
+  /// best first: `frontbox/128x32/attract/leaderboard.scene` unless [`AttractSystem::leaderboard_scene`] names another,
+  /// sent the entry's `title` ("Grand Champion", "High Scores
   /// #1", or the board's name where it keeps a single entry), `name` and `value`. The boards kept for teams come
   /// after those for players on their own, each with "Team" ahead of its `title` and its teammates' initials as
   /// `name` ("TMS & JKL"). Skipped with no leaderboards, or none with an entry.
