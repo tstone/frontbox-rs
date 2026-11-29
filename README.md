@@ -14,7 +14,7 @@ Frontbox is a homebrew arcade framework, with pinball inclinations, built for [F
 **In**: 
   - Core framework (systems, events, routines, states, timers)
   - FAST protocol handshaking, boot sequence, and watchdog management
-  - Hardware support: drivers (coils), switches, and lights (LEDs)
+  - Hardware support: drivers (coils), switches, and lighting
   - Ball management (trough, plunge lane, auto-plunger, ball search)
   - Competitive and cooperative game management (game lifecycle, player tracking, turn tracking, extra ball, etc.)
   - Combined light + display + sound scenes with built-in editor
@@ -99,6 +99,10 @@ A: Yes:
 ### Web Console
 
 ![Web console machine view](doc/img/console-machine-view.png)
+
+### Scene Editor
+
+![Scene editor view](doc/img/editor-view.png)
 
 ## Guides
 
