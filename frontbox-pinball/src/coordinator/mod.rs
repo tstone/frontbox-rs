@@ -30,7 +30,7 @@
 //!    system says so (`ctx.end_activity()`), which only the system that registered it can do.
 //!
 //! # Who reads the state
-//! - Attract mode (`AttractSystem`, `DmdAttractSystem`) stays off while anything runs.
+//! - Attract mode (`AttractSystem`) stays off while anything runs.
 //! - Entertainment or a utility is active while `MachineActivity::is_running` names it.
 //! - A menu display (`DmdActivityMenuSystem`) reads [`ActivityMenu`].
 //! - `CreditsSystem` reads `PlayerEntry`, and adds a player with `ctx.add_player()`.

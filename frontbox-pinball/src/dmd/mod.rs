@@ -1,10 +1,8 @@
 mod dmd_activity_menu_system;
-mod dmd_attract_system;
 mod dmd_initials_entry_system;
 mod dmd_points_system;
 
 pub use dmd_activity_menu_system::*;
-pub use dmd_attract_system::*;
 pub use dmd_initials_entry_system::*;
 pub use dmd_points_system::*;
 

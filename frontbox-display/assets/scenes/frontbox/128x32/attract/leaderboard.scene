@@ -1,5 +1,9 @@
 Scene(
   version: 2,
+  timing: (
+    duration: 6.0,
+    cycle: Once,
+  ),
   variables: {
     "name": Text("AAA"),
     "title": Text("Grand Champion"),

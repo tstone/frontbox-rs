@@ -1,5 +1,9 @@
 Scene(
   version: 2,
+  timing: (
+    duration: 6.0,
+    cycle: Once,
+  ),
   variables: {
     "label": Text("Player 1"),
     "score": Int(4231890),

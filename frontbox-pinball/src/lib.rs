@@ -134,11 +134,13 @@
 //! each with its own `ScoopBallEntered<S>` and `ScoopEjected<S>`.
 //!
 //! ## Attract Mode
-//! `AttractSystem` (at the root) plays a list of scenes on every light, one after another, for as long as `GamePhase` is
-//! `None`.
+//! `AttractSystem` (at the root) plays a list of screens while nothing is running, one after another, each until its
+//! scene completes. A screen is one scene, so it can draw on the displays and play on the lights together. Besides the
+//! app's own scenes, there are screens for the last game's scores, press start, and the leaderboards. The flipper
+//! buttons, if it's given them, step back and forward through the screens.
 //!
 //! A scene that should play alongside the others while no game is running (e.g. an animation on the start button's
-//! lights) is a second `AttractSystem` with just that scene.
+//! lights) is a second `AttractSystem` with just that screen.
 //!
 //! ## Credits and the Start Button
 //! `CreditsSystem` (at the root) counts coins into credits, and adds a player on a start press, spending a credit, or
