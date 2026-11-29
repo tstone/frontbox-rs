@@ -103,6 +103,9 @@ impl RunLoop {
       run_loop.spawn_system(system, None);
     }
 
+    // saved with the other settings, and a machine shouldn't come up uncorrected because a comparison was left off
+    run_loop.base.config.set(&COLOR_CORRECTION, true);
+
     let (tick_tx, mut tick_rx) = watch::channel(());
     spawn_system_ticker(
       run_loop.base.system_interval,
@@ -439,6 +442,7 @@ impl RunLoop {
         self.base.config.inspect(config);
       }
     }
+    self.base.config.inspect(COLOR_CORRECTION.display());
     for correction in self.base.lights.corrections() {
       for config in correction.configs() {
         self.base.config.inspect(config);

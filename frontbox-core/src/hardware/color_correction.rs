@@ -6,6 +6,18 @@ use crate::operator_config::*;
 pub static LIGHTS_CORRECTION: LazyLock<ColorCorrection> =
   LazyLock::new(|| ColorCorrection::new("Lights"));
 
+/// Whether corrections are applied. Off sends every color as it is, to compare with and without. It's on each time the
+/// app starts, so a machine isn't left uncorrected by a comparison that wasn't finished.
+pub static COLOR_CORRECTION: LazyLock<Config<bool>> = LazyLock::new(|| {
+  Config::new(
+    "Color Correction",
+    "Whether lights and displays are corrected to show colors as they look in a browser. Off is for comparing.",
+    true,
+    Toggle,
+  )
+  .key("color_correction")
+});
+
 /// How an output turns a color into the value it's sent, so it looks like the color does in a browser (sRGB): a
 /// gamma, a gain for each of red, green, and blue, and an overall level.
 ///
@@ -92,13 +104,16 @@ impl ColorCorrection {
     configs
   }
 
-  /// Whether `key` is one of its configs
+  /// Whether `key` is one of its configs, or [`COLOR_CORRECTION`], so a change to it changes what's sent
   pub fn uses_config(&self, key: &str) -> bool {
-    self.configs().iter().any(|config| config.key == key)
+    key == COLOR_CORRECTION.display().key || self.configs().iter().any(|config| config.key == key)
   }
 
-  /// Its current values
+  /// Its current values, or [`ColorCorrectionValues::NONE`] while [`COLOR_CORRECTION`] is off
   pub fn resolve(&self, config: &ConfigCollection) -> ColorCorrectionValues {
+    if !config.get(&COLOR_CORRECTION) {
+      return ColorCorrectionValues::NONE;
+    }
     let gain = |index: usize| {
       self
         .gains

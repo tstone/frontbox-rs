@@ -42,11 +42,14 @@ keyed by its name, and the code gives their defaults. LEDs without one use `LIGH
 The table is now built from the correction, at 6 bits per channel. At 2.2, inputs below about 40 still round to 0
 or 1, because 6 bits has too few levels at the dark end.
 
-- Levels between need dithering: the TODO item "DMD: ordered dithering in the `Pin2Dmd` output" moves into this
-  phase. Try it over space (a threshold pattern) and over time (alternating frames), and see which the panel shows
-  without shimmer or flicker.
-- Check what else the PIN2DMD firmware offers: a frame format with more bits per channel, or its own brightness and
-  gamma settings that this table is stacked on.
+Two ways to show the levels between, both settings to try on the panel:
+
+- **`DMD Dithering`:** a 4 × 4 pattern, 4 frames, or both, sent every 6 ms while it changes by frame. Keep the one
+  the panel shows without shimmer or flicker, and remove the rest.
+- **`DMD Format` set to Raw:** 8 bits a channel, as libdmdutil sends (`0x52` header). It's untried here. If it works,
+  check whether the firmware applies its own gamma on top (compare at a gamma of 1.00), and whether the dark steps
+  still run together. If it doesn't work, remove it.
+- The PIN2DMD's own brightness, set with its tool and saved on its SD card, is stacked on the DMD's level.
 
 ### The named colors
 
@@ -55,8 +58,8 @@ and code that use them on the machine.
 
 ### Tuning
 
-The console sends test patterns through `ConsoleHub::show_on_machine`, as the editor preview does, with the settings
-next to them. Each is on the DMD, the lights, and the browser at once. In this order, since each depends on the one
+The console's Color tab shows test patterns on the machine through the editor preview, with the corrections' settings
+next to them and a button that turns every correction off while held. In this order, since each depends on the one
 before:
 
 1. **Gray steps, for gamma.** Black to white in even steps. Adjust gamma until the steps look evenly spaced and the

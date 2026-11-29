@@ -1,8 +1,13 @@
-use frontbox_core::prelude::{ColorCorrection, ColorCorrectionValues};
+use std::time::Duration;
+
+use frontbox_core::prelude::{
+  ColorCorrection, ColorCorrectionValues, ConfigDefinition, ConfigDomainValue,
+};
 use image::Rgb;
 
 /// A display that frames can be written to, such as `frontbox-dmd`'s `Pin2Dmd`. Its methods are called from a thread
-/// of its own, so they can block, except [`correction`](Self::correction).
+/// of its own, so they can block, except [`correction`](Self::correction) and [`configs`](Self::configs), which are
+/// read once when its [`DisplayDefinition`](crate::DisplayDefinition) is made.
 pub trait DisplayDevice: Send + 'static {
   /// The display's size in pixels. Every frame written has exactly this many.
   fn size(&self) -> DisplaySize;
@@ -13,13 +18,42 @@ pub trait DisplayDevice: Send + 'static {
     None
   }
 
+  /// Operator configs for how it sends frames. Their values come with each frame, in
+  /// [`DeviceOutput::settings`], in this order, and a change sends the frame again.
+  fn configs(&self) -> Vec<ConfigDefinition> {
+    Vec::new()
+  }
+
   /// Find and open the device. Called again after a failure, so it should replace anything already open.
   fn open(&mut self) -> Result<(), String>;
 
-  /// Write a frame, row-major from the top left, applying `correction` on the way out. It's
-  /// [`ColorCorrectionValues::NONE`] for a display with no correction. An error means the device is lost, and it's
-  /// opened again.
-  fn write(&mut self, frame: &[Rgb<u8>], correction: &ColorCorrectionValues) -> Result<(), String>;
+  /// Write a frame, row-major from the top left, as `output` says. An error means the device is lost, and it's opened
+  /// again.
+  fn write(&mut self, frame: &[Rgb<u8>], output: &DeviceOutput) -> Result<(), String>;
+
+  /// How long after a write to write the same frame again, for a device that sends it differently each time (such as
+  /// dithering that changes from frame to frame). `None`, the default, writes a frame once. Asked after each write.
+  fn rewrite_after(&self) -> Option<Duration> {
+    None
+  }
+}
+
+/// How a device sends a frame
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeviceOutput {
+  /// The display's correction. [`ColorCorrectionValues::NONE`] for a display with none.
+  pub correction: ColorCorrectionValues,
+  /// The values of [`DisplayDevice::configs`], in the same order
+  pub settings: Vec<ConfigDomainValue>,
+}
+
+impl Default for DeviceOutput {
+  fn default() -> Self {
+    Self {
+      correction: ColorCorrectionValues::NONE,
+      settings: Vec::new(),
+    }
+  }
 }
 
 /// Something besides the device that shows a display's frames, such as the console. It's given each frame that differs

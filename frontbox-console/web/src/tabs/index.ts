@@ -3,6 +3,7 @@ import MachineTab from './machine/MachineTab'
 import SystemsTab from './systems/SystemsTab'
 import EventsTab from './events/EventsTab'
 import ConfigTab from './config/ConfigTab'
+import ColorTab from './color/ColorTab'
 import MetricsTab from './metrics/MetricsTab'
 import ScenesTab from './scenes/ScenesTab'
 
@@ -29,6 +30,7 @@ export const tabs: TabDefinition[] = [
   { id: 'systems', label: 'Systems', group: 'live', component: SystemsTab },
   { id: 'events', label: 'Events', group: 'live', component: EventsTab },
   { id: 'config', label: 'Config', group: 'settings', component: ConfigTab },
+  { id: 'color', label: 'Color', group: 'settings', component: ColorTab },
   { id: 'metrics', label: 'Metrics', group: 'history', component: MetricsTab },
   { id: 'scenes', label: 'Scenes', group: 'authoring', component: ScenesTab },
 ]

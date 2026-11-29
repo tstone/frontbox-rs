@@ -1,4 +1,4 @@
-use frontbox_core::prelude::ColorCorrection;
+use frontbox_core::prelude::{ColorCorrection, ConfigDefinition};
 
 use crate::{DisplayDevice, DisplayMirror, DisplaySize};
 
@@ -17,6 +17,7 @@ pub struct DisplayDefinition {
   pub(crate) hard_edges: bool,
   pub(crate) mirrors: Vec<Box<dyn DisplayMirror>>,
   pub(crate) correction: Option<ColorCorrection>,
+  pub(crate) configs: Vec<ConfigDefinition>,
 }
 
 impl DisplayDefinition {
@@ -26,6 +27,7 @@ impl DisplayDefinition {
       name: name.into(),
       size: device.size(),
       correction: device.correction(),
+      configs: device.configs(),
       device: Box::new(device),
       hard_edges: true,
       mirrors: Vec::new(),

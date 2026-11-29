@@ -9,7 +9,7 @@ use frontbox_scene::{DisplayLayer, DrawStep, Playback, SceneSystem};
 use image::Rgb;
 
 use crate::display_manager::{DeviceFrame, DisplayManager};
-use crate::{DisplayDefinition, DisplayMirror, DisplaySize};
+use crate::{DeviceOutput, DisplayDefinition, DisplayMirror, DisplaySize};
 
 /// Draws the `Display` layers of the scenes the [`SceneSystem`] is playing, on the displays added to it. Each display
 /// shows the layers that name it, by `z` and then in the order their playbacks started, and is sent a frame only when
@@ -121,8 +121,8 @@ impl System for DisplaySystem {
 
   fn on_despawn(&mut self, _ctx: &SystemContext) {
     for display in &mut self.displays {
-      let correction = display.last_correction;
-      display.show(vec![Rgb([0, 0, 0]); display.size.pixels()], correction);
+      let output = display.last_output.clone();
+      display.show(vec![Rgb([0, 0, 0]); display.size.pixels()], output);
     }
   }
 
@@ -133,13 +133,8 @@ impl System for DisplaySystem {
     let layers = self.layers(&scenes);
     for (display, layers) in self.displays.iter_mut().zip(layers) {
       let frame = display.draw(&layers);
-      let correction = display
-        .correction
-        .as_ref()
-        .map_or(ColorCorrectionValues::NONE, |correction| {
-          correction.resolve(&ctx.config)
-        });
-      display.show(frame, correction);
+      let output = display.output(ctx);
+      display.show(frame, output);
     }
   }
 }
@@ -158,8 +153,10 @@ struct Display {
   last_frame: Vec<Rgb<u8>>,
   /// Applied by the device, so its frames go out as it shows them
   correction: Option<ColorCorrection>,
-  /// What `correction` was when the last frame was sent, so a change sends the frame again
-  last_correction: ColorCorrectionValues,
+  /// The device's settings, from its `configs`
+  configs: Vec<ConfigDefinition>,
+  /// How the last frame was sent, so a change in its correction or settings sends the frame again
+  last_output: DeviceOutput,
   device: mpsc::Sender<DeviceFrame>,
   /// Until the system spawns and starts it on its own thread
   manager: Option<DisplayManager>,
@@ -175,6 +172,7 @@ impl Display {
       hard_edges,
       mirrors,
       correction,
+      configs,
     } = definition;
     let (width, height) = (size.width as usize, size.height as usize);
     let grid = Grid::new(width, height, Vec2::new(width as f32, height as f32));
@@ -199,7 +197,8 @@ impl Display {
       scene_pixels: vec![Rgba([0, 0, 0, 0]); size.pixels()],
       last_frame: Vec::new(),
       correction,
-      last_correction: ColorCorrectionValues::NONE,
+      configs,
+      last_output: DeviceOutput::default(),
       device: tx,
       mirrors,
     }
@@ -231,11 +230,28 @@ impl Display {
       .collect()
   }
 
-  /// Sends `frame` to the device and mirrors, unless it's the one they already have. A changed `correction` sends it
-  /// to the device again, and not to the mirrors, which show it uncorrected.
-  fn show(&mut self, frame: Vec<Rgb<u8>>, correction: ColorCorrectionValues) {
+  /// How the device is to send frames now: its correction and its settings
+  fn output(&self, ctx: &SystemContext) -> DeviceOutput {
+    DeviceOutput {
+      correction: self
+        .correction
+        .as_ref()
+        .map_or(ColorCorrectionValues::NONE, |correction| {
+          correction.resolve(&ctx.config)
+        }),
+      settings: self
+        .configs
+        .iter()
+        .map(|config| ctx.config.inspect(config))
+        .collect(),
+    }
+  }
+
+  /// Sends `frame` to the device and mirrors, unless it's the one they already have. A changed `output` sends it to
+  /// the device again, and not to the mirrors, which show it uncorrected.
+  fn show(&mut self, frame: Vec<Rgb<u8>>, output: DeviceOutput) {
     let new_frame = frame != self.last_frame;
-    if !new_frame && correction == self.last_correction {
+    if !new_frame && output == self.last_output {
       return;
     }
     if new_frame {
@@ -247,10 +263,10 @@ impl Display {
     // fails once the device's thread has gone, or on a virtual platform where it never started
     let _ = self.device.send(DeviceFrame {
       pixels: frame.clone(),
-      correction,
+      output: output.clone(),
     });
     self.last_frame = frame;
-    self.last_correction = correction;
+    self.last_output = output;
   }
 }
 
@@ -310,11 +326,7 @@ mod tests {
       Ok(())
     }
 
-    fn write(
-      &mut self,
-      _frame: &[Rgb<u8>],
-      _correction: &ColorCorrectionValues,
-    ) -> Result<(), String> {
+    fn write(&mut self, _frame: &[Rgb<u8>], _output: &DeviceOutput) -> Result<(), String> {
       Ok(())
     }
   }

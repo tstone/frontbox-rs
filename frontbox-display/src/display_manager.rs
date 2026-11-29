@@ -2,10 +2,9 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Instant;
 
 use frontbox_core::connection_retry_wait;
-use frontbox_core::prelude::ColorCorrectionValues;
 use image::Rgb;
 
-use crate::DisplayDevice;
+use crate::{DeviceOutput, DisplayDevice};
 
 /// Writes the frames [`DisplaySystem`](crate::DisplaySystem) sends to the device, on a thread of its own so a slow or stalled
 /// device never holds up the run loop. Only the newest frame matters: any that arrive while one is being written are
@@ -41,10 +40,14 @@ impl DisplayManager {
   pub fn run(mut self) {
     loop {
       let received = match self.connection {
-        Connection::Connected => self
-          .frames
-          .recv()
-          .map_err(|_| RecvTimeoutError::Disconnected),
+        Connection::Connected => match self.device.rewrite_after().filter(|_| self.frame.is_some())
+        {
+          Some(wait) => self.frames.recv_timeout(wait),
+          None => self
+            .frames
+            .recv()
+            .map_err(|_| RecvTimeoutError::Disconnected),
+        },
         Connection::Waiting { retry_at, .. } => self
           .frames
           .recv_timeout(retry_at.saturating_duration_since(Instant::now())),
@@ -54,7 +57,11 @@ impl DisplayManager {
           self.frame = Some(self.frames.try_iter().last().unwrap_or(frame));
           self.unwritten = true;
         }
-        Err(RecvTimeoutError::Timeout) => {}
+        // while connected, the device asked for the frame again
+        Err(RecvTimeoutError::Timeout) => {
+          self.unwritten |=
+            matches!(self.connection, Connection::Connected) && self.frame.is_some();
+        }
         Err(RecvTimeoutError::Disconnected) => break,
       }
 
@@ -111,7 +118,7 @@ impl DisplayManager {
     let Some(frame) = self.frame.as_ref().filter(|_| self.unwritten) else {
       return;
     };
-    match self.device.write(&frame.pixels, &frame.correction) {
+    match self.device.write(&frame.pixels, &frame.output) {
       Ok(()) => self.unwritten = false,
       Err(reason) => {
         log::warn!(target: "frontbox::display", "🖥️ Lost {} ({}), reconnecting", self.name, reason);
@@ -135,9 +142,9 @@ enum Connection {
   },
 }
 
-/// A frame for the device, and the correction to apply to it
+/// A frame for the device, and how to send it
 #[derive(Clone, PartialEq)]
 pub(crate) struct DeviceFrame {
   pub pixels: Vec<Rgb<u8>>,
-  pub correction: ColorCorrectionValues,
+  pub output: DeviceOutput,
 }
