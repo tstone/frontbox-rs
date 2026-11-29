@@ -283,7 +283,10 @@ impl MachineCoordinator {
   /// while the menu is closed.
   pub fn highlight_previous(&mut self, ctx: &ServiceContext) {
     if self.move_highlight(-1, ctx) {
-      play_moment(&self.previous_highlighted_scene, &ctx.for_system(self.handle));
+      play_moment(
+        &self.previous_highlighted_scene,
+        &ctx.for_system(self.handle),
+      );
     }
   }
 

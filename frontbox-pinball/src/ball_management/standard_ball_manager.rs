@@ -6,8 +6,9 @@ use crate::ball_management::trough::TroughSystem;
 use crate::ball_management::{
   AutoPlungerFired, AutoPlungerSystem, BallEnteredPlay, BallEnteredPlungeLane,
   BallExitedPlungeLane, BallManager, BallReenteredPlungeLane, BallsExitedPlay, BallsHeldChanged,
-  EjectCompleted, EjectFailed, Launch, LaunchMethod, Launcher, MaxBallsInPlayChanged, PlungeLaneSystem,
-  StandardBallManagerConfig, StandardBuilder, TroughEjectFailed, TroughOccupancyChanged,
+  EjectCompleted, EjectFailed, Launch, LaunchMethod, Launcher, MaxBallsInPlayChanged,
+  PlungeLaneSystem, StandardBallManagerConfig, StandardBuilder, TroughEjectFailed,
+  TroughOccupancyChanged,
 };
 use crate::{configs, metrics};
 

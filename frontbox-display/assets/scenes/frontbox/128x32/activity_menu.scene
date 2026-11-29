@@ -35,10 +35,10 @@ Scene(
         ),
         region: (
           transform: [
-            Translate(Fixed(64.0, 5.5)),
+            Translate(Fixed(58.0, 5.5)),
           ],
           base: Rect(
-            width: Fixed(124.0),
+            width: Fixed(112.0),
             height: Fixed(7.0),
           ),
         ),
@@ -78,7 +78,7 @@ Scene(
         ),
         region: (
           transform: [
-            Translate(Fixed(102.5, 5.5)),
+            Translate(Fixed(90.5, 5.5)),
           ],
           base: Text(
             text: Variable("position"),
@@ -103,13 +103,13 @@ Scene(
         ),
         region: (
           transform: [
-            Translate(Fixed(64.0, 20.5)),
+            Translate(Fixed(58.0, 20.5)),
           ],
           base: Text(
             text: Variable("name"),
             font: "frontbox/fonts/TenFatGuys.ttf",
             size: Fixed(16.0),
-            width: Fixed(124.0),
+            width: Fixed(112.0),
             height: Fixed(16.0),
             align: Center,
             vertical_align: Middle,

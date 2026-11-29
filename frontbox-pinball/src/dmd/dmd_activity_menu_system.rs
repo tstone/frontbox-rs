@@ -1,60 +1,67 @@
 use frontbox_core::prelude::*;
 use frontbox_display::prelude::*;
+use frontbox_widgets::{CarouselPage, DmdCarousel, Side};
 
 use crate::ActivityMenu;
 use crate::dmd::open_scene;
 
 const ACTIVITY_MENU_SCENE: &str = "frontbox/128x32/activity_menu.scene";
 
-/// Shows the activity menu on the DMD while it's open: `frontbox/128x32/activity_menu.scene`, with the highlighted
-/// activity's name and where it is in the list. It only draws: `MachineCoordinator` runs the menu, and this shows the
-/// `ActivityMenu` state it publishes. A game replaces the scene by putting its own file under the same name in its
-/// content folder.
+/// Shows the activity menu on the DMD while it's open, as a [`DmdCarousel`] with a page for each activity:
+/// `frontbox/128x32/activity_menu.scene`, with the activity's name and where it is in the list. Moving to the next
+/// activity turns the next page in from the right, and the one before from the left. It only draws: `MachineCoordinator`
+/// runs the menu, and this shows the `ActivityMenu` state it publishes. A game replaces the page, or the carousel's
+/// frame, by putting its own file under the same name in its content folder.
 ///
 /// ```rust,ignore
 /// app.system(DmdActivityMenuSystem::new().z(10));
 /// ```
 pub struct DmdActivityMenuSystem {
-  z: i8,
-  scene: Option<ScenePlayer>,
-  /// The variables last sent, so they're only sent again when they change
-  sent: Vec<(String, Value)>,
+  carousel: DmdCarousel,
+  /// Where the activity shown is in the list, and what its page was sent
+  shown: Option<(usize, Vec<(String, Value)>)>,
 }
 
 impl DmdActivityMenuSystem {
   pub fn new() -> Self {
     Self {
-      z: 0,
-      scene: None,
-      sent: Vec::new(),
+      carousel: DmdCarousel::new(),
+      shown: None,
     }
   }
 
   /// Draws the menu at `z` among everything on the display, which wants to be above the attract screens. 0 unless this
   /// says otherwise.
   pub fn z(mut self, z: i8) -> Self {
-    self.z = z;
+    self.carousel = DmdCarousel::new().z(z);
     self
   }
 
   /// Shows `menu` if it's open, and nothing if it isn't
   fn show(&mut self, menu: &ActivityMenu, ctx: &SystemContext) {
-    let Some(scene) = &mut self.scene else {
+    let (variables, Some(at)) = (menu_variables(menu), menu.highlighted_index()) else {
+      self.carousel.clear(ctx);
+      self.shown = None;
       return;
     };
-    let variables = menu_variables(menu);
-    if variables.is_empty() {
-      scene.stop(ctx);
-      self.sent.clear();
+    let shown = Some((at, variables.clone()));
+    if shown == self.shown {
       return;
     }
-    if variables != self.sent {
-      for (name, value) in &variables {
-        scene.set_variable(name.clone(), value.clone(), ctx);
+
+    let page = variables.into_iter().fold(
+      CarouselPage::new(ACTIVITY_MENU_SCENE),
+      |page, (name, value)| page.variable(name, value),
+    );
+    self.carousel.show_arrows(menu.activities.len() > 1);
+    match &self.shown {
+      Some((from, _)) if *from != at => {
+        let side = turned_from(*from, at, menu.activities.len());
+        self.carousel.turn_to(page, side, ctx);
       }
-      self.sent = variables;
+      _ => self.carousel.show(page, ctx),
     }
-    scene.start(ctx);
+    self.shown = shown;
   }
 }
 
@@ -70,8 +77,8 @@ impl System for DmdActivityMenuSystem {
   }
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
-    self.scene = open_scene(&ctx.resources, ACTIVITY_MENU_SCENE, MENU_SENDS, self.z)
-      .map(|scene| ScenePlayer::new(PlayableScene::new(scene)));
+    // the carousel opens the page when it's first shown; this reports a page that doesn't fit what's sent, up front
+    open_scene(&ctx.resources, ACTIVITY_MENU_SCENE, MENU_SENDS, 0);
     self.show(&ctx.states.get::<ActivityMenu>(), ctx);
   }
 
@@ -79,6 +86,15 @@ impl System for DmdActivityMenuSystem {
     if let Some(changed) = event.downcast_ref::<StateChanged<ActivityMenu>>() {
       self.show(&changed.to, ctx);
     }
+  }
+}
+
+/// The side the page for activity `to` comes round from, moving from activity `from` among `count`. The next one along,
+/// wrapping round from the last to the first, comes from the right, and any other from the left.
+fn turned_from(from: usize, to: usize, count: usize) -> Side {
+  match (from + 1) % count.max(1) == to {
+    true => Side::Right,
+    false => Side::Left,
   }
 }
 
@@ -120,13 +136,20 @@ mod tests {
   use super::*;
   use crate::Activity;
 
+  const STANDARD: Activity = Activity::Game("Standard");
+  const JUKEBOX: Activity = Activity::Entertainment("Jukebox");
+
   fn menu(highlighted: Option<Activity>) -> ActivityMenu {
     ActivityMenu {
-      activities: vec![
-        Activity::Game("Standard"),
-        Activity::Entertainment("Jukebox"),
-      ],
+      activities: vec![STANDARD, JUKEBOX],
       highlighted,
+    }
+  }
+
+  fn changed(to: ActivityMenu) -> StateChanged<ActivityMenu> {
+    StateChanged {
+      from: menu(None),
+      to,
     }
   }
 
@@ -147,26 +170,34 @@ mod tests {
 
     let mut dmd = DmdActivityMenuSystem::new();
     dmd.on_spawn(&context.sys_ctx());
-    assert!(!dmd.scene.as_ref().unwrap().is_started());
+    assert!(!dmd.carousel.is_shown());
 
-    let changed = |to| StateChanged {
-      from: menu(None),
-      to,
-    };
-    dmd.on_event(
-      &changed(menu(Some(Activity::Entertainment("Jukebox")))),
-      &context.sys_ctx(),
-    );
-    assert!(dmd.scene.as_ref().unwrap().is_started());
+    dmd.on_event(&changed(menu(Some(JUKEBOX))), &context.sys_ctx());
+    assert!(dmd.carousel.is_shown());
     assert_eq!(
-      dmd.sent,
-      [
-        ("name".to_string(), Value::from("Jukebox")),
-        ("position".to_string(), Value::from("2 of 2")),
-      ]
+      dmd.shown,
+      Some((
+        1,
+        vec![
+          ("name".to_string(), Value::from("Jukebox")),
+          ("position".to_string(), Value::from("2 of 2")),
+        ]
+      ))
     );
+
+    dmd.on_event(&changed(menu(Some(STANDARD))), &context.sys_ctx());
+    assert_eq!(dmd.shown.as_ref().map(|(at, _)| *at), Some(0));
 
     dmd.on_event(&changed(menu(None)), &context.sys_ctx());
-    assert!(!dmd.scene.as_ref().unwrap().is_started());
+    assert!(!dmd.carousel.is_shown());
+    assert_eq!(dmd.shown, None);
+  }
+
+  #[test]
+  fn the_next_activity_comes_from_the_right_and_the_one_before_from_the_left() {
+    assert_eq!(turned_from(0, 1, 3), Side::Right);
+    assert_eq!(turned_from(2, 0, 3), Side::Right);
+    assert_eq!(turned_from(1, 0, 3), Side::Left);
+    assert_eq!(turned_from(0, 2, 3), Side::Left);
   }
 }
