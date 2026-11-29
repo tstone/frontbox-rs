@@ -1,4 +1,3 @@
-- Display: Carousel primitive for menus and selection and such, in a new `frontbox-widgets` crate: pages in a `Scene` fill, turned between with a `Prism` transform
 - Review implementations that are DMD-specific and identify if they can be split into system/presenter
 - General purpose Jukebox that both handles music in-game and plays tracks as an entertainment activity (or music tracks are resources)
 - ShotSystem which is a generalized system to handle emitting an event on shot hit (re-roll delay/dedupe, multi-entrance, optional hit scene)

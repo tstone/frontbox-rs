@@ -1302,6 +1302,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "frontbox-widgets"
+version = "0.1.0"
+dependencies = [
+ "frontbox-core",
+ "frontbox-display",
+ "frontbox-gfx",
+ "frontbox-scene",
+ "log",
+]
+
+[[package]]
 name = "futures"
 version = "0.3.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"

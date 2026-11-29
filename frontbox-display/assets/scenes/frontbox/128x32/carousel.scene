@@ -1,0 +1,161 @@
+Scene(
+  version: 2,
+  // The frame DmdCarousel draws its pages in. Pages go where the layer named "Page" is, in its place among the layers;
+  // its fill is only for seeing where that is here. "Left Pressed" shows while a page comes round from the left, and
+  // "Right Pressed" from the right, each timed from the start of the turn, which takes one cycle of this scene.
+  variables: {
+    "arrows": Bool(true),
+  },
+  timing: (
+    duration: 0.3,
+  ),
+  layers: [
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Background",
+        fill: (
+          base: Solid(Fixed(0, 0, 0, 255)),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Page",
+        fill: (
+          base: Solid(Fixed(40, 40, 40, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 16.0)),
+          ],
+          base: Rect(
+            width: Fixed(116.0),
+            height: Fixed(32.0),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Left Arrow",
+        visible: Variable("arrows"),
+        fill: (
+          base: Solid(Fixed(120, 120, 120, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(3.0, 16.0)),
+          ],
+          base: Polygon(
+            points: [
+              Fixed(-2.0, 0.0),
+              Fixed(2.0, -4.0),
+              Fixed(2.0, 4.0),
+            ],
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Right Arrow",
+        visible: Variable("arrows"),
+        fill: (
+          base: Solid(Fixed(120, 120, 120, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(125.0, 16.0)),
+          ],
+          base: Polygon(
+            points: [
+              Fixed(2.0, 0.0),
+              Fixed(-2.0, -4.0),
+              Fixed(-2.0, 4.0),
+            ],
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Left Pressed",
+        visible: Variable("arrows"),
+        fill: (
+          base: Solid(Fixed(255, 255, 255, 255)),
+          adjust: [
+            // flashes, then fades back to the arrow under it
+            Opacity(Keyframes(
+              keys: [
+                (at: 0.0, value: 1.0),
+                (at: 0.3, value: 0.0, curve: EaseOut),
+              ],
+            )),
+          ],
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(3.0, 16.0)),
+            // nudged out toward the edge, and back
+            Translate(Keyframes(
+              keys: [
+                (at: 0.0, value: (0.0, 0.0)),
+                (at: 0.08, value: (-1.0, 0.0), curve: EaseOut),
+                (at: 0.3, value: (0.0, 0.0), curve: EaseInOut),
+              ],
+            )),
+          ],
+          base: Polygon(
+            points: [
+              Fixed(-2.0, 0.0),
+              Fixed(2.0, -4.0),
+              Fixed(2.0, 4.0),
+            ],
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Right Pressed",
+        visible: Variable("arrows"),
+        fill: (
+          base: Solid(Fixed(255, 255, 255, 255)),
+          adjust: [
+            Opacity(Keyframes(
+              keys: [
+                (at: 0.0, value: 1.0),
+                (at: 0.3, value: 0.0, curve: EaseOut),
+              ],
+            )),
+          ],
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(125.0, 16.0)),
+            Translate(Keyframes(
+              keys: [
+                (at: 0.0, value: (0.0, 0.0)),
+                (at: 0.08, value: (1.0, 0.0), curve: EaseOut),
+                (at: 0.3, value: (0.0, 0.0), curve: EaseInOut),
+              ],
+            )),
+          ],
+          base: Polygon(
+            points: [
+              Fixed(2.0, 0.0),
+              Fixed(-2.0, -4.0),
+              Fixed(-2.0, 4.0),
+            ],
+          ),
+        ),
+      ),
+    ),
+  ],
+)

@@ -12,5 +12,6 @@ members = [
     "frontbox-dmd",
     "frontbox-sound",
     "frontbox-pinball",
+    "frontbox-widgets",
 ]
 resolver = "2"

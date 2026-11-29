@@ -1,0 +1,14 @@
+[package]
+name = "frontbox-widgets"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+log = "0.4.29"
+frontbox-core = { path = "../frontbox-core" }
+frontbox-gfx = { path = "../frontbox-gfx" }
+frontbox-scene = { path = "../frontbox-scene" }
+frontbox-display = { path = "../frontbox-display" }
+
+[dev-dependencies]
+frontbox-core = { path = "../frontbox-core", features = ["testing"] }
