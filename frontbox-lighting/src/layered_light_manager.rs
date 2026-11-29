@@ -462,7 +462,7 @@ impl System for LayeredLightManager {
       .collect();
   }
 
-  fn on_event(&mut self, event: &dyn Event, _ctx: &SystemContext) {
+  fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
     if let Some(SystemDespawned { id, .. }) = event.downcast_ref::<SystemDespawned>() {
       self.undeclare_by_system(*id);
     } else if let Some(SystemDeactivated { id, .. }) = event.downcast_ref::<SystemDeactivated>() {
@@ -473,6 +473,14 @@ impl System for LayeredLightManager {
       // the boards were reset, so send every light on the next render rather than only those that change
       self.prior_render.clear();
       self.prior_drivers.clear();
+    } else if let Some(ConfigChanged(key)) = event.downcast_ref::<ConfigChanged>()
+      && ctx
+        .lights
+        .corrections()
+        .any(|correction| correction.uses_config(key))
+    {
+      // the same colors are now sent differently, so send them all again
+      self.prior_render.clear();
     }
   }
 

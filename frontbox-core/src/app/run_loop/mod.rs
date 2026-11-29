@@ -439,6 +439,11 @@ impl RunLoop {
         self.base.config.inspect(config);
       }
     }
+    for correction in self.base.lights.corrections() {
+      for config in correction.configs() {
+        self.base.config.inspect(config);
+      }
+    }
     self.tracers.send(TraceEvent::ConfigsInUse {
       configs: self.base.config.views(),
     });

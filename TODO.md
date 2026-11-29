@@ -44,7 +44,6 @@
 - Revisit if `Synchronize` event still makes sense or not
 - DMD speed: skip a layer for samples outside its region's transformed bounds; build DMD graphs from the pixel grid instead of O(n²) `Graph::build`.
 - Sound: schedule scene sound starts a tick ahead on the audio clock, for starts finer than a tick.
-- DMD: ordered dithering in the `Pin2Dmd` output (6-bit channels band).
 - DMD: limited-palette `DisplayDevice` for classic mono DMDs (4 or 16 shades).
 - Console: macros: recordable + re-playable switch/coil sequences (can also reference other macros)
 - Sound: apply-able effects (warble, reverb, glitch)

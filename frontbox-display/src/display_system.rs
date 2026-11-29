@@ -8,7 +8,7 @@ use frontbox_gfx::scene::{Sample, Surface};
 use frontbox_scene::{DisplayLayer, DrawStep, Playback, SceneSystem};
 use image::Rgb;
 
-use crate::display_manager::DisplayManager;
+use crate::display_manager::{DeviceFrame, DisplayManager};
 use crate::{DisplayDefinition, DisplayMirror, DisplaySize};
 
 /// Draws the `Display` layers of the scenes the [`SceneSystem`] is playing, on the displays added to it. Each display
@@ -121,7 +121,8 @@ impl System for DisplaySystem {
 
   fn on_despawn(&mut self, _ctx: &SystemContext) {
     for display in &mut self.displays {
-      display.show(vec![Rgb([0, 0, 0]); display.size.pixels()]);
+      let correction = display.last_correction;
+      display.show(vec![Rgb([0, 0, 0]); display.size.pixels()], correction);
     }
   }
 
@@ -132,7 +133,13 @@ impl System for DisplaySystem {
     let layers = self.layers(&scenes);
     for (display, layers) in self.displays.iter_mut().zip(layers) {
       let frame = display.draw(&layers);
-      display.show(frame);
+      let correction = display
+        .correction
+        .as_ref()
+        .map_or(ColorCorrectionValues::NONE, |correction| {
+          correction.resolve(&ctx.config)
+        });
+      display.show(frame, correction);
     }
   }
 }
@@ -149,7 +156,11 @@ struct Display {
   scene_pixels: Vec<Rgba<u8>>,
   /// The last frame sent, so an unchanged one isn't sent again. Empty until the first.
   last_frame: Vec<Rgb<u8>>,
-  device: mpsc::Sender<Vec<Rgb<u8>>>,
+  /// Applied by the device, so its frames go out as it shows them
+  correction: Option<ColorCorrection>,
+  /// What `correction` was when the last frame was sent, so a change sends the frame again
+  last_correction: ColorCorrectionValues,
+  device: mpsc::Sender<DeviceFrame>,
   /// Until the system spawns and starts it on its own thread
   manager: Option<DisplayManager>,
   mirrors: Vec<Box<dyn DisplayMirror>>,
@@ -163,6 +174,7 @@ impl Display {
       device,
       hard_edges,
       mirrors,
+      correction,
     } = definition;
     let (width, height) = (size.width as usize, size.height as usize);
     let grid = Grid::new(width, height, Vec2::new(width as f32, height as f32));
@@ -186,6 +198,8 @@ impl Display {
       pixels: vec![Rgba([0, 0, 0, 0]); size.pixels()],
       scene_pixels: vec![Rgba([0, 0, 0, 0]); size.pixels()],
       last_frame: Vec::new(),
+      correction,
+      last_correction: ColorCorrectionValues::NONE,
       device: tx,
       mirrors,
     }
@@ -217,18 +231,26 @@ impl Display {
       .collect()
   }
 
-  /// Sends `frame` to the device and mirrors, unless it's the one they already have
-  fn show(&mut self, frame: Vec<Rgb<u8>>) {
-    if frame == self.last_frame {
+  /// Sends `frame` to the device and mirrors, unless it's the one they already have. A changed `correction` sends it
+  /// to the device again, and not to the mirrors, which show it uncorrected.
+  fn show(&mut self, frame: Vec<Rgb<u8>>, correction: ColorCorrectionValues) {
+    let new_frame = frame != self.last_frame;
+    if !new_frame && correction == self.last_correction {
       return;
     }
-    self
-      .mirrors
-      .iter_mut()
-      .for_each(|mirror| mirror.show(&frame));
+    if new_frame {
+      self
+        .mirrors
+        .iter_mut()
+        .for_each(|mirror| mirror.show(&frame));
+    }
     // fails once the device's thread has gone, or on a virtual platform where it never started
-    let _ = self.device.send(frame.clone());
+    let _ = self.device.send(DeviceFrame {
+      pixels: frame.clone(),
+      correction,
+    });
     self.last_frame = frame;
+    self.last_correction = correction;
   }
 }
 
@@ -288,7 +310,11 @@ mod tests {
       Ok(())
     }
 
-    fn write(&mut self, _frame: &[Rgb<u8>]) -> Result<(), String> {
+    fn write(
+      &mut self,
+      _frame: &[Rgb<u8>],
+      _correction: &ColorCorrectionValues,
+    ) -> Result<(), String> {
       Ok(())
     }
   }

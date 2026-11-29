@@ -10,9 +10,12 @@ use crate::prelude::*;
 pub struct LightLookup {
   by_name: HashMap<String, Light>,
   configs: HashMap<String, LedConfiguration>,
-  /// Keyed the way the hardware sets LEDs: (board and breakout, index)
+  /// How each LED's color is sent, keyed the way the hardware sets LEDs: (board and breakout, index)
   #[serde(skip)] // redundant with by_name for web console
-  order_by_index: HashMap<(ExpAddress, u8), ChannelOrder>,
+  outputs: HashMap<(ExpAddress, u8), LedOutput>,
+  /// The corrections lights are given, besides [`LIGHTS_CORRECTION`], one of each name
+  #[serde(skip)]
+  corrections: Vec<ColorCorrection>,
   /// What the app was given, for finding one by name
   #[serde(skip)]
   planes: Vec<&'static ReferencePlane>,
@@ -27,20 +30,39 @@ impl LightLookup {
   ) -> Self {
     let mut by_name = HashMap::new();
     let mut configs = HashMap::new();
-    let mut order_by_index = HashMap::new();
+    let mut outputs: HashMap<(ExpAddress, u8), LedOutput> = HashMap::new();
+    let mut corrections: Vec<ColorCorrection> = Vec::new();
 
     for board in boards {
       for (port_index, port) in board.led_ports.iter().enumerate() {
         for led in &port.leds {
           let address = LedAddress::new(led.assignment, port_index as u8, led.id as u8);
+          let config = led.definition.config.as_ref();
 
-          let order = led
-            .definition
-            .config
-            .as_ref()
+          // 0 is LIGHTS_CORRECTION, and the rest are `corrections` from 1
+          let correction = match config.and_then(|config| config.correction.as_ref()) {
+            None => 0,
+            Some(correction) => {
+              let index = corrections
+                .iter()
+                .position(|known| known.name() == correction.name())
+                .unwrap_or_else(|| {
+                  corrections.push(correction.clone());
+                  corrections.len() - 1
+                });
+              index + 1
+            }
+          };
+          let output = outputs.entry((address.exp, address.index)).or_default();
+          output.order = config
             .map(|config| config.channel_order)
             .unwrap_or_default();
-          order_by_index.insert((address.exp, address.index), order);
+          for channel in channels_used(led.definition.channels) {
+            output.channels[channel as usize] = ChannelCorrection {
+              correction,
+              gain: led.definition.channels == LedChannels::Rgb,
+            };
+          }
 
           by_name.insert(
             led.definition.name.to_string(),
@@ -87,7 +109,8 @@ impl LightLookup {
     Self {
       by_name,
       configs,
-      order_by_index,
+      outputs,
+      corrections,
       planes: Vec::new(),
     }
   }
@@ -181,25 +204,66 @@ impl LightLookup {
       .and_then(|light| self.configs.get(&light.name))
   }
 
-  /// The channel order of the LED at `index` on a board's breakout, or the default for an LED that isn't defined
-  pub(crate) fn order_at(&self, address: ExpAddress, index: u8) -> ChannelOrder {
-    self
-      .order_by_index
-      .get(&(address, index))
-      .copied()
-      .unwrap_or_default()
+  /// Every correction a light uses, [`LIGHTS_CORRECTION`] first
+  pub fn corrections(&self) -> impl Iterator<Item = &ColorCorrection> {
+    std::iter::once(&*LIGHTS_CORRECTION).chain(&self.corrections)
   }
 
-  /// The index and channel order of every LED defined on a board's breakout
-  pub(crate) fn orders_on(
+  /// The current values of [`corrections`](Self::corrections), in the same order, for [`wire_color`](Self::wire_color)
+  pub(crate) fn resolve_corrections(
+    &self,
+    config: &ConfigCollection,
+  ) -> Vec<ColorCorrectionValues> {
+    self
+      .corrections()
+      .map(|correction| correction.resolve(config))
+      .collect()
+  }
+
+  /// `color` as it's sent to the LED at `index` on a board's breakout: corrected, then in its channel order. An LED
+  /// that isn't defined is taken as an RGB light with the default channel order and [`LIGHTS_CORRECTION`].
+  /// `corrections` are from [`resolve_corrections`](Self::resolve_corrections).
+  pub(crate) fn wire_color(
     &self,
     address: ExpAddress,
-  ) -> impl Iterator<Item = (u8, ChannelOrder)> + '_ {
-    self
-      .order_by_index
-      .iter()
-      .filter(move |((exp, _), _)| *exp == address)
-      .map(|((_, index), order)| (*index, *order))
+    index: u8,
+    color: Rgb,
+    corrections: &[ColorCorrectionValues],
+  ) -> Rgb {
+    let output = self
+      .outputs
+      .get(&(address, index))
+      .copied()
+      .unwrap_or_default();
+    let channel = |channel: usize, value: u8| {
+      let ChannelCorrection { correction, gain } = output.channels[channel];
+      let values = corrections
+        .get(correction)
+        .copied()
+        .unwrap_or(ColorCorrectionValues::NONE);
+      if gain {
+        values.channel_to(channel, value, u8::MAX)
+      } else {
+        values.brightness_to(value, u8::MAX)
+      }
+    };
+    output.order.reorder(Rgb::new(
+      channel(0, color.r),
+      channel(1, color.g),
+      channel(2, color.b),
+    ))
+  }
+
+  /// The index of every LED defined on a board's breakout, in order
+  pub(crate) fn indexes_on(&self, address: ExpAddress) -> impl Iterator<Item = u8> {
+    let mut indexes: Vec<u8> = self
+      .outputs
+      .keys()
+      .filter(|(exp, _)| *exp == address)
+      .map(|(_, index)| *index)
+      .collect();
+    indexes.sort();
+    indexes.into_iter()
   }
 
   /// (LED address, first light, second light) for each pair of lights that use a channel of the same LED address. An
@@ -294,6 +358,31 @@ fn channels_used(channels: LedChannels) -> Vec<LedChannel> {
   match channels {
     LedChannels::Rgb => LedChannel::ALL.to_vec(),
     LedChannels::One(channel) => vec![channel],
+  }
+}
+
+/// How an LED address's color is sent
+#[derive(Debug, Clone, Copy, Default)]
+struct LedOutput {
+  order: ChannelOrder,
+  /// Red, green, and blue, before reordering. Single-channel lights on one address can each have their own.
+  channels: [ChannelCorrection; 3],
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ChannelCorrection {
+  /// Into [`LightLookup::corrections`]
+  correction: usize,
+  /// Whether its gain applies: it's part of an RGB light's color, not a single-channel light's brightness
+  gain: bool,
+}
+
+impl Default for ChannelCorrection {
+  fn default() -> Self {
+    Self {
+      correction: 0,
+      gain: true,
+    }
   }
 }
 
@@ -507,6 +596,88 @@ mod tests {
     assert_eq!(reordered.len(), 1);
     assert!(reordered[0].1.contains("reordered"));
     assert_eq!(reordered[0].0.index, 0);
+  }
+
+  static HALF_GREEN: std::sync::LazyLock<ColorCorrection> = std::sync::LazyLock::new(|| {
+    ColorCorrection::new("Test Half Green")
+      .gamma(1.0)
+      .gains(1.0, 0.5, 1.0)
+  });
+  static HALF_LEVEL: std::sync::LazyLock<ColorCorrection> = std::sync::LazyLock::new(|| {
+    ColorCorrection::new("Test Half Level")
+      .gamma(1.0)
+      .gains(0.0, 0.0, 0.0)
+      .level(0.5)
+  });
+  static CORRECTED_RGB: std::sync::LazyLock<LedDefinition> = std::sync::LazyLock::new(|| {
+    LedDefinition::single("corrected_rgb")
+      .channel_order(ChannelOrder::GRB)
+      .correction(&HALF_GREEN)
+      .build()
+  });
+  static CORRECTED_CHANNELS: std::sync::LazyLock<LedDefinition> = std::sync::LazyLock::new(|| {
+    LedDefinition::channels()
+      .r(LedDefinition::single("half_level").correction(&HALF_LEVEL))
+      .g(LedDefinition::single("lights_corrected"))
+      .build()
+  });
+
+  /// The lights on one port, and the corrections they're set to now
+  fn corrected(leds: Vec<&'static LedDefinition>) -> (LightLookup, Vec<ColorCorrectionValues>) {
+    let board = ExpBoard::fp_exp0061(JumperState::Open, JumperState::Open)
+      .wire_led_port(1, LedPort::ws2812().leds(leds));
+    let lights = LightLookup::new(&Hardware::resolve_expansion_boards(&vec![board]), &[]);
+    let corrections = lights.resolve_corrections(&ConfigCollection::default());
+    (lights, corrections)
+  }
+
+  fn led_of(lights: &LightLookup, name: &str) -> LedAddress {
+    let name = LedDefinition::child_name(Box::leak(name.into()), 0);
+    lights
+      .by_name(&name)
+      .unwrap()
+      .address
+      .led()
+      .unwrap()
+      .clone()
+  }
+
+  #[test]
+  fn an_rgb_light_is_corrected_then_reordered() {
+    let (lights, corrections) = corrected(vec![&*CORRECTED_RGB]);
+    let led = led_of(&lights, "corrected_rgb");
+    assert_eq!(
+      lights.wire_color(led.exp, led.index, Rgb::new(255, 255, 255), &corrections),
+      Rgb::new(128, 255, 255)
+    );
+  }
+
+  #[test]
+  fn single_channel_lights_on_one_address_take_their_own_correction_without_gains() {
+    let (lights, corrections) = corrected(vec![&*CORRECTED_CHANNELS]);
+    let led = led_of(&lights, "half_level");
+    assert_eq!(
+      lights.wire_color(led.exp, led.index, Rgb::new(255, 255, 0), &corrections),
+      Rgb::new(128, 255, 0)
+    );
+    assert_eq!(
+      lights
+        .corrections()
+        .map(ColorCorrection::name)
+        .collect::<Vec<_>>(),
+      ["Lights", "Test Half Level"]
+    );
+  }
+
+  #[test]
+  fn an_undefined_led_takes_the_lights_correction() {
+    let (lights, corrections) = corrected(vec![&*CORRECTED_RGB]);
+    let led = led_of(&lights, "corrected_rgb");
+    // sRGB middle gray at the default gamma of 2.2
+    assert_eq!(
+      lights.wire_color(led.exp, 200, Rgb::new(128, 128, 128), &corrections),
+      Rgb::new(56, 56, 56)
+    );
   }
 
   #[test]

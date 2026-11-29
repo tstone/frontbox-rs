@@ -1,3 +1,5 @@
+use frontbox_core::prelude::ColorCorrection;
+
 use crate::{DisplayDevice, DisplayMirror, DisplaySize};
 
 /// A display to add to a [`DisplaySystem`](crate::DisplaySystem): its device, the name scene files call it by, and
@@ -14,6 +16,7 @@ pub struct DisplayDefinition {
   pub(crate) device: Box<dyn DisplayDevice>,
   pub(crate) hard_edges: bool,
   pub(crate) mirrors: Vec<Box<dyn DisplayMirror>>,
+  pub(crate) correction: Option<ColorCorrection>,
 }
 
 impl DisplayDefinition {
@@ -22,10 +25,18 @@ impl DisplayDefinition {
     Self {
       name: name.into(),
       size: device.size(),
+      correction: device.correction(),
       device: Box::new(device),
       hard_edges: true,
       mirrors: Vec::new(),
     }
+  }
+
+  /// How its colors are corrected for what it shows, in place of the one its device takes (`Pin2Dmd` takes one named
+  /// "DMD"). Mirrors are shown the frame before correction.
+  pub fn correction(mut self, correction: &ColorCorrection) -> Self {
+    self.correction = Some(correction.clone());
+    self
   }
 
   /// Shape edges partly cover the pixels they pass through, rather than each pixel being in or out. That's smoother on a

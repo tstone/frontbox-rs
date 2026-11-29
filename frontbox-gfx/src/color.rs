@@ -12,8 +12,8 @@ use palette::{FromColor, Hsl, IntoColor, Srgb};
 /// let red = Rgba([255, 0, 0, 255]);
 /// ```
 ///
-/// Or by using a handful of named colors. These are tuned for RGB LEDs rather than matched to their web values: LEDs have
-/// no display gamma and the green diode is the strongest, so green is held back and pastels stay well saturated.
+/// Or by using a handful of named colors. Like every color in a scene, they're sRGB: what they look like in a browser.
+/// Each output's `ColorCorrection` (in `frontbox-core`) makes them look the same on the LEDs and the DMD.
 ///
 /// ```rust
 /// # use frontbox_gfx::prelude::*;
@@ -253,58 +253,58 @@ impl RgbaColor for Rgba<u8> {
     Rgba([255, 255, 0, 255])
   }
   fn pink() -> Self {
-    Rgba([255, 40, 140, 255])
+    Rgba([255, 105, 180, 255])
   }
   fn purple() -> Self {
-    Rgba([120, 0, 255, 255])
+    Rgba([160, 32, 240, 255])
   }
   fn cyan() -> Self {
     Rgba([0, 255, 255, 255])
   }
   fn turquoise() -> Self {
-    Rgba([10, 210, 150, 255])
+    Rgba([64, 224, 208, 255])
   }
   fn magenta() -> Self {
     Rgba([255, 0, 255, 255])
   }
   fn lime() -> Self {
-    Rgba([140, 255, 0, 255])
+    Rgba([150, 255, 0, 255])
   }
   fn orange() -> Self {
-    Rgba([255, 110, 0, 255])
+    Rgba([255, 165, 0, 255])
   }
   fn navy() -> Self {
-    Rgba([0, 10, 120, 255])
+    Rgba([0, 0, 128, 255])
   }
   fn mint() -> Self {
-    Rgba([40, 255, 90, 255])
+    Rgba([100, 240, 160, 255])
   }
   fn amber() -> Self {
-    Rgba([255, 130, 0, 255])
+    Rgba([255, 191, 0, 255])
   }
   fn gold() -> Self {
-    Rgba([255, 155, 0, 255])
+    Rgba([255, 215, 0, 255])
   }
   fn maroon() -> Self {
-    Rgba([130, 0, 18, 255])
+    Rgba([128, 0, 0, 255])
   }
   fn olive() -> Self {
-    Rgba([110, 100, 0, 255])
+    Rgba([128, 128, 0, 255])
   }
   fn bronze() -> Self {
-    Rgba([134, 86, 40, 255])
+    Rgba([205, 127, 50, 255])
   }
   fn coral() -> Self {
-    Rgba([255, 80, 50, 255])
+    Rgba([255, 127, 80, 255])
   }
   fn indigo() -> Self {
-    Rgba([50, 0, 255, 255])
+    Rgba([75, 0, 190, 255])
   }
   fn peach() -> Self {
-    Rgba([255, 105, 60, 255])
+    Rgba([255, 180, 140, 255])
   }
   fn plum() -> Self {
-    Rgba([140, 0, 80, 255])
+    Rgba([142, 69, 133, 255])
   }
 
   fn default() -> Self {
