@@ -1,3 +1,5 @@
+/* Two columns, each scrolling on its own. On a narrow screen (a phone, held at the machine) it's one column that
+   scrolls as a whole, with the controls kept at the top. */
 .color-tab {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 24rem;
@@ -8,10 +10,19 @@
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  min-height: 0;
   padding: 1rem;
+  overflow: auto;
 }
 
-.color-tab button {
+.color-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.color-main button,
+.color-main select {
   padding: 0.3rem 0.75rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -19,19 +30,22 @@
   color: var(--text);
   font: inherit;
   font-size: 0.8125rem;
+}
+
+.color-main button {
   cursor: pointer;
 }
 
-.color-tab button:hover:not(:disabled) {
+.color-main button:hover:not(:disabled) {
   background: var(--surface-hover);
 }
 
-.color-tab button.active {
+.color-main button.active {
   border-color: var(--accent);
   background: var(--surface-selected);
 }
 
-.color-tab button:disabled {
+.color-main button:disabled {
   color: var(--muted);
   cursor: default;
   opacity: 0.6;
@@ -54,13 +68,24 @@
 
 .color-toolbar .compare {
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   touch-action: none;
+}
+
+.pattern-select {
+  display: none;
+}
+
+.current-name {
+  min-width: 0;
 }
 
 /* ---- the reference swatches, as the displays show them ---- */
 
 .reference {
   display: grid;
+  flex: none;
   overflow: hidden;
   border-radius: var(--radius-sm);
   /* the DMD's 4:1 */
@@ -68,30 +93,31 @@
   background: #000;
 }
 
-.color-tab .reference .swatch {
+.color-main .reference .swatch {
   min-width: 0;
+  min-height: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
 }
 
-.color-tab .reference .swatch.current {
+.color-main .reference .swatch.current {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
 .current-swatch {
+  flex: none;
   width: 2rem;
   height: 2rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
 }
 
-.step .match {
+.color-tab .match {
   display: flex;
   align-items: center;
   gap: 0.375rem;
-  margin-left: auto;
   font-size: 0.8125rem;
 }
 
@@ -118,7 +144,9 @@
 /* ---- settings ---- */
 
 .color-settings {
+  min-height: 0;
   padding: 1rem 0;
+  overflow: auto;
   border-left: 1px solid var(--border);
   background: var(--surface);
 }
@@ -144,4 +172,92 @@
 .settings-group .config-row {
   gap: 0.75rem;
   padding: 0.375rem 1rem;
+}
+
+/* ---- narrow screens ---- */
+
+@media (max-width: 760px) {
+  .color-tab {
+    display: block;
+    overflow: auto;
+    /* a stepper pressed near the bottom doesn't drag the page */
+    overscroll-behavior: contain;
+  }
+
+  .color-main {
+    gap: 0.75rem;
+    padding: 0 0.75rem 0.75rem;
+    overflow: visible;
+  }
+
+  .color-controls {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    gap: 0.5rem;
+    margin: 0 -0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+  }
+
+  .pattern-list {
+    display: none;
+  }
+
+  .pattern-select {
+    display: block;
+    width: 100%;
+  }
+
+  /* big enough for a thumb */
+  .color-main button,
+  .color-main select {
+    min-height: 2.5rem;
+    font-size: 0.9375rem;
+  }
+
+  .color-toolbar > button {
+    flex: 1;
+  }
+
+  .step {
+    flex-wrap: nowrap;
+  }
+
+  .step > button {
+    flex: none;
+    width: 3rem;
+  }
+
+  .step .current-name {
+    flex: 1;
+    font-size: 0.875rem;
+  }
+
+  .color-settings {
+    padding: 0.75rem 0;
+    overflow: visible;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+
+  .settings-group .config-row {
+    padding: 0.375rem 0.75rem;
+  }
+
+  .settings-group .pane-title {
+    margin: 0 0.75rem 0.25rem;
+  }
+
+  .settings-group .stepper button {
+    width: 2.5rem;
+    min-height: 2.5rem;
+  }
+
+  .settings-group .stepper input {
+    width: 4rem;
+    /* below 16px, a phone zooms the page in when the field is tapped */
+    font-size: 1rem;
+  }
 }

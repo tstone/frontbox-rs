@@ -120,36 +120,65 @@ export default function ColorTab() {
 
   return (
     <div class="color-tab">
-      <div class="color-main pane">
-        <div class="color-toolbar">
-          <Show when={machinePreviewAvailable()} fallback={<p class="hint">Showing patterns on the machine needs an EditorPreviewSystem in the app.</p>}>
-            <button
-              type="button"
-              classList={{ active: machinePreviewRunning() }}
-              aria-pressed={machinePreviewRunning()}
-              title="Show the pattern on the machine. It only comes on while no game is running."
-              onClick={() => setMachinePreview(!machinePreviewRunning())}
+      <div class="color-main">
+        {/* what's reached for while standing at the machine, kept in view on a phone */}
+        <div class="color-controls">
+          <div class="color-toolbar">
+            <Show
+              when={machinePreviewAvailable()}
+              fallback={<p class="hint">Showing patterns on the machine needs an EditorPreviewSystem in the app.</p>}
             >
-              {machinePreviewRunning() ? 'On machine' : 'Show on machine'}
-            </button>
-          </Show>
-          <CompareButton />
-        </div>
-
-        <div class="pattern-list" role="radiogroup" aria-label="Pattern">
-          <For each={PATTERNS}>
-            {(p, index) => (
               <button
                 type="button"
-                role="radio"
-                aria-checked={p.id === patternId()}
-                classList={{ active: p.id === patternId() }}
-                onClick={() => choose(p.id)}
+                classList={{ active: machinePreviewRunning() }}
+                aria-pressed={machinePreviewRunning()}
+                title="Show the pattern on the machine. It only comes on while no game is running."
+                onClick={() => setMachinePreview(!machinePreviewRunning())}
               >
-                {index() + 1}. {p.label}
+                {machinePreviewRunning() ? 'On machine' : 'Show on machine'}
               </button>
-            )}
-          </For>
+            </Show>
+            <CompareButton />
+          </div>
+
+          <div class="pattern-list" role="radiogroup" aria-label="Pattern">
+            <For each={PATTERNS}>
+              {(p, index) => (
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={p.id === patternId()}
+                  classList={{ active: p.id === patternId() }}
+                  onClick={() => choose(p.id)}
+                >
+                  {index() + 1}. {p.label}
+                </button>
+              )}
+            </For>
+          </div>
+          {/* the same choice in less room, in place of the buttons on a narrow screen */}
+          <select class="pattern-select" aria-label="Pattern" value={patternId()} onChange={(e) => choose(e.currentTarget.value)}>
+            <For each={PATTERNS}>
+              {(p, index) => (
+                <option value={p.id}>
+                  {index() + 1}. {p.label}
+                </option>
+              )}
+            </For>
+          </select>
+
+          <div class="step">
+            <button type="button" aria-label="Previous color" onClick={() => move(-1)}>
+              ◀
+            </button>
+            <span class="current-swatch" style={{ background: css(current().rgb) }} />
+            <span class="current-name">
+              Lights: <strong>{current().name}</strong> <span class="mono muted">{current().rgb.join(', ')}</span>
+            </span>
+            <button type="button" aria-label="Next color" onClick={() => move(1)}>
+              ▶
+            </button>
+          </div>
         </div>
 
         <div class="reference" style={{ 'grid-template-columns': `repeat(${pattern().columns}, minmax(0, 1fr))` }}>
@@ -168,29 +197,17 @@ export default function ColorTab() {
           </For>
         </div>
 
-        <div class="step">
-          <button type="button" aria-label="Previous color" onClick={() => move(-1)}>
-            ◀
-          </button>
-          <span class="current-swatch" style={{ background: css(current().rgb) }} />
-          <span>
-            Lights: <strong>{current().name}</strong> <span class="mono muted">{current().rgb.join(', ')}</span>
-          </span>
-          <button type="button" aria-label="Next color" onClick={() => move(1)}>
-            ▶
-          </button>
-          <label class="match">
-            <input type="checkbox" checked={displaysMatchLights()} onChange={(e) => setDisplaysMatchLights(e.currentTarget.checked)} />
-            Displays show the lights’ color
-          </label>
-        </div>
+        <label class="match">
+          <input type="checkbox" checked={displaysMatchLights()} onChange={(e) => setDisplaysMatchLights(e.currentTarget.checked)} />
+          Displays show the lights’ color
+        </label>
 
         <div class="hint-box">
           <For each={pattern().hint}>{(line) => <p>{line}</p>}</For>
         </div>
       </div>
 
-      <aside class="color-settings pane">
+      <aside class="color-settings">
         <CorrectionSettings />
       </aside>
     </div>
@@ -206,6 +223,7 @@ function CompareButton() {
     sendToMachine({ type: 'SetConfig', key: CORRECTION_TOGGLE, value: { Bool: on } })
   }
   const press = () => {
+    if (held()) return
     setHeld(true)
     set(false)
   }
@@ -223,10 +241,16 @@ function CompareButton() {
       classList={{ active: held() }}
       disabled={!available()}
       title="Hold to see every output uncorrected"
-      onPointerDown={press}
+      onPointerDown={(e) => {
+        // a finger that drifts off the button while held doesn't let go of it
+        e.currentTarget.setPointerCapture(e.pointerId)
+        press()
+      }}
       onPointerUp={release}
-      onPointerLeave={release}
       onPointerCancel={release}
+      onLostPointerCapture={release}
+      // a long press on a phone would otherwise open a menu
+      onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => e.key === ' ' && !e.repeat && press()}
       onKeyUp={(e) => e.key === ' ' && release()}
     >
@@ -235,7 +259,10 @@ function CompareButton() {
   )
 }
 
-/** Each correction's settings, and the DMD's, grouped by the correction's name */
+/**
+ * Each correction's settings, and the DMD's, grouped by the correction's name. Sections and rows are keyed by name and
+ * config key, so a changed value updates its row in place rather than building the list again.
+ */
 function CorrectionSettings() {
   const groups = createMemo(() => {
     const byName = new Map<string, ConfigView[]>()
@@ -253,43 +280,57 @@ function CorrectionSettings() {
       return at === -1 ? CORRECTION_ORDER.length + DMD_SETTINGS.indexOf(config.key) : at
     }
     const first = ['Lights', 'DMD']
-    return [...byName.entries()]
-      .sort(([a], [b]) => (first.indexOf(b) - first.indexOf(a)) || a.localeCompare(b))
-      .map(([name, configs]) => ({ name, configs: configs.sort((a, b) => rank(a) - rank(b)) }))
+    return new Map(
+      [...byName.entries()]
+        .sort(([a], [b]) => first.indexOf(b) - first.indexOf(a) || a.localeCompare(b))
+        .map(([name, configs]) => [name, configs.sort((a, b) => rank(a) - rank(b)).map((config) => config.key)]),
+    )
   })
-  const toggle = () => machine.configs[CORRECTION_TOGGLE] as ConfigView | undefined
+  // strings, so `For` keeps each section and row while only values change
+  const names = createMemo(() => [...groups().keys()], undefined, { equals: sameList })
 
   return (
     <>
-      <Show when={toggle()}>{(config) => <SettingsGroup name="All outputs" configs={[config()]} />}</Show>
-      <For each={groups()} fallback={<p class="hint">No color corrections in use yet.</p>}>
-        {(group) => <SettingsGroup name={group.name} configs={group.configs} />}
+      <Show when={CORRECTION_TOGGLE in machine.configs}>
+        <SettingsGroup name="All outputs" keys={[CORRECTION_TOGGLE]} />
+      </Show>
+      <For each={names()} fallback={<p class="hint">No color corrections in use yet.</p>}>
+        {(name) => {
+          const keys = createMemo(() => groups().get(name) ?? [], undefined, { equals: sameList })
+          return <SettingsGroup name={name} keys={keys()} />
+        }}
       </For>
     </>
   )
 }
 
-function SettingsGroup(props: { name: string; configs: ConfigView[] }) {
+function SettingsGroup(props: { name: string; keys: string[] }) {
   return (
     <section class="settings-group">
       <h3 class="pane-title">{props.name}</h3>
       <ol>
-        <For each={props.configs}>
-          {(config) => (
-            <li class="config-row" title={config.desc}>
-              <div class="about">
-                <span class="label">{config.label}</span>
-              </div>
-              <div class="control">
-                <ConfigControl config={config} />
-              </div>
-            </li>
+        <For each={props.keys}>
+          {(key) => (
+            <Show when={machine.configs[key]}>
+              {(config) => (
+                <li class="config-row" title={config().desc}>
+                  <div class="about">
+                    <span class="label">{config().label}</span>
+                  </div>
+                  <div class="control">
+                    <ConfigControl config={config()} />
+                  </div>
+                </li>
+              )}
+            </Show>
           )}
         </For>
       </ol>
     </section>
   )
 }
+
+const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((item, index) => item === b[index])
 
 const css = ([r, g, b]: Rgb) => `rgb(${r}, ${g}, ${b})`
 const num = (value: number) => value.toFixed(3)
