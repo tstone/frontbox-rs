@@ -2621,3 +2621,72 @@ fn polar_runs_the_fill_from_its_center_out_to_the_shorter_sides() {
   assert_eq!(at(12.5, 0.0), at(0.0, -12.5));
   assert_ne!(at(12.5, 0.0), at(20.0, 0.0));
 }
+
+/// The color at `x` across the middle of a layer over the whole viewport, filled with an image 2 by 1, red then blue,
+/// stretched over it and put on a prism's face
+fn on_prism(turn: f32, faces: f32, x: f32) -> Rgba<u8> {
+  let mut assets = Assets::new();
+  let halves = image::RgbaImage::from_fn(2, 1, |x, _| if x == 0 { RED } else { BLUE });
+  assets.insert_picture("halves.png", Picture::new(halves));
+  let fill = Fill::new(FillNode::image("halves.png")).transform(Transform::Prism {
+    turn: turn.into(),
+    faces: faces.into(),
+  });
+  let scene = Scene::new(Surface::Area, vec![Layer::new(fill)]);
+  let variables = Variables::new();
+  let frame = LayerFrame {
+    time: 0.0,
+    playback_seed: 0,
+    variables: &variables,
+    assets: &assets,
+    size: SIZE,
+    surface: Surface::Area,
+    visits: None,
+    timing: None,
+    defaults: no_variables(),
+    values: no_values(),
+    modulators: no_modulators(),
+    regions: no_regions(),
+  };
+  scene.sample(&Sample::new(Vec2::new(x, 25.0), 0.0), &frame)
+}
+
+#[test]
+fn a_prism_face_turned_to_the_front_is_the_fill_as_it_is() {
+  assert_eq!(on_prism(0.0, 4.0, 25.0), RED);
+  assert_eq!(on_prism(0.0, 4.0, 75.0), BLUE);
+}
+
+#[test]
+fn a_turned_prism_face_narrows_toward_the_side_its_turned_to() {
+  const CLEAR: Rgba<u8> = Rgba([0, 0, 0, 0]);
+  // with 4 faces, the face is half its width from the axis, so turned 60 degrees it spans 68.3 to 118.3 of the 100
+  // across, from its middle at 93.3
+  assert_eq!(on_prism(60.0, 4.0, 60.0), CLEAR);
+  assert_eq!(on_prism(60.0, 4.0, 80.0), RED);
+  assert_eq!(on_prism(60.0, 4.0, 95.0), BLUE);
+  // and the other way, turned -60, it spans -18.3 to 31.7
+  assert_eq!(on_prism(-60.0, 4.0, 5.0), RED);
+  assert_eq!(on_prism(-60.0, 4.0, 20.0), BLUE);
+  assert_eq!(on_prism(-60.0, 4.0, 40.0), CLEAR);
+}
+
+#[test]
+fn a_prism_face_turned_edge_on_or_away_is_gone() {
+  const CLEAR: Rgba<u8> = Rgba([0, 0, 0, 0]);
+  for turn in [90.0, 135.0, -100.0] {
+    for x in [5.0, 50.0, 95.0] {
+      assert_eq!(on_prism(turn, 4.0, x), CLEAR, "{turn} at {x}");
+    }
+  }
+}
+
+#[test]
+fn a_two_faced_prism_is_a_card_turning_about_its_middle() {
+  const CLEAR: Rgba<u8> = Rgba([0, 0, 0, 0]);
+  // turned 60, half its width is seen, from 25 to 75
+  assert_eq!(on_prism(60.0, 2.0, 10.0), CLEAR);
+  assert_eq!(on_prism(60.0, 2.0, 30.0), RED);
+  assert_eq!(on_prism(60.0, 2.0, 60.0), BLUE);
+  assert_eq!(on_prism(60.0, 2.0, 90.0), CLEAR);
+}

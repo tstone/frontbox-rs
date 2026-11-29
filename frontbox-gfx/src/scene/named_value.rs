@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
-use crate::scene::{Color, Inputs, Prop, VariableType};
+use crate::scene::{Color, Env, Inputs, Prop, Value, VariableType};
 
 /// A scene's named values, by name
 pub type Values = BTreeMap<String, NamedValue>;
@@ -52,6 +52,18 @@ impl NamedValue {
       Self::Color(prop) => prop.is_animated(),
       Self::Bool(prop) => prop.is_animated(),
       Self::Int(_) | Self::Text(_) => false,
+    }
+  }
+
+  /// What it is in `env`, as a variable would hold it
+  pub(crate) fn value(&self, env: &Env) -> Value {
+    match self {
+      Self::Float(prop) => Value::Float(prop.resolve(env)),
+      Self::Vec2(prop) => Value::Vec2(prop.resolve(env)),
+      Self::Color(prop) => Value::Color(prop.resolve(env)),
+      Self::Int(value) => Value::Int(*value),
+      Self::Text(text) => Value::Text(text.clone()),
+      Self::Bool(prop) => Value::Bool(prop.resolve(env)),
     }
   }
 

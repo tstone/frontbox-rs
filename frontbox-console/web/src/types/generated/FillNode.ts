@@ -77,4 +77,13 @@ name: string, rows: number, columns: number,
  * Which sprite, counting across each row from the top left, 0 if not set. Truncated to a whole number like an
  * `Image`'s frame, and clamped to the last sprite.
  */
-sprite?: Prop<number>, size?: ImageSize, } } | { "External": { generator: string, settings?: { [key in string]: Prop<number> }, size?: ImageSize, } };
+sprite?: Prop<number>, size?: ImageSize, } } | { "External": { generator: string, settings?: { [key in string]: Prop<number> }, size?: ImageSize, } } | { "Scene": { name: string, width: number, height: number, 
+/**
+ * Seconds into it when this scene starts. 0 if not set, to start the two together.
+ */
+start?: Prop<number>, 
+/**
+ * Its variables, each set to one of this scene's by name: `{"color": "page_color"}` sets its `color` to this
+ * scene's `page_color`. One left out is at its default.
+ */
+variables?: { [key in string]: string }, size?: ImageSize, } };

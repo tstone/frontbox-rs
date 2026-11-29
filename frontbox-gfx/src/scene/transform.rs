@@ -12,7 +12,7 @@ const MAX_COPIES: f32 = 360.0;
 /// `Mirror`, `Revolve`, `Bisect`, `Shift`, `Bulge`, and `Round` are for shapes. Their `center` is in the space the
 /// transforms before them put the shape in, and the transforms after them apply to everything they leave, so
 /// `[Revolve(..), Translate(..)]` moves every copy. A sweep follows only the shape itself, and a fill ignores them.
-/// `Warp` and `Polar` are for fills, and a shape ignores them. `Repeat` is for both.
+/// `Warp`, `Polar`, and `Prism` are for fills, and a shape ignores them. `Repeat` is for both.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Transform {
@@ -106,6 +106,18 @@ pub enum Transform {
   ///
   /// In RON: `Polar()`
   Polar {},
+  /// Puts the fill on one face of a prism standing upright, and turns the prism `turn` degrees around its upright axis:
+  /// positive turns the face to the right, as seen from the front. A prism of `faces` sides has its next face at
+  /// `360 / faces` degrees, so two layers turned that far apart are neighboring faces: with 4, at 0 and -90, turning
+  /// both by 90 brings the second face round to the front as the first goes off to the right. 2 is a flat card.
+  ///
+  /// Seen straight on, without perspective, so a face narrows as it turns and is gone edge-on. Where it's turned away
+  /// or out of the way, the fill is read from far outside its unit box, where an image or a `Scene` fill is clear.
+  /// Shading a turning face is an adjust's to do, such as a `Brightness` keyframed with the turn.
+  Prism {
+    turn: Prop<f32>,
+    faces: Prop<f32>,
+  },
 }
 
 impl Transform {
@@ -154,7 +166,8 @@ impl Transform {
       | Self::Round(_)
       // they bend the fill between the affines on either side of them, as `bend` says
       | Self::Warp { .. }
-      | Self::Polar {} => Affine2::IDENTITY,
+      | Self::Polar {}
+      | Self::Prism { .. } => Affine2::IDENTITY,
     }
   }
 
@@ -301,6 +314,15 @@ impl Transform {
       })),
       Self::Repeat(_) => self.repeat(env).map(|size| Bend::Repeat { center, size }),
       Self::Polar {} => Some(Bend::Polar { center, unit_box }),
+      Self::Prism { turn, faces } => {
+        let faces = faces.resolve(env).max(2.0);
+        Some(Bend::Prism {
+          center,
+          turn: turn.resolve(env).to_radians(),
+          // how far a face is from the axis, for faces 1 across. Flat for 2, which `tan` takes to almost nothing.
+          depth: 0.5 / (std::f32::consts::PI / faces).tan(),
+        })
+      }
       _ => None,
     }
   }
@@ -317,6 +339,7 @@ impl Transform {
     match self {
       Self::Translate(prop) | Self::Repeat(prop) => prop.is_animated(),
       Self::Polar {} => false,
+      Self::Prism { turn, faces } => turn.is_animated() || faces.is_animated(),
       Self::Bulge(prop) | Self::Round(prop) => prop.is_animated(),
       Self::Rotate(Rotation { degrees, anchor }) => degrees.is_animated() || anchor.is_animated(),
       Self::Scale(Scaling { amount, anchor }) => amount.is_animated() || anchor.is_animated(),
@@ -345,6 +368,9 @@ impl Transform {
     match self {
       Self::Translate(prop) | Self::Repeat(prop) => prop.read_inputs(inputs),
       Self::Polar {} => {}
+      Self::Prism { turn, faces } => [turn, faces]
+        .iter()
+        .for_each(|prop| prop.read_inputs(inputs)),
       Self::Bulge(prop) | Self::Round(prop) => prop.read_inputs(inputs),
       Self::Rotate(Rotation { degrees, anchor }) => {
         degrees.read_inputs(inputs);
@@ -540,6 +566,12 @@ pub(crate) enum Bend {
     center: Vec2,
     unit_box: Vec2,
   },
+  /// A face of a prism around an upright axis through `center`, turned `turn` radians, `depth` from the axis
+  Prism {
+    center: Vec2,
+    turn: f32,
+    depth: f32,
+  },
 }
 
 impl Bend {
@@ -562,9 +594,25 @@ impl Bend {
         let around = ((from.y as f64).atan2(from.x as f64) / std::f64::consts::TAU).rem_euclid(1.0);
         *center + Vec2::new(around as f32 - 0.5, from.length() / reach - 0.5)
       }
+      Self::Prism {
+        center,
+        turn,
+        depth,
+      } => {
+        // a point `across` the face is seen at `across * cos + depth * sin` from the axis, so this undoes that
+        let (sin, cos) = turn.sin_cos();
+        if cos <= 1e-4 {
+          return Vec2::splat(FAR_AWAY);
+        }
+        let across = (p.x - center.x - depth * sin) / cos;
+        Vec2::new(center.x + across, p.y)
+      }
     }
   }
 }
+
+/// Where a bend reads a point that's nowhere on the fill, far outside its unit box
+const FAR_AWAY: f32 = 1e6;
 
 /// `offset` from the middle of a tile, moved by whole tiles of `size` into the one at 0. As it is if `size` is 0.
 fn nearest_tile(offset: f32, size: f32) -> f32 {

@@ -207,6 +207,26 @@ impl<'a> Env<'a> {
     self.variables.get(name).or_else(|| self.defaults.get(name))
   }
 
+  /// A variable's value, and for one that points at a named value, what that named value is now. `None` if there's no
+  /// such variable, or it points at no named value.
+  pub(crate) fn variable_value(&self, name: &str) -> Option<Value> {
+    match self.variable(name)? {
+      Value::Named(named) => {
+        let (named, env) = self.named(named)?;
+        Some(named.value(&env))
+      }
+      value => Some(value.clone()),
+    }
+  }
+
+  /// Seconds since the scene started: every cycle played before this one, and the time into this one. 0 for a static
+  /// scene.
+  pub(crate) fn elapsed(&self) -> f32 {
+    self.timing.map_or(0.0, |timing| {
+      self.cycle as f32 * timing.duration + self.time
+    })
+  }
+
   /// A named value, and the environment to resolve its prop in. `None` if there's none by that name, or if values have
   /// pointed at each other too many times over to be going anywhere.
   pub(crate) fn named(&self, name: &str) -> Option<(&'a NamedValue, Env<'a>)> {

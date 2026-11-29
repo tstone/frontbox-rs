@@ -1,4 +1,4 @@
-- Display: Carousel primitive for menus and selection and such
+- Display: Carousel primitive for menus and selection and such, in a new `frontbox-widgets` crate: pages in a `Scene` fill, turned between with a `Prism` transform
 - Review implementations that are DMD-specific and identify if they can be split into system/presenter
 - General purpose Jukebox that both handles music in-game and plays tracks as an entertainment activity (or music tracks are resources)
 - ShotSystem which is a generalized system to handle emitting an event on shot hit (re-roll delay/dedupe, multi-entrance, optional hit scene)
@@ -21,7 +21,7 @@
 - Cooperative game management
 - DMD: brightness as an operator config, applied in the output.
 - Menu: implement remaining menu sounds
-- Scene transitions (cut, cross-fade, wipe, push) between two playbacks. First version drives opacity or a mask on both; with nested scenes, a transition is a scene with two slots.
+- Scene transitions (cut, cross-fade, wipe, push) between two playbacks. A `Scene` fill draws one scene inside another, so a transition is a scene with two of them.
 - Menu: ease left/right between sections (a scene transition, see above)
 - Sound: music loop point support
 - Proper BPM sync between music+scenes: a playback clock that follows music

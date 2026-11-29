@@ -197,6 +197,30 @@ pub enum FillNode {
     #[cfg_attr(feature = "ts", ts(as = "Option<ImageSize>", optional))]
     size: ImageSize,
   },
+  /// Another scene, by its name in the scene's [`Assets`](crate::scene::Assets): for a game, its path within the
+  /// content folder. Its display layers are drawn as they would be on a display `width` by `height`, and that image is
+  /// drawn like an `Image`, whose `Native` size is those pixels. Its light and sound layers aren't played. Empty draws
+  /// nothing, for a scene not chosen yet.
+  ///
+  /// It plays along with this scene, from `start` seconds into it when this one starts. Its clock runs on this one's,
+  /// so this scene needs a timing for it to move, and while this one holds at its end, it holds too.
+  Scene {
+    name: String,
+    width: u32,
+    height: u32,
+    /// Seconds into it when this scene starts. 0 if not set, to start the two together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    start: Option<Prop<f32>>,
+    /// Its variables, each set to one of this scene's by name: `{"color": "page_color"}` sets its `color` to this
+    /// scene's `page_color`. One left out is at its default.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<BTreeMap<String, String>>", optional))]
+    variables: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "ImageSize::is_stretch")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<ImageSize>", optional))]
+    size: ImageSize,
+  },
 }
 
 /// A gradient color stop
@@ -317,6 +341,8 @@ impl FillNode {
       Self::Image { frame, .. } => frame.as_ref().is_some_and(Prop::is_animated),
       Self::Spritesheet { sprite, .. } => sprite.as_ref().is_some_and(Prop::is_animated),
       Self::External { settings, .. } => settings.values().any(Prop::is_animated),
+      // its clock runs on this scene's
+      Self::Scene { .. } => true,
     }
   }
 
@@ -353,12 +379,28 @@ impl FillNode {
       Self::External { settings, .. } => settings
         .values()
         .for_each(|setting| setting.read_inputs(inputs)),
+      Self::Scene {
+        start, variables, ..
+      } => {
+        start.iter().for_each(|start| start.read_inputs(inputs));
+        variables
+          .values()
+          .for_each(|variable| inputs.passed(variable));
+      }
     }
   }
 
   pub(crate) fn image_name(&self) -> Option<&str> {
     match self {
       Self::Image { name, .. } | Self::Spritesheet { name, .. } if !name.is_empty() => Some(name),
+      _ => None,
+    }
+  }
+
+  /// The name of the scene it draws, for a scene fill that has one chosen
+  pub fn scene_name(&self) -> Option<&str> {
+    match self {
+      Self::Scene { name, .. } if !name.is_empty() => Some(name),
       _ => None,
     }
   }
@@ -466,6 +508,33 @@ impl FillNode {
         ResolvedFillNode::Generated {
           picture,
           scale: size.scale(unit_box, pixels),
+        }
+      }
+      Self::Scene {
+        name,
+        width,
+        height,
+        start,
+        variables,
+        size,
+      } => {
+        let picture = env.assets.scene(name).map(|loaded| {
+          let start = start.as_ref().map_or(0.0, |start| start.resolve(env));
+          let passed = variables
+            .iter()
+            .filter_map(|(inner, outer)| Some((inner.clone(), env.variable_value(outer)?)))
+            .collect();
+          loaded.draw(
+            *width,
+            *height,
+            start + env.elapsed(),
+            env.playback_seed,
+            passed,
+          )
+        });
+        ResolvedFillNode::Generated {
+          picture,
+          scale: size.scale(unit_box, Vec2::new(*width as f32, *height as f32)),
         }
       }
     }

@@ -6,9 +6,11 @@ use std::sync::Arc;
 use frontbox_core::prelude::*;
 use frontbox_gfx::scene::{
   Analysis, Assets, EnvelopeContent, FONT_EXTENSIONS, Font, GeneratorError, IMAGE_EXTENSIONS,
-  ImageGenerator, Layer, LayerGeneratorError, LoadedGenerator, LoadedImageGenerator, Picture,
-  SOUND_EXTENSIONS, ShapeGenerator, file,
+  ImageGenerator, Layer, LayerGeneratorError, LoadedGenerator, LoadedImageGenerator, LoadedScene,
+  Picture, SOUND_EXTENSIONS, ShapeGenerator, file,
 };
+
+use crate::{OpenError, Scene};
 
 /// Scenes, as each one's source: its `.scene` file's text, not parsed, so a broken file can still be read and fixed.
 /// [`Scene::open`](crate::Scene::open) reads one to play.
@@ -151,12 +153,14 @@ impl Resource for ImageGenerators {
   const NAME: &'static str = "image generator";
 }
 
-/// The images, fonts, and shape and image generators `layers` draw, from `resources`. Each layer comes with its index among the
-/// scene's layers, to name it by in errors. A missing one is an error here, rather than a layer silently drawing
-/// nothing, as is a setting its generator doesn't have.
+/// The images, fonts, shape and image generators, and scenes `layers` draw, from `resources`. Each layer comes with its
+/// index among the scene's layers, to name it by in errors. A missing one is an error here, rather than a layer silently
+/// drawing nothing, as is a setting its generator doesn't have. `opening` is the scenes already being opened, each inside
+/// the one before, so a scene that ends up drawing itself is an error rather than opening forever.
 pub(crate) fn assets_for<'a>(
   resources: &Resources,
   layers: impl IntoIterator<Item = (usize, &'a Layer)>,
+  opening: &[&str],
 ) -> Result<Assets, LayerAssetError> {
   let mut assets = Assets::new();
   for (index, layer) in layers {
@@ -192,6 +196,15 @@ pub(crate) fn assets_for<'a>(
       if let Some(loaded) = LoadedImageGenerator::for_fill(generator, &fill.base) {
         assets.insert_image_generator(name, loaded.map_err(|error| failed(error.into()))?);
       }
+    }
+    for name in layer.scene_names() {
+      if opening.contains(&name) {
+        return Err(failed(AssetError::DrawsItself(name.into())));
+      }
+      let within: Vec<&str> = opening.iter().copied().chain([name]).collect();
+      let scene = Scene::open_within(resources, name, &within)
+        .map_err(|error| failed(AssetError::Scene(Box::new(error))))?;
+      assets.insert_scene(name, LoadedScene::new(Arc::new(scene)));
     }
   }
   Ok(assets)
@@ -239,6 +252,10 @@ pub enum AssetError {
   Resources(ResourceError),
   /// Its shape or image generator can't be used as the scene does
   Generator(GeneratorError),
+  /// A scene it draws inside it couldn't be opened
+  Scene(Box<OpenError>),
+  /// The scene it draws, by name, draws the scene being opened, or draws one that does, so it would draw itself forever
+  DrawsItself(String),
 }
 
 impl fmt::Display for AssetError {
@@ -246,6 +263,10 @@ impl fmt::Display for AssetError {
     match self {
       Self::Resources(error) => error.fmt(f),
       Self::Generator(error) => error.fmt(f),
+      Self::Scene(error) => error.fmt(f),
+      Self::DrawsItself(name) => {
+        write!(f, "scene \"{name}\" draws itself, inside a scene it draws")
+      }
     }
   }
 }
@@ -317,7 +338,7 @@ mod tests {
   }
 
   fn load(resources: &Resources, layer: &Layer) -> Result<Assets, LayerAssetError> {
-    assets_for(resources, [(0, layer)])
+    assets_for(resources, [(0, layer)], &[])
   }
 
   #[test]

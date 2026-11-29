@@ -2,13 +2,13 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
 use crate::scene::{
-  EnvelopeKey, Font, LoadedGenerator, LoadedImageGenerator, Picture, PreparedEnvelope,
+  EnvelopeKey, Font, LoadedGenerator, LoadedImageGenerator, LoadedScene, Picture, PreparedEnvelope,
 };
 
 static NONE: LazyLock<Assets> = LazyLock::new(Assets::default);
 
-/// Decoded images, loaded fonts, and shape and image generators by name, and prepared external envelopes, passed to
-/// sampling through [`LayerFrame::assets`](crate::scene::LayerFrame::assets)
+/// Decoded images, loaded fonts, shape and image generators, and the scenes drawn inside a scene, by name, and prepared
+/// external envelopes, passed to sampling through [`LayerFrame::assets`](crate::scene::LayerFrame::assets)
 ///
 /// Scenes refer to images, fonts, and generators by name only. Whatever loads a scene builds this for its layers, from
 /// [`Layer::image_names`](crate::scene::Layer::image_names), [`Layer::font_names`](crate::scene::Layer::font_names),
@@ -21,6 +21,7 @@ pub struct Assets {
   fonts: HashMap<String, Font>,
   generators: HashMap<String, LoadedGenerator>,
   image_generators: HashMap<String, LoadedImageGenerator>,
+  scenes: HashMap<String, LoadedScene>,
   envelopes: HashMap<EnvelopeKey, Arc<PreparedEnvelope>>,
 }
 
@@ -54,6 +55,10 @@ impl Assets {
     self.image_generators.insert(name.into(), generator);
   }
 
+  pub fn insert_scene(&mut self, name: impl Into<String>, scene: LoadedScene) {
+    self.scenes.insert(name.into(), scene);
+  }
+
   pub fn insert_envelope(&mut self, key: EnvelopeKey, envelope: impl Into<Arc<PreparedEnvelope>>) {
     self.envelopes.insert(key, envelope.into());
   }
@@ -72,6 +77,10 @@ impl Assets {
 
   pub fn image_generator(&self, name: &str) -> Option<&LoadedImageGenerator> {
     self.image_generators.get(name)
+  }
+
+  pub fn scene(&self, name: &str) -> Option<&LoadedScene> {
+    self.scenes.get(name)
   }
 
   pub fn envelope(&self, key: &EnvelopeKey) -> Option<&PreparedEnvelope> {

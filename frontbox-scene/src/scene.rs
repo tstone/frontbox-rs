@@ -92,13 +92,22 @@ impl Scene {
   /// it ahead of time rather than in a tick: in a system's `on_spawn` from `ctx.resources`, or while the app is built
   /// from [`App::resources`], once everything the scene names has been added.
   pub fn open(resources: &Resources, name: &str) -> Result<Self, OpenError> {
+    Self::open_within(resources, name, &[name])
+  }
+
+  /// As [`Self::open`], for a scene drawn inside the scenes `opening`, each inside the one before, ending with this one
+  pub(crate) fn open_within(
+    resources: &Resources,
+    name: &str,
+    opening: &[&str],
+  ) -> Result<Self, OpenError> {
     let source = resources.get::<Scenes>(name).map_err(OpenError::File)?;
     let scene = Self::load(&source).map_err(|error| OpenError::Format {
       name: name.into(),
       error,
     })?;
     scene
-      .with_assets(resources)
+      .with_assets_within(resources, opening)
       .map_err(|error| OpenError::Assets {
         name: name.into(),
         error,
@@ -284,20 +293,30 @@ impl Scene {
     sound_starts(starts)
   }
 
-  /// Loads the images, fonts, and shape generators its layers draw from `resources`, and prepares the external envelopes
-  /// they follow from the sounds of its sound layers. A layer whose image, font, generator, or sound is missing is an
-  /// error, rather than one that silently draws nothing, as is a sweep following a generator with no path. That reads and decodes files, so do it ahead of time rather than in a tick.
+  /// Loads the images, fonts, shape generators, and scenes its layers draw from `resources`, and prepares the external
+  /// envelopes they follow from the sounds of its sound layers. A layer whose image, font, generator, scene, or sound is
+  /// missing is an error, rather than one that silently draws nothing, as is a sweep following a generator with no path.
+  /// That reads and decodes files, so do it ahead of time rather than in a tick.
   ///
   /// An envelope following a sound layer the scene doesn't have is left out, to rest at its spread's default.
   /// [`Scene::check`] reports it.
-  pub fn with_assets(mut self, resources: &Resources) -> Result<Self, LayerAssetError> {
+  pub fn with_assets(self, resources: &Resources) -> Result<Self, LayerAssetError> {
+    self.with_assets_within(resources, &[])
+  }
+
+  /// As [`Self::with_assets`], inside the scenes `opening`, each inside the one before
+  fn with_assets_within(
+    mut self,
+    resources: &Resources,
+    opening: &[&str],
+  ) -> Result<Self, LayerAssetError> {
     let drawn: Vec<_> = self
       .layers
       .iter()
       .enumerate()
       .filter_map(|(index, layer)| Some((index, layer.layer()?)))
       .collect();
-    let mut assets = assets_for(resources, drawn.iter().copied())?;
+    let mut assets = assets_for(resources, drawn.iter().copied(), opening)?;
     for key in self.inputs().envelopes {
       let EnvelopeSource::Sound { layer, analysis } = &key.source;
       let Some((index, sound)) = self.sound_layer(layer) else {

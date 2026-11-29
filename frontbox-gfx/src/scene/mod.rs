@@ -56,6 +56,7 @@
 //!   up to what uses this crate: frontbox-scene loads them from the app's resources.
 //! - [`ShapeGenerator`] -- Outlines made by the app's code, for shapes too involved to build from the base shapes
 //! - [`ImageGenerator`] -- Images made by the app's code, for pictures too involved to build from layers
+//! - [`NestedScene`] -- Another scene drawn inside one, through a [`FillNode::Scene`]. frontbox-scene draws it.
 
 mod animatable;
 mod assets;
@@ -79,6 +80,7 @@ mod layer;
 mod layer_tests;
 mod modulated;
 mod named_value;
+mod nested_scene;
 mod node;
 mod noise;
 mod prop;
@@ -123,6 +125,7 @@ pub use keyframes::*;
 pub use layer::*;
 pub use modulated::*;
 pub use named_value::*;
+pub use nested_scene::*;
 pub use node::*;
 pub use noise::NoiseStyle;
 pub use prop::*;

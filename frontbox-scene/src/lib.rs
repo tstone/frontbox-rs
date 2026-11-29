@@ -36,6 +36,7 @@
 
 mod behind;
 mod moment;
+mod nested;
 mod playable_scene;
 mod playback;
 mod resources;

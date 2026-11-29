@@ -760,6 +760,8 @@ function propUses(scene: Lens<Scene>, surfaces: LayerSurfaces = () => null) {
       use(field(variant(base, 'Spritesheet'), 'sprite'), `${label} · Sprite`, frameRanges(rows * columns))
     } else if ('External' in current) {
       imageGeneratorProps(base, surface).forEach((prop) => use(prop.lens, `${label} · ${prop.label}`, prop.ranges))
+    } else if ('Scene' in current && current.Scene.start) {
+      use(field(variant(base, 'Scene'), 'start'), `${label} · Start`, both(SCENE_START))
     }
     const adjust = orEmpty(field(lens, 'adjust'))
     adjust.get().forEach((current, i) => {
@@ -1294,6 +1296,12 @@ export const BULGE: Range = { min: -1, max: 1, step: 0.01, rest: 0 }
 export const SHIFT: Range = { min: -1, max: 1, step: 0.01, rest: 0 }
 /** How far a warp pushes, as a share of the region's shorter side */
 export const WARP_AMOUNT: Range = { min: 0, max: 0.5, step: 0.01, rest: 0.05 }
+/** Seconds into the scene a scene fill draws when the scene it's in starts */
+export const SCENE_START: Range = { min: 0, max: 60, step: 0.1, rest: 0 }
+/** Degrees a prism turns its face, from the far side one way round to the other */
+export const PRISM_TURN: Range = { min: -180, max: 180, step: 1, rest: 0 }
+/** How many faces a prism has, 2 for a flat card */
+export const PRISM_FACES: Range = { min: 2, max: 12, step: 1, rest: 4 }
 /** How far a chevron's point rises, and how far up its notch reaches, as a share of its height */
 export const NOTCH: Range = { ...UNIT, rest: 0.5 }
 /** How wide a star's legs are where they meet, as a fraction of its radius. It rests at 2·tan(18°), where a 5-legged
@@ -1403,6 +1411,13 @@ export function transformProps(transform: Lens<Transform>, surface: Surface, spa
       propField('amount', 'Amount', WARP_AMOUNT.rest!, both(WARP_AMOUNT), field(warp, 'amount')),
       propField('scale', 'Scale', NOISE_SCALE.rest!, both(NOISE_SCALE), field(warp, 'scale')),
       propField('evolution', 'Evolution', 0, both(EVOLUTION), field(warp, 'evolution')),
+    ]
+  }
+  if ('Prism' in current) {
+    const prism = variant(transform as Lens<Extract<Transform, { Prism: unknown }>>, 'Prism')
+    return [
+      propField('turn', 'Turn', PRISM_TURN.rest!, both(PRISM_TURN), field(prism, 'turn')),
+      propField('faces', 'Faces', PRISM_FACES.rest!, both(PRISM_FACES), field(prism, 'faces')),
     ]
   }
   const center = (lens: Lens<unknown>) => propField('center', 'Center', [0, 0], pointRanges(surface), lens)

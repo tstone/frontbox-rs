@@ -58,6 +58,7 @@ import {
   EVOLUTION,
   NOISE_SCALE,
   CELL_JITTER,
+  SCENE_START,
   type DrawnValueKind,
   type LayerSurfaces,
   type AdjustKind,
@@ -184,7 +185,7 @@ export const WANDERING: AlgorithmKind[] = ['BreadthFirst', 'Dijkstra', 'Shortest
 export const BY_DISTANCE: AlgorithmKind[] = ['Dijkstra', 'ShortestPath', 'FanOut', 'Growth']
 export const algorithmKind = (algorithm: TraversalAlgorithm) => (typeof algorithm === 'string' ? algorithm : Object.keys(algorithm)[0]) as AlgorithmKind
 
-export const TRANSFORM_LABELS = { Translate: 'Translate', Rotate: 'Rotate', Scale: 'Scale', Fit: 'Fit to traversal', Mirror: 'Mirror', Revolve: 'Revolve', Bisect: 'Bisect', Shift: 'Shift', Bulge: 'Bulge', Round: 'Round corners', Warp: 'Warp', Repeat: 'Repeat', Polar: 'Polar' }
+export const TRANSFORM_LABELS = { Translate: 'Translate', Rotate: 'Rotate', Scale: 'Scale', Fit: 'Fit to traversal', Mirror: 'Mirror', Revolve: 'Revolve', Bisect: 'Bisect', Shift: 'Shift', Bulge: 'Bulge', Round: 'Round corners', Warp: 'Warp', Repeat: 'Repeat', Polar: 'Polar', Prism: 'Prism' }
 export type TransformKind = keyof typeof TRANSFORM_LABELS
 export const transformKind = (transform: Transform) => Object.keys(transform)[0] as TransformKind
 
@@ -441,7 +442,7 @@ function modifierNodes(id: string, transforms: Lens<Transform[]>, space: Transfo
     const place = { list: transforms as Lens<unknown[]>, listId: transformList, index }
     const kind = transformKind(transform)
     if (kind === 'Fit') return { id: transformId, label: TRANSFORM_LABELS.Fit, kind: 'fit', lens, value: transform, place }
-    if (kind === 'Mirror' || kind === 'Revolve' || kind === 'Bisect' || kind === 'Shift' || kind === 'Rotate' || kind === 'Scale' || kind === 'Warp' || kind === 'Polar') {
+    if (kind === 'Mirror' || kind === 'Revolve' || kind === 'Bisect' || kind === 'Shift' || kind === 'Rotate' || kind === 'Scale' || kind === 'Warp' || kind === 'Polar' || kind === 'Prism') {
       const children = transformProps(lens, surface, space).map(({ key, label, fallback, lens: propLens, ranges }) => {
         const anchorOf = key === 'anchor' && shape ? { shape, index } : undefined
         return propNode(`${transformId}/${key}`, label, { lens: propLens, variableName: `${kind.toLowerCase()}_${key}`, fallback, ranges, anchorOf }, surface)
@@ -540,6 +541,10 @@ function fillNode(id: string, lens: Lens<Fill>, surface: Surface): ConfigNode {
     const spriteLens = orElse(field(variant(base, 'Spritesheet'), 'sprite'), { Fixed: 0 })
     own.push(propNode(`${id}/sprite`, 'Sprite', { lens: spriteLens as Lens<Prop<SceneValue>>, variableName: 'sprite', fallback: 0, ranges: frameRanges(rows * columns) }, surface))
   }
+  if ('Scene' in current) {
+    const startLens = orElse(field(variant(base, 'Scene'), 'start'), { Fixed: 0 })
+    own.push(propNode(`${id}/start`, 'Start', { lens: startLens as Lens<Prop<SceneValue>>, variableName: 'scene_start', fallback: 0, ranges: both(SCENE_START) }, surface))
+  }
   own.push(
     ...imageGeneratorProps(base, surface).map(({ key, label, fallback, lens: propLens, ranges }) =>
       propNode(`${id}/${key}`, label, { lens: propLens, variableName: key, fallback, ranges }, surface),
@@ -551,7 +556,7 @@ function fillNode(id: string, lens: Lens<Fill>, surface: Surface): ConfigNode {
     kind: 'fill',
     lens,
     value: lens.get(),
-    fields: 'Image' in current || 'Spritesheet' in current || 'Noise' in current || 'Cells' in current || 'External' in current,
+    fields: 'Image' in current || 'Spritesheet' in current || 'Noise' in current || 'Cells' in current || 'External' in current || 'Scene' in current,
     children: [...own, ...modifierNodes(id, orEmpty(field(lens, 'transform')), 'fill', surface, orEmpty(field(lens, 'adjust')))],
   })
 }

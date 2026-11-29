@@ -140,6 +140,11 @@ impl Layer {
     self.fills().filter_map(|fill| fill.base.image_name())
   }
 
+  /// Names of the scenes the layer draws inside it
+  pub fn scene_names(&self) -> impl Iterator<Item = &str> {
+    self.fills().filter_map(|fill| fill.base.scene_name())
+  }
+
   /// Names of the fonts the layer's region uses
   pub fn font_names(&self) -> impl Iterator<Item = &str> {
     self

@@ -28,6 +28,12 @@ impl Inputs {
       .insert(read_as);
   }
 
+  /// A variable passed on to a scene drawn inside this one, which reads it as whatever that scene does: listed with no
+  /// type of its own
+  pub(crate) fn passed(&mut self, name: &str) {
+    self.variables.entry(name.into()).or_default();
+  }
+
   pub(crate) fn envelope(&mut self, key: EnvelopeKey) {
     self.envelopes.insert(key);
   }

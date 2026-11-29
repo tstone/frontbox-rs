@@ -287,7 +287,11 @@ mod tests {
         Layer::new(
           Fill::new(FillNode::Solid(Color(Rgba([0, 128, 255, 255])).into()))
             .transform(Transform::Repeat(Vec2::new(0.25, 0.5).into()))
-            .transform(Transform::Polar {}),
+            .transform(Transform::Polar {})
+            .transform(Transform::Prism {
+              turn: 20.0.into(),
+              faces: 4.0.into(),
+            }),
         )
         .region(
           Shape::new(ShapeNode::Star {

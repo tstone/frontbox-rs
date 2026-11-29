@@ -10,6 +10,7 @@ import { ValueField } from './SceneFields'
 import { NAMED_VALUE_LABELS, namedValueKind, ValueFields } from './ValueFields'
 import { VariableFields, VariableSource } from './VariableFields'
 import { contentImageInfo } from '../../state/contentImages'
+import { contentScenes, refreshContentScenes } from '../../state/contentScenes'
 import { contentFonts, fontGroup, fontLabel, refreshContentFonts } from '../../state/contentFonts'
 import { imageGenerator, imageGenerators, refreshImageGenerators } from '../../state/imageGenerators'
 import { refreshShapeGenerators, shapeGenerator, shapeGenerators } from '../../state/shapeGenerators'
@@ -131,6 +132,8 @@ import {
   RESHAPE_KINDS,
   SHIFT,
   WARP_AMOUNT,
+  PRISM_FACES,
+  PRISM_TURN,
   withDuration,
   withVariableValue,
   withTiming,
@@ -150,13 +153,14 @@ import {
   layersUnder,
 } from './sceneModel'
 
-type FillKind = 'None' | 'Solid' | GradientStyle | 'Noise' | 'Cells' | 'Image' | 'Spritesheet' | 'External'
+type FillKind = 'None' | 'Solid' | GradientStyle | 'Noise' | 'Cells' | 'Image' | 'Spritesheet' | 'Scene' | 'External'
 type NoiseFill = Extract<FillNode, { Noise: unknown }>['Noise']
 type CellsFill = Extract<FillNode, { Cells: unknown }>['Cells']
 type WarpTransform = Extract<Transform, { Warp: unknown }>
 type ImageFill = Extract<FillNode, { Image: unknown }>['Image']
 type SpritesheetFill = Extract<FillNode, { Spritesheet: unknown }>['Spritesheet']
 type ExternalFill = Extract<FillNode, { External: unknown }>['External']
+type SceneFill = Extract<FillNode, { Scene: unknown }>['Scene']
 export type ShapeKind = 'None' | 'Circle' | 'Ellipse' | 'Rect' | 'Diamond' | 'Star' | 'Chevron' | 'Text' | 'Polygon' | 'Polyline' | 'Bezier' | 'Spiral' | 'Wave' | 'External'
 /** A shape set up from the others, which is a shape of their kind once it's picked */
 export type TemplateKind = 'Pinwheel' | 'Propeller' | 'Triangle' | 'Zigzag' | 'Serpentine'
@@ -186,6 +190,7 @@ const FILL_OPTIONS: { value: FillKind; label: string }[] = [
   { value: 'Cells', label: 'Cells' },
   { value: 'Image', label: 'Image' },
   { value: 'Spritesheet', label: 'Sprite sheet' },
+  { value: 'Scene', label: 'Scene' },
 ]
 /** An image made by one of the app's image generators, which is only offered when the app has any */
 const GENERATED_FILL = { value: 'External', label: 'Generator' } as const
@@ -231,7 +236,7 @@ const GRAPH_REGION_OPTIONS: ShapeOption[] = [ALL, { value: 'Graph', label: 'Grap
 /** Only for a layer with traversals to fit to */
 const FIT_OPTION: { value: TransformKind; label: string } = { value: 'Fit', label: TRANSFORM_LABELS.Fit }
 /** Only for a fill */
-const FILL_TRANSFORM_OPTIONS: { value: TransformKind; label: string }[] = (['Warp', 'Polar'] as const).map((value) => ({ value, label: TRANSFORM_LABELS[value] }))
+const FILL_TRANSFORM_OPTIONS: { value: TransformKind; label: string }[] = (['Warp', 'Polar', 'Prism'] as const).map((value) => ({ value, label: TRANSFORM_LABELS[value] }))
 const ALGORITHM_OPTIONS: { value: AlgorithmKind; label: string }[] = [
   { value: 'DepthFirst', label: 'Depth first' },
   { value: 'ShortestPath', label: 'Direct path (targeted)' },
@@ -347,7 +352,7 @@ const SHAPE_ICONS: Record<RegionKind, Icon> = {
   External: icons.Code,
   Graph: icons.Network,
 }
-const FILL_ICONS: Record<FillKind, Icon> = { None: icons.Ban, Solid: icons.PaintBucket, Linear: icons.Blend, Radial: icons.Blend, Conical: icons.Blend, Noise: icons.Cloud, Cells: icons.Hexagon, Image: icons.ImageIcon, Spritesheet: icons.ImageIcon, External: icons.Code }
+const FILL_ICONS: Record<FillKind, Icon> = { None: icons.Ban, Solid: icons.PaintBucket, Linear: icons.Blend, Radial: icons.Blend, Conical: icons.Blend, Noise: icons.Cloud, Cells: icons.Hexagon, Image: icons.ImageIcon, Spritesheet: icons.ImageIcon, Scene: icons.Clapperboard, External: icons.Code }
 /** A transform's or an adjust's icon says which kind it is, in place of where its value comes from */
 const MODIFIER_ICONS: Record<TransformKind | AdjustKind | 'Feather' | 'Shadow', Icon> = {
   Translate: icons.Move,
@@ -363,6 +368,7 @@ const MODIFIER_ICONS: Record<TransformKind | AdjustKind | 'Feather' | 'Shadow', 
   Warp: icons.Waves,
   Repeat: icons.Grid3x3,
   Polar: icons.Radar,
+  Prism: icons.Rotate3d,
   HueShift: icons.Palette,
   Opacity: icons.Droplet,
   Brightness: icons.Sun,
@@ -1676,11 +1682,12 @@ const fillKind = (lens: Lens<Fill>): FillKind => {
   if ('Noise' in current) return 'Noise'
   if ('Cells' in current) return 'Cells'
   if ('External' in current) return 'External'
+  if ('Scene' in current) return 'Scene'
   return 'Image' in current ? 'Image' : 'Spritesheet'
 }
 
 /** How big an image, a sprite, or a generator's image is drawn, which carries over when switching between them */
-const imageSizeOf = (node: FillNode) => ('Image' in node ? node.Image.size : 'Spritesheet' in node ? node.Spritesheet.size : 'External' in node ? node.External.size : undefined)
+const imageSizeOf = (node: FillNode) => ('Image' in node ? node.Image.size : 'Spritesheet' in node ? node.Spritesheet.size : 'External' in node ? node.External.size : 'Scene' in node ? node.Scene.size : undefined)
 
 /** A gradient's, a noise's, or cells' stops, which carry over when switching between them */
 const stopsOf = (node: FillNode) => ('Gradient' in node ? node.Gradient.stops : 'Noise' in node ? node.Noise.stops : 'Cells' in node ? node.Cells.stops : undefined)
@@ -1688,6 +1695,7 @@ const stopsOf = (node: FillNode) => ('Gradient' in node ? node.Gradient.stops : 
 /** What a fill is. A solid's color is under it, as is an animated image's frame. */
 function FillKindPicker(props: { node: Extract<ConfigNode, { kind: 'fill' }> }) {
   const tree = useContext(ConfigTreeContext)!
+  const surface = useContext(SurfaceContext)!
   const base = () => field(props.node.lens, 'base')
   const kind = () => fillKind(props.node.lens)
 
@@ -1709,6 +1717,10 @@ function FillKindPicker(props: { node: Extract<ConfigNode, { kind: 'fill' }> }) 
         base().set({ Spritesheet: { name: image?.name ?? '', rows: 1, columns: 1, size: imageSizeOf(current) } })
       } else if (next === 'External') {
         base().set({ External: { generator: imageGenerators()[0]?.name ?? '', size: imageSizeOf(current) } })
+      } else if (next === 'Scene') {
+        // drawn as big as what it's on, which for a page on a display is its pixels
+        const [width, height] = (surface() ?? [128, 32]).map((side) => Math.max(1, Math.round(side)))
+        base().set({ Scene: { name: '', width, height, size: imageSizeOf(current) } })
       } else if (next === 'Noise') {
         // dark to the color, so a solid turned into noise keeps its color on the bright parts
         const stops = stopsOf(current) ?? [
@@ -1766,7 +1778,89 @@ function FillFields(props: { lens: Lens<Fill> }) {
       <Match when={'External' in base.get()}>
         <ImageGeneratorEditor lens={variant(base, 'External')} />
       </Match>
+      <Match when={'Scene' in base.get()}>
+        <SceneFillEditor lens={variant(base, 'Scene')} />
+      </Match>
     </Switch>
+  )
+}
+
+/**
+ * Which scene a fill draws, how many pixels it's drawn at, and which of this scene's variables set its own. When it
+ * starts is a prop under it.
+ */
+function SceneFillEditor(props: { lens: Lens<SceneFill> }) {
+  // the folder can have changed since it was last read
+  onMount(() => void refreshContentScenes())
+  const name = () => props.lens.get().name
+  // one that isn't in the folder stays chosen, so it can be seen and changed
+  const options = () => [...new Set([...contentScenes(), name()])].filter((each) => each !== '').map((each) => ({ value: each, label: each }))
+  const pixels = (key: 'width' | 'height') => (value: number) => field(props.lens, key).set(Math.max(1, Math.round(value) || 1))
+  const passed = () => Object.entries(props.lens.get().variables ?? {})
+  const setPassed = (entries: [string, string][]) => field(props.lens, 'variables').set(entries.length > 0 ? Object.fromEntries(entries) : undefined)
+  const rename = (index: number, inner: string) => {
+    const name = inner.trim()
+    if (name === '' || passed().some(([other], i) => i !== index && other === name)) return
+    setPassed(passed().map((entry, i) => (i === index ? [name, entry[1]] : entry)))
+  }
+  const pass = () => {
+    const taken = new Set(passed().map(([inner]) => inner))
+    let inner = 'color'
+    for (let n = 2; taken.has(inner); n++) inner = `variable_${n}`
+    setPassed([...passed(), [inner, inner]])
+  }
+  return (
+    <>
+      <FieldRow label="Scene">
+        <Show when={options().length > 0} fallback={<span class="scene-note">No scenes in the content folder</span>}>
+          <Dropdown label="Scene" options={options()} value={name()} onChange={(next) => field(props.lens, 'name').set(next)} />
+        </Show>
+      </FieldRow>
+      <FieldRow label="Width">
+        <NumberBox class="scene-tree-number" aria-label="Width" title="Pixels across it's drawn at" min="1" step="1" value={props.lens.get().width} onNumber={pixels('width')} />
+      </FieldRow>
+      <FieldRow label="Height">
+        <NumberBox class="scene-tree-number" aria-label="Height" title="Pixels down it's drawn at" min="1" step="1" value={props.lens.get().height} onNumber={pixels('height')} />
+      </FieldRow>
+      <ImageSizeField lens={field(props.lens, 'size')} />
+      <Index each={passed()}>
+        {(entry, index) => (
+          <FieldRow label="Variable">
+            <input
+              class="scene-variable-name"
+              aria-label="Its variable"
+              title="The variable of the scene drawn"
+              spellcheck={false}
+              value={entry()[0]}
+              onChange={(e) => {
+                rename(index, e.currentTarget.value)
+                e.currentTarget.value = entry()[0]
+              }}
+            />
+            <span class="scene-note">from</span>
+            <input
+              class="scene-variable-name"
+              aria-label="This scene's variable"
+              title="The variable of this scene it's set to"
+              spellcheck={false}
+              value={entry()[1]}
+              onChange={(e) => {
+                const outer = e.currentTarget.value.trim()
+                if (outer !== '') setPassed(passed().map((each, i) => (i === index ? [each[0], outer] : each)))
+                e.currentTarget.value = entry()[1]
+              }}
+            />
+            <button type="button" class="scene-button" title="Stop setting this variable" onClick={() => setPassed(passed().filter((_, i) => i !== index))}>
+              <icons.CircleX aria-hidden="true" />
+            </button>
+          </FieldRow>
+        )}
+      </Index>
+      <button type="button" class="scene-button" title="Set one of its variables from one of this scene's" onClick={pass}>
+        <icons.CirclePlus aria-hidden="true" /> Pass a variable
+      </button>
+      <p class="scene-note">It plays along with this scene, from Start seconds in. Its variables are at their defaults unless they're passed from this scene's.</p>
+    </>
   )
 }
 
@@ -2311,6 +2405,7 @@ function newTransform(kind: TransformKind, traversals: string[], size: Vec2): Tr
   // a shape is copied beside itself with a gap, and a fill is tiled twice across
   if (kind === 'Repeat') return { Repeat: { Fixed: size[0] > 0 ? [Math.ceil(size[0] * 1.5), 0] : [0.5, 0] } }
   if (kind === 'Polar') return { Polar: {} }
+  if (kind === 'Prism') return { Prism: { turn: { Fixed: PRISM_TURN.rest! }, faces: { Fixed: PRISM_FACES.rest! } } }
   if (kind === 'Warp') return { Warp: { amount: { Fixed: WARP_AMOUNT.rest! }, scale: { Fixed: 0.5 }, octaves: 2, evolution: { Fixed: 0 }, seed: randomSeed() } }
   return { Fit: traversals[0] ?? '' }
 }
