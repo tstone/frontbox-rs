@@ -204,16 +204,27 @@ impl MachineCoordinator {
     self.highlighted
   }
 
-  /// Registers an activity that the system with id `owner` runs (`ctx.id()`), so it can be selected. It stays until
-  /// that system is despawned. Does nothing if there's already one by that name.
-  pub fn register_activity(&mut self, owner: u64, activity: Activity, ctx: &ServiceContext) {
+  /// Registers an activity that the system with id `owner` runs (`ctx.id()`), so it can be selected, with a line about it
+  /// for the menu to show if it has one. It stays until that system is despawned. Does nothing if there's already one
+  /// by that name.
+  pub fn register_activity(
+    &mut self,
+    owner: u64,
+    activity: Activity,
+    description: Option<&'static str>,
+    ctx: &ServiceContext,
+  ) {
     let name = activity.name();
     if self.find(name).is_some() {
       log::error!(target: "frontbox::coordinator", "An activity named {name} is already registered, ignored");
       return;
     }
     log::info!(target: "frontbox::coordinator", "{activity:?} registered by system {owner}");
-    self.activities.push(Registered { owner, activity });
+    self.activities.push(Registered {
+      owner,
+      activity,
+      description,
+    });
     self.publish(ctx);
   }
 
@@ -519,6 +530,11 @@ impl MachineCoordinator {
     ctx.states.set(ActivityMenu {
       activities: self.menu_activities().collect(),
       highlighted: self.highlighted,
+      descriptions: self
+        .activities
+        .iter()
+        .filter_map(|registered| Some((registered.activity.name(), registered.description?)))
+        .collect(),
     });
     ctx.states.set(if self.is_player_addable(ctx) {
       PlayerEntry::Open
@@ -604,6 +620,8 @@ fn play_moment(scene: &Option<PlayableScene<Completes>>, ctx: &SystemContext) {
 struct Registered {
   owner: u64,
   activity: Activity,
+  /// A line about it for the menu
+  description: Option<&'static str>,
 }
 
 /// The buttons that work the menu while it's open

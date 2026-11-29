@@ -66,7 +66,14 @@ fn start() -> Scenario {
           SwitchQ::name(START),
         ),
     )
-    .system(CompetitiveGame::new(2, vec![], SwitchQ::name(START)).game_types([STANDARD, DOUBLES]))
+    .system(
+      CompetitiveGame::new(2, vec![], SwitchQ::name(START)).game_types([
+        STANDARD.into(),
+        GameType::new(DOUBLES)
+          .teams(2)
+          .description("Two against two"),
+      ]),
+    )
     .system(Jukebox)
     .system(LedTest)
     .system(CreditsSystem::new(SwitchQ::name(START)));
@@ -87,7 +94,7 @@ struct SongRequested;
 
 impl System for Jukebox {
   fn on_spawn(&mut self, ctx: &SystemContext) {
-    ctx.register_activity(Activity::Entertainment(JUKEBOX));
+    ctx.register_activity_with_description(Activity::Entertainment(JUKEBOX), "Play any track");
   }
 
   fn is_active(&self, ctx: &SystemContext) -> bool {
@@ -495,4 +502,19 @@ fn a_utility_isnt_in_the_menu_but_runs_when_selected() {
   assert_eq!(activity(&mut s).running, Some(Activity::Utility(LED_TEST)));
   assert!(!menu(&mut s).is_open());
   assert!(s.act(|ctx| ctx.states.is(PlayerEntry::Closed)));
+}
+
+#[test]
+fn the_menu_has_each_description_activities_were_registered_with() {
+  let mut s = start();
+  let menu = menu(&mut s);
+  assert_eq!(
+    menu.description(Activity::Game(DOUBLES)),
+    Some("Two against two")
+  );
+  assert_eq!(
+    menu.description(Activity::Entertainment(JUKEBOX)),
+    Some("Play any track")
+  );
+  assert_eq!(menu.description(Activity::Game(STANDARD)), None);
 }

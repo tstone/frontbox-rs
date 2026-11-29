@@ -1,8 +1,8 @@
 Scene(
   version: 2,
   variables: {
-    "name": Text("Standard"),
-    "position": Text("1 of 3"),
+    "name": Text("Co-op"),
+    "description": Text("Everyone on one team"),
   },
   modulators: {
     "Modulator 1": (
@@ -29,81 +29,13 @@ Scene(
     Display(
       display: "Dmd",
       layer: (
-        name: "Bar",
-        fill: (
-          base: Solid(Fixed(39, 40, 34, 255)),
-        ),
-        region: (
-          transform: [
-            Translate(Fixed(58.0, 5.5)),
-          ],
-          base: Rect(
-            width: Fixed(112.0),
-            height: Fixed(7.0),
-          ),
-        ),
-      ),
-    ),
-    Display(
-      display: "Dmd",
-      layer: (
-        name: "Heading",
-        fill: (
-          base: Solid(Fixed(255, 230, 120, 255)),
-        ),
-        region: (
-          transform: [
-            Translate(Fixed(41.5, 5.5)),
-          ],
-          base: Text(
-            text: Fixed("Select"),
-            font: "frontbox/fonts/DMDSmall.ttf",
-            size: Fixed(16.0),
-            width: Fixed(75.0),
-            height: Fixed(7.0),
-            align: Left,
-            vertical_align: Middle,
-            kerning: Fixed(0.0),
-            leading: Fixed(0.0),
-          ),
-        ),
-      ),
-    ),
-    Display(
-      display: "Dmd",
-      layer: (
-        name: "Position",
-        fill: (
-          base: Solid(Fixed(217, 217, 217, 255)),
-        ),
-        region: (
-          transform: [
-            Translate(Fixed(90.5, 5.5)),
-          ],
-          base: Text(
-            text: Variable("position"),
-            font: "frontbox/fonts/DMDSmall.ttf",
-            size: Fixed(16.0),
-            width: Fixed(43.0),
-            height: Fixed(7.0),
-            align: Right,
-            vertical_align: Middle,
-            kerning: Fixed(0.0),
-            leading: Fixed(0.0),
-          ),
-        ),
-      ),
-    ),
-    Display(
-      display: "Dmd",
-      layer: (
         name: "Name",
         fill: (
           base: Solid(Fixed(255, 255, 255, 255)),
         ),
         region: (
           transform: [
-            Translate(Fixed(58.0, 20.5)),
+            Translate(Fixed(58.0, 11.5)),
           ],
           base: Text(
             text: Variable("name"),
@@ -129,6 +61,32 @@ Scene(
               color: Fixed(255, 230, 120, 255),
             ),
           ],
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Description",
+        fill: (
+          base: Solid(Fixed(217, 217, 217, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(58.0, 25.5)),
+          ],
+          base: Text(
+            text: Variable("description"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(112.0),
+            height: Fixed(7.0),
+            align: Center,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
         ),
       ),
     ),

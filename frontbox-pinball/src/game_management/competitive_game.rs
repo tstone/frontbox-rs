@@ -340,7 +340,11 @@ impl System for CompetitiveGame {
     // public, as systems all over the app score
     ctx.systems.spawn_public(ScoreSystem::new());
     for game_type in &self.game_types {
-      ctx.register_activity(Activity::Game(game_type.name));
+      let activity = Activity::Game(game_type.name);
+      match game_type.description {
+        Some(description) => ctx.register_activity_with_description(activity, description),
+        None => ctx.register_activity(activity),
+      }
     }
   }
 
@@ -534,18 +538,24 @@ impl GameManager for CompetitiveGame {
   }
 }
 
-/// A game type a `CompetitiveGame` runs: its name, as the coordinator and the menu know it, and how its players are
-/// dealt into teams. A name alone (`"Standard".into()`) is one where everyone plays for themselves.
+/// A game type a `CompetitiveGame` runs: its name, as the coordinator and the menu know it, how its players are dealt
+/// into teams, and a line about it for the menu. A name alone (`"Standard".into()`) is one where everyone plays for
+/// themselves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GameType {
   pub name: &'static str,
   teams: Option<u8>,
+  description: Option<&'static str>,
 }
 
 impl GameType {
   /// A game type where each player plays for themselves
   pub fn new(name: &'static str) -> Self {
-    Self { name, teams: None }
+    Self {
+      name,
+      teams: None,
+      description: None,
+    }
   }
 
   /// The players are dealt into `count` teams, in the order they join: 1 has everyone play together, and 2 has
@@ -553,6 +563,12 @@ impl GameType {
   pub fn teams(mut self, count: u8) -> Self {
     assert!(count >= 1, "a game type needs at least one team");
     self.teams = Some(count);
+    self
+  }
+
+  /// A line about it for the menu to show under its name, such as "Everyone on one team"
+  pub fn description(mut self, description: &'static str) -> Self {
+    self.description = Some(description);
     self
   }
 }

@@ -8,7 +8,8 @@ use crate::dmd::open_scene;
 const ACTIVITY_MENU_SCENE: &str = "frontbox/128x32/activity_menu.scene";
 
 /// Shows the activity menu on the DMD while it's open, as a [`DmdCarousel`] with a page for each activity:
-/// `frontbox/128x32/activity_menu.scene`, with the activity's name and where it is in the list. Moving to the next
+/// `frontbox/128x32/activity_menu.scene`, with the activity's name and the line about it it was registered with. Moving
+/// to the next
 /// activity turns the next page in from the right, and the one before from the left. It only draws: `MachineCoordinator`
 /// runs the menu, and this shows the `ActivityMenu` state it publishes. A game replaces the page, or the carousel's
 /// frame, by putting its own file under the same name in its content folder.
@@ -100,15 +101,13 @@ fn turned_from(from: usize, to: usize, count: usize) -> Side {
 
 /// What the menu scene is sent for `menu`. Nothing while it's closed.
 fn menu_variables(menu: &ActivityMenu) -> Vec<(String, Value)> {
-  let (Some(highlighted), Some(at)) = (menu.highlighted, menu.highlighted_index()) else {
+  let Some(highlighted) = menu.highlighted else {
     return Vec::new();
   };
+  let description = menu.description(highlighted).unwrap_or_default();
   vec![
     ("name".to_string(), Value::from(highlighted.name())),
-    (
-      "position".to_string(),
-      Value::from(format!("{} of {}", at + 1, menu.activities.len())),
-    ),
+    ("description".to_string(), Value::from(description)),
   ]
 }
 
@@ -121,10 +120,10 @@ const MENU_SENDS: Sends = Sends {
       about: "The name of the highlighted activity, e.g. Standard",
     },
     SentVariable {
-      name: "position",
+      name: "description",
       sent_as: VariableType::Text,
       values: &[],
-      about: "Where the highlighted activity is among them all, e.g. 2 of 5",
+      about: "A line about the highlighted activity, e.g. Everyone on one team. Empty for one registered without one.",
     },
   ],
 };
@@ -143,6 +142,7 @@ mod tests {
     ActivityMenu {
       activities: vec![STANDARD, JUKEBOX],
       highlighted,
+      descriptions: [(JUKEBOX.name(), "Play any track")].into(),
     }
   }
 
@@ -180,13 +180,23 @@ mod tests {
         1,
         vec![
           ("name".to_string(), Value::from("Jukebox")),
-          ("position".to_string(), Value::from("2 of 2")),
+          ("description".to_string(), Value::from("Play any track")),
         ]
       ))
     );
 
+    // one registered without a description has an empty line
     dmd.on_event(&changed(menu(Some(STANDARD))), &context.sys_ctx());
-    assert_eq!(dmd.shown.as_ref().map(|(at, _)| *at), Some(0));
+    assert_eq!(
+      dmd.shown,
+      Some((
+        0,
+        vec![
+          ("name".to_string(), Value::from("Standard")),
+          ("description".to_string(), Value::from("")),
+        ]
+      ))
+    );
 
     dmd.on_event(&changed(menu(None)), &context.sys_ctx());
     assert!(!dmd.carousel.is_shown());

@@ -8,6 +8,10 @@ pub trait ActivityExt {
   /// `MachineCoordinator::register_activity`.
   fn register_activity(&self, activity: Activity);
 
+  /// [`ActivityExt::register_activity`], with a line about it for the menu to show under its name, such as "Everyone on
+  /// one team"
+  fn register_activity_with_description(&self, activity: Activity, description: &'static str);
+
   /// Selects the activity named `name`. See `MachineCoordinator::select`.
   fn select_activity(&self, name: &str) -> bool;
 
@@ -22,17 +26,11 @@ pub trait ActivityExt {
 
 impl<'a> ActivityExt for SystemContext<'a> {
   fn register_activity(&self, activity: Activity) {
-    let ctx = self;
-    let Some(mut coordinator) = self.systems.get::<MachineCoordinator>() else {
-      log::error!(
-        target: "frontbox::coordinator",
-        "{} can't be registered, as no MachineCoordinator is running. Add it to the app before the systems that \
-         register activities.",
-        activity.name()
-      );
-      return;
-    };
-    coordinator.register_activity(ctx.id(), activity, ctx.into());
+    register(self, activity, None);
+  }
+
+  fn register_activity_with_description(&self, activity: Activity, description: &'static str) {
+    register(self, activity, Some(description));
   }
 
   fn select_activity(&self, name: &str) -> bool {
@@ -57,4 +55,17 @@ impl<'a> ActivityExt for SystemContext<'a> {
       .systems
       .with::<MachineCoordinator, _>(|coordinator| coordinator.end_activity(ctx.id(), ctx.into()));
   }
+}
+
+fn register(ctx: &SystemContext, activity: Activity, description: Option<&'static str>) {
+  let Some(mut coordinator) = ctx.systems.get::<MachineCoordinator>() else {
+    log::error!(
+      target: "frontbox::coordinator",
+      "{} can't be registered, as no MachineCoordinator is running. Add it to the app before the systems that \
+       register activities.",
+      activity.name()
+    );
+    return;
+  };
+  coordinator.register_activity(ctx.id(), activity, description, ctx.into());
 }

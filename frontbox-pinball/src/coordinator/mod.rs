@@ -62,6 +62,8 @@ mod machine_coordinator;
 pub use activity_ext::*;
 pub use machine_coordinator::*;
 
+use std::collections::BTreeMap;
+
 use frontbox_core::prelude::*;
 
 /// What the machine is doing, set by `MachineCoordinator`. Read it with `ctx.states.get::<MachineActivity>()`, or
@@ -104,9 +106,16 @@ pub struct ActivityMenu {
   pub activities: Vec<Activity>,
   /// The activity that `choose` would select. `None` while the menu is closed.
   pub highlighted: Option<Activity>,
+  /// A line about each activity registered with one, by its name, for the menu to show under it
+  pub descriptions: BTreeMap<&'static str, &'static str>,
 }
 
 impl ActivityMenu {
+  /// The line about `activity` it was registered with, if any
+  pub fn description(&self, activity: Activity) -> Option<&'static str> {
+    self.descriptions.get(activity.name()).copied()
+  }
+
   pub fn is_open(&self) -> bool {
     self.highlighted.is_some()
   }
