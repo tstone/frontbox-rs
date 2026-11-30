@@ -56,6 +56,7 @@ A filter matches every target that starts with it, so `frontbox::ball_management
 | `frontbox::machine::serial` | Every frame sent and received, lost ports, unclaimed responses |
 | `frontbox::machine::vm` | Commands sent to the virtual machine |
 | `frontbox::watchdog` | Enabling, disabling and pinging the watchdog |
+| `frontbox::power_filter` | Reading the power filter board: outputs losing and getting back their voltage, the board not answering, each reading (trace) |
 
 ### Pinball
 

@@ -2,7 +2,7 @@
 - Menu: switch test mode
 - Menu: fire a coil from its settings' edit screen
 - Menu: global volume, SFX volume, music volume, callout volume all as menu options
-- Filter power board support
+- Power filter board: show its voltages and fuses in the console and the operator menu (`PowerFilterSystem::reading`). Switching 48V on and off and the current reading wait on FAST firmware; when the board sends volts rather than ADC counts, change `ReadVoltagesCommand::parse`.
 - Color tab in the console is ugly and needs improvement
 - Scenes: Feels like there needs to be game-wide variables (global)
 - FreePlay becomes the "you passed this score threshold and earn a game"/knocker hit

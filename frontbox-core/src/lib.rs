@@ -41,8 +41,8 @@ pub mod prelude {
   pub use crate::location::*;
   pub use crate::machine::{
     BootSwitchMisalignmentFound, ContextDrivers, ContextLights, ContextSwitches,
-    MachineDisconnected, MachineReconnected, MachineSystem, MisalignedSwitch, SwitchClosed,
-    SwitchOpened,
+    MachineDisconnected, MachineReconnected, MachineSystem, MisalignedSwitch, PowerFilterRead,
+    PowerFilterReading, SwitchClosed, SwitchOpened,
   };
   pub use crate::metrics::{
     Counter, GameId, MetricDefinition, MetricKind, MetricsCollection, Sample, SampleType,
@@ -54,7 +54,9 @@ pub mod prelude {
 
   // re-exports
   pub use fast_protocol::driver_config::*;
-  pub use fast_protocol::{DriverTriggerControlMode, ExpAddress, LedType, Power, Rgb, SwitchState};
+  pub use fast_protocol::{
+    DriverTriggerControlMode, ExpAddress, LedType, Power, PowerOutput, Rgb, SwitchState,
+  };
   pub use frontbox_derive::*;
   pub use glam::{Quat, Vec2, Vec3};
   pub use indexmap::IndexSet;

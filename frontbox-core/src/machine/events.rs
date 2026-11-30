@@ -1,4 +1,5 @@
 use crate::hardware::Switch;
+use crate::machine::PowerFilterReading;
 use crate::prelude::*;
 
 /// Runs when a switch becomes closed (depressed)
@@ -49,3 +50,12 @@ pub struct MachineDisconnected;
 /// Emitted when the connection to the machine's hardware comes back after a [`MachineDisconnected`].
 #[derive(serde::Serialize, Event, Debug, Clone)]
 pub struct MachineReconnected;
+
+/// Emitted when the machine has read a power filter board, as asked with [`MachineSystem::read_power_filter`]
+#[derive(serde::Serialize, Event, Debug, Clone)]
+pub struct PowerFilterRead {
+  /// Where the board is: the expansion board and the breakout on it
+  pub address: ExpAddress,
+  /// None if the board didn't answer
+  pub reading: Option<PowerFilterReading>,
+}

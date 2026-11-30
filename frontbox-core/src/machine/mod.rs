@@ -29,6 +29,7 @@ mod machine;
 pub mod machine_metrics;
 mod machine_system;
 pub(crate) mod neuron;
+mod power_filter_reading;
 pub(crate) mod serial_interface;
 pub(crate) mod vm; // virtual
 
@@ -40,6 +41,7 @@ pub use driver_triggers::DriverTrigger;
 pub use events::*;
 pub use machine::*;
 pub use machine_system::*;
+pub use power_filter_reading::*;
 
 #[derive(Debug)]
 pub enum MachinePort {
@@ -67,6 +69,11 @@ pub enum MachineMessage {
     driver_id: usize,
     mode: DriverTriggerControlMode,
     switch: Option<usize>,
+  },
+  /// Read the power filter board on a breakout of an expansion board, through a passthrough (EA, EB, IV, IF), and
+  /// emit [`PowerFilterRead`] with what it reported
+  ReadPowerFilter {
+    address: fast_protocol::ExpAddress,
   },
   Dispatch {
     port: MachinePort,

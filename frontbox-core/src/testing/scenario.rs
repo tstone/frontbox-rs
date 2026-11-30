@@ -90,6 +90,16 @@ impl Scenario {
     self.settle();
   }
 
+  /// Blow the fuse of a power filter board's output, so the board reports it without voltage from its next reading
+  pub fn blow_fuse(&mut self, output: fast_protocol::PowerOutput) {
+    self.hardware.set_fuse(output, false);
+  }
+
+  /// Replace a fuse blown with `blow_fuse`
+  pub fn replace_fuse(&mut self, output: fast_protocol::PowerOutput) {
+    self.hardware.set_fuse(output, true);
+  }
+
   /// Let time pass, ticking at the app's interval as the machine would, so timers run as they would there
   pub fn advance(&mut self, duration: Duration) {
     let interval = self.harness.tick_interval();

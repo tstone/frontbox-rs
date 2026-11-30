@@ -62,6 +62,18 @@ impl MachineSystem {
     self.machine_sender.send(MachineMessage::WatchdogClear).ok();
   }
 
+  /// Read the FAST Smart Power Filter Board (FP-PWR-0007) on a breakout of an expansion board, e.g. breakout 1 of the
+  /// Neuron (`ExpAddress::new(0x48, Some(1))`). [`PowerFilterRead`] is emitted with what it reported.
+  ///
+  /// The expansion port is given over to the board while it's read, so lights wait for it. Don't read it more often
+  /// than every second or so.
+  pub fn read_power_filter(&self, address: ExpAddress) {
+    self
+      .machine_sender
+      .send(MachineMessage::ReadPowerFilter { address })
+      .ok();
+  }
+
   pub fn reset_expansion_network(&self, ctx: &ServiceContext) {
     for board in ctx.exp_network.iter() {
       self
