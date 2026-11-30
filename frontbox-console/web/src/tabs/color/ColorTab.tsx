@@ -18,6 +18,22 @@ const CORRECTION_TOGGLE = 'color_correction'
 const DMD_SETTINGS = ['dmd_dithering']
 /** The order a correction's configs are listed in, by label */
 const CORRECTION_ORDER = ['Gamma', 'Linear Segment', 'Minimum', 'Red Gain', 'Green Gain', 'Blue Gain', 'Level']
+/** `LIGHTS_CORRECTION`, which every LED given no correction takes */
+const DEFAULT_LIGHTS = 'Lights'
+/** Every light, rather than one correction's */
+const ALL = ''
+
+/** The LEDs that take each correction, by the correction's name */
+function lightsByCorrection(): Map<string, string[]> {
+  const lookup = machine.hardware?.lights
+  const byCorrection = new Map<string, string[]>()
+  for (const light of Object.values(lookup?.by_name ?? {})) {
+    if (light.address.kind !== 'Exp') continue
+    const correction = lookup?.configs[light.name]?.correction ?? DEFAULT_LIGHTS
+    byCorrection.set(correction, [...(byCorrection.get(correction) ?? []), light.name])
+  }
+  return byCorrection
+}
 
 type Rgb = [number, number, number]
 type Swatch = { name: string; rgb: Rgb }
@@ -45,7 +61,6 @@ const PATTERNS: Pattern[] = [
     hint: [
       'The steps should look evenly spaced from black to white, as they do here.',
       'If the bright steps bunch together and the middle looks washed out, raise Gamma. If the dark steps run together, raise Linear Segment. If lights stay dark on the first steps, raise Minimum.',
-      'FAST LEDs apply a gamma of their own, so the lights’ Gamma is usually best at 1.00.',
     ],
   },
   {
@@ -104,6 +119,21 @@ export default function ColorTab() {
   const [step, setStep] = createSignal(0)
   /** Whether the displays show only the lights' color, to match one against the other */
   const [displaysMatchLights, setDisplaysMatchLights] = createSignal(false)
+  /** The correction being tuned, whose lights show the pattern, or `ALL` for every light */
+  const [tuning, setTuning] = createSignal(ALL)
+  /** A second correction whose lights show the same color, to tune `tuning` against, or `ALL` for none */
+  const [against, setAgainst] = createSignal(ALL)
+
+  const profiles = createMemo(() => lightsByCorrection())
+  const profileNames = createMemo(
+    () => [...profiles().keys()].sort((a, b) => Number(b === DEFAULT_LIGHTS) - Number(a === DEFAULT_LIGHTS) || a.localeCompare(b)),
+    undefined,
+    { equals: sameList },
+  )
+  /** The lights that show the pattern, or `null` for every light */
+  const shownLights = createMemo(() =>
+    tuning() === ALL ? null : [tuning(), against()].flatMap((name) => (name === ALL ? [] : (profiles().get(name) ?? []))),
+  )
 
   const pattern = createMemo(() => PATTERNS.find((p) => p.id === patternId()) ?? PATTERNS[0])
   const current = createMemo(() => pattern().swatches[Math.min(step(), pattern().swatches.length - 1)])
@@ -118,7 +148,7 @@ export default function ColorTab() {
 
   createEffect(() => {
     if (!machinePreviewRunning() || machine.connection !== 'connected') return
-    const ron = patternScene(pattern(), current(), displaysMatchLights(), machine.displays)
+    const ron = patternScene(pattern(), current(), shownLights(), displaysMatchLights(), machine.displays)
     showOnMachine({ source: { Ron: ron }, time: 0, cycle: null, seed: 0, playing: false })
   })
 
@@ -137,9 +167,13 @@ export default function ColorTab() {
             <li>The colors, to check what’s left.</li>
           </ol>
           <p>
-            Hold Compare to see the difference correction makes. Settings save on the machine as they change. Lights that
-            look different from the rest (another make of LED, or behind a different plastic) can be given a correction of
-            their own in the game’s code, and it shows up here with its own settings.
+            Each make of LED has a correction of its own, set in the game’s code. Tune the Lights correction (the LEDs given
+            no other) against this screen first. Then choose each other correction under Lights, against Lights, so only
+            those two light up, and tune it until the two look the same. Finish with all lights on.
+          </p>
+          <p>
+            Hold Compare to see the difference correction makes. Settings save on the machine as they change. Copy as code
+            gives a correction’s settings as code, to make them its defaults.
           </p>
         </details>
 
@@ -189,6 +223,25 @@ export default function ColorTab() {
             </For>
           </select>
 
+          <div class="profiles">
+            <label>
+              Lights
+              <select value={tuning()} onChange={(e) => setTuning(e.currentTarget.value)}>
+                <option value={ALL}>All</option>
+                <For each={profileNames()}>{(name) => <option value={name}>{name}</option>}</For>
+              </select>
+            </label>
+            <label>
+              against
+              <select value={against()} disabled={tuning() === ALL} onChange={(e) => setAgainst(e.currentTarget.value)}>
+                <option value={ALL}>None</option>
+                <For each={profileNames().filter((name) => name !== tuning())}>
+                  {(name) => <option value={name}>{name}</option>}
+                </For>
+              </select>
+            </label>
+          </div>
+
           <div class="step">
             <button type="button" aria-label="Previous color" onClick={() => move(-1)}>
               ◀
@@ -230,7 +283,7 @@ export default function ColorTab() {
       </div>
 
       <aside class="color-settings">
-        <CorrectionSettings />
+        <CorrectionSettings shown={tuning() === ALL ? null : [tuning(), against()]} />
       </aside>
     </div>
   )
@@ -283,9 +336,10 @@ function CompareButton() {
 
 /**
  * Each correction's settings, and the DMD's, grouped by the correction's name. Sections and rows are keyed by name and
- * config key, so a changed value updates its row in place rather than building the list again.
+ * config key, so a changed value updates its row in place rather than building the list again. `shown` limits it to
+ * those corrections, in that order, while they're being tuned.
  */
-function CorrectionSettings() {
+function CorrectionSettings(props: { shown: string[] | null }) {
   const groups = createMemo(() => {
     const byName = new Map<string, ConfigView[]>()
     const add = (name: string, config: ConfigView) => byName.set(name, [...(byName.get(name) ?? []), config])
@@ -309,7 +363,14 @@ function CorrectionSettings() {
     )
   })
   // strings, so `For` keeps each section and row while only values change
-  const names = createMemo(() => [...groups().keys()], undefined, { equals: sameList })
+  const names = createMemo(
+    () => {
+      const all = [...groups().keys()]
+      return props.shown ? props.shown.filter((name) => all.includes(name)) : all
+    },
+    undefined,
+    { equals: sameList },
+  )
 
   return (
     <>
@@ -319,17 +380,47 @@ function CorrectionSettings() {
       <For each={names()} fallback={<p class="hint">No color corrections in use yet.</p>}>
         {(name) => {
           const keys = createMemo(() => groups().get(name) ?? [], undefined, { equals: sameList })
-          return <SettingsGroup name={name} keys={keys()} />
+          return <SettingsGroup name={name} keys={keys()} copyable />
         }}
       </For>
     </>
   )
 }
 
-function SettingsGroup(props: { name: string; keys: string[] }) {
+function SettingsGroup(props: { name: string; keys: string[]; copyable?: boolean }) {
+  const [code, setCode] = createSignal<string | null>(null)
+  const [copied, setCopied] = createSignal(false)
+  const copy = () => {
+    const text = correctionCode(props.name, props.keys)
+    setCode(text)
+    setCopied(false)
+    // the clipboard is only there on a secure page (https or localhost), not on a phone reaching the machine by address
+    navigator.clipboard?.writeText(text).then(
+      () => setCopied(true),
+      () => setCopied(false),
+    )
+  }
+
   return (
     <section class="settings-group">
-      <h3 class="pane-title">{props.name}</h3>
+      <div class="group-title">
+        <h3 class="pane-title">{props.name}</h3>
+        <Show when={props.copyable && props.keys.some((key) => machine.configs[key]?.type_name.includes('color_correction::'))}>
+          <button type="button" class="copy-code" onClick={() => (code() ? setCode(null) : copy())}>
+            {code() ? 'Hide code' : 'Copy as code'}
+          </button>
+        </Show>
+      </div>
+      <Show when={code()}>
+        {(text) => (
+          <div class="code-block">
+            <Show when={copied()} fallback={<p class="hint">Select it to copy:</p>}>
+              <p class="hint">Copied:</p>
+            </Show>
+            <pre class="mono">{text()}</pre>
+          </div>
+        )}
+      </Show>
       <ol>
         <For each={props.keys}>
           {(key) => (
@@ -410,16 +501,55 @@ function ScaledControl(props: { config: ConfigView; hundredths: boolean }) {
 
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((item, index) => item === b[index])
 
+/**
+ * A correction's settings as the Rust that declares it, to make them its defaults: its gamma always, and the rest only
+ * where they differ from `ColorCorrection::new`'s
+ */
+function correctionCode(name: string, keys: string[]): string {
+  const value = (label: string) => {
+    const config = keys.map((key) => machine.configs[key]).find((config) => config?.label === label)
+    return config && 'Int' in config.value ? config.value.Int : null
+  }
+  /** As a Rust float: 220 hundredths is `2.2`, 75% is `0.75` */
+  const float = (hundredths: number) => {
+    const text = String(hundredths / 100)
+    return text.includes('.') ? text : `${text}.0`
+  }
+  const calls = [`.gamma(${float(value('Gamma') ?? 100)})`]
+  const segment = value('Linear Segment')
+  if (segment) calls.push(`.linear_segment(${float(segment)})`)
+  const minimum = value('Minimum')
+  if (minimum) calls.push(`.minimum(${float(minimum)})`)
+  const gains = ['Red Gain', 'Green Gain', 'Blue Gain'].map(value)
+  if (gains.every((gain) => gain !== null) && gains.some((gain) => gain !== 100)) {
+    calls.push(`.gains(${gains.map((gain) => float(gain!)).join(', ')})`)
+  } else if (gains.every((gain) => gain === null)) {
+    calls.push('.brightness_only()')
+  }
+  const level = value('Level')
+  if (level !== null && level !== 100) calls.push(`.level(${float(level)})`)
+  return `ColorCorrection::new(${JSON.stringify(name)})\n  ${calls.join('\n  ')}`
+}
+
 const css = ([r, g, b]: Rgb) => `rgb(${r}, ${g}, ${b})`
 const num = (value: number) => value.toFixed(3)
 const solid = ([r, g, b]: Rgb) => `Solid(Fixed(${r}, ${g}, ${b}, 255))`
 
 /**
- * The scene for a pattern: every light on `lit`, and each display with every swatch in a grid, or filled with `lit`
- * when `match` is set
+ * The scene for a pattern: the lights on `lit` (every light, or only `lights` with the rest off), and each display with
+ * every swatch in a grid, or filled with `lit` when `match` is set
  */
-function patternScene(pattern: Pattern, lit: Swatch, match: boolean, displays: DisplayView[]): string {
-  const layers: string[] = [`Lights(lights: Every, surface: Sequence, layer: (fill: (base: ${solid(lit.rgb)})))`]
+function patternScene(pattern: Pattern, lit: Swatch, lights: string[] | null, match: boolean, displays: DisplayView[]): string {
+  const layers: string[] = []
+  if (lights === null) {
+    layers.push(`Lights(lights: Every, surface: Sequence, layer: (fill: (base: ${solid(lit.rgb)})))`)
+  } else {
+    layers.push(`Lights(lights: Every, surface: Sequence, layer: (fill: (base: ${solid([0, 0, 0])})))`)
+    if (lights.length > 0) {
+      const names = lights.map((name) => JSON.stringify(name)).join(', ')
+      layers.push(`Lights(lights: Names([${names}]), z: 1, surface: Sequence, layer: (fill: (base: ${solid(lit.rgb)})))`)
+    }
+  }
   for (const display of displays) {
     const name = JSON.stringify(display.name)
     if (match) {

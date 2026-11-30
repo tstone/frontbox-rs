@@ -69,6 +69,11 @@ before:
    brightness, not all of them.
 4. **Primaries and their mixes**, to see what's left. If saturated colors still differ, that's phase 3.
 
+Each make of LED takes a correction of its own, declared in the game's code. Tune the default Lights correction
+against the screen, then each other one against Lights: the tab lights only those two, so they can be matched
+directly. Copy as code turns a tuned correction into the code that makes those values its defaults, which is how a
+make's profile is kept.
+
 By eye, under the machine's real lighting, is enough for this. A phone camera with exposure and white balance locked
 helps spot drift between sessions, not absolute values.
 
