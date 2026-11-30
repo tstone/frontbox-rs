@@ -9,6 +9,37 @@ export const contentFonts = () => fonts().map(({ name }) => name)
 /** For a pixel font, the size that's one scene unit to its pixels, which it's crisp at whole multiples of */
 export const fontPixelSize = (name: string) => fonts().find((font) => font.name === name)?.pixel_size ?? undefined
 
+/** The tallest a preview's capitals are drawn, in CSS pixels */
+const PREVIEW_CAP_HEIGHT = 16
+
+/**
+ * The CSS font size a font is previewed at. A pixel font is drawn at the largest whole multiple of its pixel size that
+ * keeps its capitals at most `PREVIEW_CAP_HEIGHT`, so its pixels stay square, or scaled down past that for a large one.
+ */
+export function fontPreviewSize(name: string): string {
+  const font = fonts().find((each) => each.name === name)
+  if (font?.pixel_size == null || font.cap_height == null) return '1.125rem'
+  const multiple = Math.floor(PREVIEW_CAP_HEIGHT / font.cap_height)
+  return multiple >= 1 ? `${font.pixel_size * multiple}px` : `${(font.pixel_size * PREVIEW_CAP_HEIGHT) / font.cap_height}px`
+}
+
+/** The CSS font families a font has been loaded into the page under, by its name */
+const families = new Map<string, string>()
+
+/** The CSS font family to show text in a font, loading its file from the machine the first time it's asked for */
+export function fontFamily(name: string): string {
+  let family = families.get(name)
+  if (family === undefined) {
+    family = `content-font-${families.size}`
+    families.set(name, family)
+    const face = new FontFace(family, `url(/content/fonts/${name.split('/').map(encodeURIComponent).join('/')})`)
+    document.fonts.add(face)
+    // one that can't be read shows in the fallback font
+    face.load().catch(() => {})
+  }
+  return family
+}
+
 /** The folder the fonts frontbox comes with are named under, as `frontbox/fonts/TinyPix.ttf` */
 const BUNDLED = 'frontbox/'
 

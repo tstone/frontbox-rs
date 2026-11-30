@@ -35,6 +35,11 @@ impl Font {
     Ok(Self { face, pixel_size })
   }
 
+  /// The font file it was made from
+  pub fn bytes(&self) -> &[u8] {
+    self.face.font_data()
+  }
+
   /// For a font drawn on a pixel grid, how many of its pixels there are to the em. At that size it's one scene unit to
   /// a pixel, and at whole multiples of it whole units to a pixel, so its edges land on whole units and it draws
   /// crisply. `None` for a font that isn't on a grid.

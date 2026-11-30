@@ -71,13 +71,13 @@ export default function SceneNameDialog(props: NameProps & { open: boolean; onCl
 }
 
 /** A button that opens a `SceneNameDialog` */
-export function SceneNameButton(props: NameProps & { label: string; disabled?: boolean }) {
-  const [own, dialog] = splitProps(props, ['label', 'disabled'])
+export function SceneNameButton(props: NameProps & { label: string; disabled?: boolean; class?: string }) {
+  const [own, dialog] = splitProps(props, ['label', 'disabled', 'class'])
   const [open, setOpen] = createSignal(false)
 
   return (
     <>
-      <button type="button" class="scene-button" aria-haspopup="dialog" disabled={own.disabled} onClick={() => setOpen(true)}>
+      <button type="button" class={own.class ? `scene-button ${own.class}` : 'scene-button'} aria-haspopup="dialog" disabled={own.disabled} onClick={() => setOpen(true)}>
         {own.label}
       </button>
       <SceneNameDialog {...dialog} open={open()} onClose={() => setOpen(false)} />

@@ -9,22 +9,41 @@ export type DrawnBox = { center: Vec2; size: Vec2 | null }
 
 /**
  * Covers the preview while a shape is being drawn, taking presses there in place of the camera and the handles. A drag
- * draws a box from where it starts, held to `aspect` (width over height) when there is one or when shift is down, at
- * 1:1. `onDrawn` gets the box on release, and Escape calls `onCancel`. The box is in `color`.
+ * draws a box from where it starts, or out from there as its middle while Ctrl (Cmd on a Mac) is down, held to `aspect`
+ * (width over height) when there is one or when shift is down, at 1:1. `onDrawn` gets the box on release, and Escape
+ * calls `onCancel`. The box is in `color`.
  */
 export default function ShapeDrawing(props: { space: PreviewSpace; aspect: number | null; color: LayerColor; onDrawn: (box: DrawnBox) => void; onCancel: () => void }) {
   // where the drag started, on screen and on what's being drawn on
   let start: { client: Vec2; point: Vec2 } | null = null
+  // where the pointer last was while dragging, to redraw the box from when a key changes how it's drawn
+  let last: Vec2 | null = null
   const [corners, setCorners] = createSignal<[Vec2, Vec2] | null>(null)
+
+  /** The box's two corners, from where the drag started out to `point`, or around where it started while centered */
+  const box = (from: Vec2, point: Vec2, keys: Keys): [Vec2, Vec2] => {
+    const far = farCorner(from, point, keys.shiftKey)
+    return centered(keys) ? [[2 * from[0] - far[0], 2 * from[1] - far[1]], far] : [from, far]
+  }
+
+  const redraw = (e: KeyboardEvent) => {
+    if (e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Meta') return
+    if (start && last) setCorners(box(start.point, last, e))
+  }
 
   onMount(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.preventDefault()
-      props.onCancel()
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        props.onCancel()
+      } else redraw(e)
     }
     window.addEventListener('keydown', onKeyDown)
-    onCleanup(() => window.removeEventListener('keydown', onKeyDown))
+    window.addEventListener('keyup', redraw)
+    onCleanup(() => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', redraw)
+    })
   })
 
   /** The far corner of the box out to `point`, held to its aspect */
@@ -51,23 +70,26 @@ export default function ShapeDrawing(props: { space: PreviewSpace; aspect: numbe
 
   const onPointerMove = (e: PointerEvent) => {
     const point = start && props.space.unproject(e.clientX, e.clientY)
-    if (start && point) setCorners([start.point, farCorner(start.point, point, e.shiftKey)])
+    if (!start || !point) return
+    last = point
+    setCorners(box(start.point, point, e))
   }
 
   const onPointerUp = (e: PointerEvent) => {
     if (!start) return
     const from = start
     start = null
+    last = null
     setCorners(null)
     const point = props.space.unproject(e.clientX, e.clientY)
     if (Math.hypot(e.clientX - from.client[0], e.clientY - from.client[1]) < CLICK_SLOP || !point) {
       props.onDrawn({ center: from.point, size: null })
       return
     }
-    const far = farCorner(from.point, point, e.shiftKey)
+    const [near, far] = box(from.point, point, e)
     props.onDrawn({
-      center: [(from.point[0] + far[0]) / 2, (from.point[1] + far[1]) / 2],
-      size: [Math.abs(far[0] - from.point[0]), Math.abs(far[1] - from.point[1])],
+      center: [(near[0] + far[0]) / 2, (near[1] + far[1]) / 2],
+      size: [Math.abs(far[0] - near[0]), Math.abs(far[1] - near[1])],
     })
   }
 
@@ -81,7 +103,7 @@ export default function ShapeDrawing(props: { space: PreviewSpace; aspect: numbe
   }
 
   return (
-    <div class={`scene-drawing ${layerColorClass(props.color) ?? ''}`} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => (start = null, setCorners(null))}>
+    <div class={`scene-drawing ${layerColorClass(props.color) ?? ''}`} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => ((start = null), (last = null), setCorners(null))}>
       <Show when={outline()}>
         {(points) => (
           <svg aria-hidden="true">
@@ -189,6 +211,12 @@ export function PointsDrawing(props: { space: PreviewSpace; open: boolean; color
     </div>
   )
 }
+
+/** The keys held while drawing, from a pointer's event or a key's */
+type Keys = { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }
+
+/** Whether a box is drawn out from its middle: while Ctrl is down, or Cmd on a Mac */
+const centered = (keys: Keys) => keys.ctrlKey || keys.metaKey
 
 /** How far the pointer can move between press and release and still count as a click, in pixels */
 const CLICK_SLOP = 4

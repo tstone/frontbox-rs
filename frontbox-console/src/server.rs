@@ -49,6 +49,7 @@ pub(crate) async fn serve(hub: ConsoleHub, addr: SocketAddr) {
     .route("/content/image-info/{*name}", get(content_image_info))
     .route("/content/sounds", get(content_sounds))
     .route("/content/fonts", get(content_fonts))
+    .route("/content/fonts/{*name}", get(content_font))
     .route("/content/shape-generators", get(content_shape_generators))
     .route("/content/image-generators", get(content_image_generators))
     .route("/content/sounds/{*name}", get(content_sound))
@@ -353,6 +354,21 @@ async fn content_fonts(State(hub): State<ConsoleHub>) -> Response {
       StatusCode::INTERNAL_SERVER_ERROR.into_response()
     }
   }
+}
+
+/// A font's file, for the console to show text in it: the one in the content folder, read from disk on each request so
+/// it can be edited while the machine runs, or else the one the app's code added
+async fn content_font(Path(name): Path<String>, State(hub): State<ConsoleHub>) -> Response {
+  let bytes = match hub.resources().find::<Fonts>(&name) {
+    Ok(Found::File(path)) => match tokio::fs::read(&path).await {
+      Ok(bytes) => bytes,
+      Err(_) => return StatusCode::NOT_FOUND.into_response(),
+    },
+    Ok(Found::Added(font)) => font.bytes().to_vec(),
+    Err(_) => return StatusCode::NOT_FOUND.into_response(),
+  };
+  let mime = mime_guess::from_path(&name).first_or_octet_stream();
+  ([(header::CONTENT_TYPE, mime.to_string())], bytes).into_response()
 }
 
 /// A sound a scene can play: its file in the content folder, read from disk on each request so it can be edited while

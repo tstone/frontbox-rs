@@ -6,7 +6,7 @@
   flex-direction: column;
   gap: 0.75rem;
   height: 100%;
-  max-width: 48rem;
+  max-width: 64rem;
   margin: 0 auto;
   padding: 1.5rem;
 }
@@ -16,6 +16,110 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
+}
+
+.scene-new-button {
+  padding: 0.4rem 1rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+/* the scenes on the left, and what a scene is and the recent ones on the right */
+.scene-list-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16rem;
+  gap: 1.5rem;
+  flex: 1;
+  min-height: 0;
+}
+
+.scene-list-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 0;
+}
+
+.scene-list-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.scene-list-tools .filter-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.scene-list-side {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.scene-list-about {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.scene-recent h3 {
+  margin: 0 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.scene-recent ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scene-recent button {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0.375rem 0.5rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.scene-recent button:hover {
+  background: var(--surface-hover);
+}
+
+.scene-recent button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.scene-recent-name,
+.scene-recent-folder {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scene-recent-folder {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+@media (max-width: 720px) {
+  .scene-list-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .scene-list h2 {
@@ -1938,6 +2042,65 @@ label.scene-button:hover {
 }
 
 /* a gradient's colors or a shape's points, one under another */
+/* a group within a part, such as text's font settings */
+.scene-part-subheading {
+  margin: 0.375rem 0 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* a subheading with a button at the end of its line, such as a box's for filling a display */
+.scene-part-subheading-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.scene-button.scene-subheading-button {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
+}
+
+.scene-subheading-button svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+/* two small settings every layer has, such as its mask and its z-index, side by side */
+.scene-setting-pair {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.scene-setting-pair:empty {
+  display: none;
+}
+
+.scene-setting-pair > .scene-field {
+  flex: none;
+}
+
+/* the second takes the rest of the line, with its control at the end, after a divider */
+.scene-setting-pair > .scene-field + .scene-field {
+  flex: 1;
+  min-width: 0;
+  padding-left: 1rem;
+  border-left: 1px solid var(--border);
+}
+
+/* a number box's own width is about twenty characters, which would push the pair onto two lines */
+.scene-setting-pair .scene-tree-number {
+  box-sizing: border-box;
+  width: 4rem;
+  min-width: 0;
+}
+
 .scene-part-list {
   display: flex;
   flex-direction: column;
@@ -2424,6 +2587,48 @@ label.scene-button:hover {
   color: var(--accent);
 }
 
+/* ---- font picker ---- */
+
+/* the list, with buttons for the font before and after beside it */
+.scene-font-picker {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.scene-font-picker > .scene-dropdown {
+  flex: 1;
+  min-width: 0;
+}
+
+.scene-font-list [data-part='item'].scene-font-item {
+  padding: 0.375rem 0.5rem;
+}
+
+/* the text's words in the font, over the font's name */
+.scene-font-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.scene-font-sample {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: normal;
+  line-height: 1.2;
+  white-space: pre;
+  text-overflow: ellipsis;
+  /* a pixel font's edges stay sharp, where the browser allows it */
+  -webkit-font-smoothing: none;
+}
+
+.scene-font-name {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
 /* ---- segment group ---- */
 
 .scene-prop-kind {
@@ -2457,6 +2662,30 @@ label.scene-button:hover {
   height: var(--height);
   border-radius: var(--radius-sm);
   background: var(--surface-selected);
+}
+
+/* text alignment: a horizontal and a vertical group of icon buttons side by side */
+.scene-align-groups {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.scene-icon-group [data-part='item'] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2rem;
+  min-height: 1.75rem;
+  padding: 0.25rem 0.375rem;
+}
+
+.scene-icon-group [data-part='item-text'] {
+  display: flex;
+}
+
+.scene-icon-group svg {
+  width: 1.125rem;
+  height: 1.125rem;
 }
 
 /* ---- color ---- */

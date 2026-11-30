@@ -1,5 +1,6 @@
 import { createTreeCollection, TreeView } from '@ark-ui/solid/tree-view'
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js'
+import * as icons from '../../components/icons'
 import { machine } from '../../state/console'
 import { addContentScene, contentScenes, contentScenesFailed, deleteContentScene, readContentScene, refreshContentScenes } from '../../state/contentScenes'
 import ConfirmDialog from './ConfirmDialog'
@@ -23,6 +24,31 @@ const [filter, setFilter] = createSignal('')
 // what went wrong opening a scene, which can happen while the list isn't showing, as one named in the URL is opened on load
 const [error, setError] = createSignal<string | null>(null)
 
+/** The scenes opened most recently, newest first, kept in the browser */
+const RECENT_KEY = 'frontbox-console.recent-scenes'
+const RECENT_COUNT = 10
+const [recent, setRecentSignal] = createSignal<string[]>(readRecent())
+function readRecent(): string[] {
+  try {
+    const stored = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
+    return Array.isArray(stored) ? stored.filter((name) => typeof name === 'string').slice(0, RECENT_COUNT) : []
+  } catch {
+    return []
+  }
+}
+function setRecent(update: (names: string[]) => string[]) {
+  const names = update(recent()).slice(0, RECENT_COUNT)
+  setRecentSignal(names)
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(names))
+  } catch {
+    // storage can be unavailable (private windows); the list still works for this session
+  }
+}
+const addRecent = (name: string) => setRecent((names) => [name, ...names.filter((other) => other !== name)])
+const renameRecent = (old: string, name: string) => setRecent((names) => names.map((other) => (other === old ? name : other)))
+const removeRecent = (name: string) => setRecent((names) => names.filter((other) => other !== name))
+
 const LIST_HASH = '#scenes'
 const SCENE_HASH = `${LIST_HASH}/`
 const sceneHash = (name: string) => SCENE_HASH + name.split('/').map(encodeURIComponent).join('/')
@@ -42,6 +68,7 @@ export default function ScenesTab() {
 
   const show = (scene: OpenScene | null) => {
     openName = scene?.name ?? null
+    if (scene) addRecent(scene.name)
     setOpen(scene)
   }
 
@@ -90,6 +117,7 @@ export default function ScenesTab() {
           onClose={close}
           onRename={(name) => {
             openName = name
+            addRecent(name)
             history.replaceState(history.state, '', sceneHash(name))
           }}
           onLeaving={(check) => (mayLeave = check)}
@@ -121,6 +149,9 @@ function SceneList(props: { onOpen: (scene: OpenScene) => void }) {
     }),
   )
   const folders = () => tree().flatMap(folderIds)
+  const filtering = () => words().length > 0
+  // leaves out any no longer in the content folder, once it's been read
+  const recentScenes = () => (contentScenes().length > 0 ? recent().filter((name) => contentScenes().includes(name)) : recent())
 
   // runs again on a reconnect, as the machine may not have been up the first time
   createEffect(() => {
@@ -143,6 +174,7 @@ function SceneList(props: { onOpen: (scene: OpenScene) => void }) {
     try {
       await addContentScene(name, { Ron: await readContentScene(old) })
       await deleteContentScene(old)
+      renameRecent(old, name)
     } finally {
       await refreshContentScenes()
     }
@@ -155,6 +187,7 @@ function SceneList(props: { onOpen: (scene: OpenScene) => void }) {
     setError(null)
     try {
       await deleteContentScene(name)
+      removeRecent(name)
     } catch (err) {
       setError(message(err))
     }
@@ -167,60 +200,90 @@ function SceneList(props: { onOpen: (scene: OpenScene) => void }) {
         <h2>Scenes</h2>
         <NewScene onAdded={props.onOpen} />
       </header>
-      <Show when={contentScenes().length > 0}>
-        <input
-          class="filter-input"
-          type="search"
-          placeholder="Filter by name"
-          aria-label="Filter scenes by name"
-          autocomplete="off"
-          spellcheck={false}
-          value={filter()}
-          onInput={(e) => setFilter(e.currentTarget.value)}
-        />
-      </Show>
-      <Show when={error()}>{(text) => <p class="scene-note scene-note-warn">{text()}</p>}</Show>
-      <Show when={contentScenesFailed()}>
-        <p class="scene-note scene-note-warn">Couldn't read the machine's content folder</p>
-      </Show>
-      <Show when={!contentScenesFailed() && contentScenes().length === 0}>
-        <p class="scene-note">No scenes in the machine's content folder</p>
-      </Show>
-      <Show when={contentScenes().length > 0 && matching().length === 0}>
-        <p class="scene-note">Nothing matches "{filter().trim()}"</p>
-      </Show>
-      <Show when={matching().length > 0}>
-        {/* Nothing stays selected, so that choosing a scene is what opens it, by mouse or by keyboard, every time */}
-        <TreeView.Root
-          class="scene-tree"
-          collection={collection()}
-          selectionMode="single"
-          selectedValue={[]}
-          onSelectionChange={(details) => {
-            const name = details.selectedValue[0]
-            if (name !== undefined && contentScenes().includes(name)) open(name)
-          }}
-          // while filtering, every folder is open so that each match shows
-          expandedValue={words().length > 0 ? folders() : folders().filter((id) => !collapsed().includes(id))}
-          onExpandedChange={(details) => {
-            if (words().length === 0) setCollapsed(folders().filter((id) => !details.expandedValue.includes(id)))
-          }}
-        >
-          <TreeView.Tree>
-            <For each={tree()}>{(node, index) => <SceneTreeNode node={node} indexPath={[index()]} onRename={setRenaming} onDelete={setDeleting} />}</For>
-          </TreeView.Tree>
-        </TreeView.Root>
-      </Show>
+      <div class="scene-list-columns">
+        <div class="scene-list-main">
+          <Show when={contentScenes().length > 0}>
+            <div class="scene-list-tools">
+              <input
+                class="filter-input"
+                type="search"
+                placeholder="Filter by name"
+                aria-label="Filter scenes by name"
+                autocomplete="off"
+                spellcheck={false}
+                value={filter()}
+                onInput={(e) => setFilter(e.currentTarget.value)}
+              />
+              {/* while filtering, every folder is open so that each match shows */}
+              <button type="button" class="scene-icon-button" aria-label="Expand all" title="Expand all" disabled={filtering() || !folders().some((id) => collapsed().includes(id))} onClick={() => setCollapsed([])}>
+                <icons.ChevronsUpDown aria-hidden="true" />
+              </button>
+              <button type="button" class="scene-icon-button" aria-label="Collapse all" title="Collapse all" disabled={filtering() || folders().every((id) => collapsed().includes(id))} onClick={() => setCollapsed(folders())}>
+                <icons.ChevronsDownUp aria-hidden="true" />
+              </button>
+            </div>
+          </Show>
+          <Show when={error()}>{(text) => <p class="scene-note scene-note-warn">{text()}</p>}</Show>
+          <Show when={contentScenesFailed()}>
+            <p class="scene-note scene-note-warn">Couldn't read the machine's content folder</p>
+          </Show>
+          <Show when={!contentScenesFailed() && contentScenes().length === 0}>
+            <p class="scene-note">No scenes in the machine's content folder</p>
+          </Show>
+          <Show when={contentScenes().length > 0 && matching().length === 0}>
+            <p class="scene-note">Nothing matches "{filter().trim()}"</p>
+          </Show>
+          <Show when={matching().length > 0}>
+            {/* Nothing stays selected, so that choosing a scene is what opens it, by mouse or by keyboard, every time */}
+            <TreeView.Root
+              class="scene-tree"
+              collection={collection()}
+              selectionMode="single"
+              selectedValue={[]}
+              onSelectionChange={(details) => {
+                const name = details.selectedValue[0]
+                if (name !== undefined && contentScenes().includes(name)) open(name)
+              }}
+              // while filtering, every folder is open so that each match shows
+              expandedValue={filtering() ? folders() : folders().filter((id) => !collapsed().includes(id))}
+              onExpandedChange={(details) => {
+                if (!filtering()) setCollapsed(folders().filter((id) => !details.expandedValue.includes(id)))
+              }}
+            >
+              <TreeView.Tree>
+                <For each={tree()}>{(node, index) => <SceneTreeNode node={node} indexPath={[index()]} onRename={setRenaming} onDelete={setDeleting} />}</For>
+              </TreeView.Tree>
+            </TreeView.Root>
+          </Show>
+        </div>
+        <aside class="scene-list-side">
+          <p class="scene-list-about">
+            A scene is a set of layers (text, shapes, images, effects) on one timeline, each drawn on a display or on the playfield's lights. The game plays a scene by its name, which is its path in
+            the machine's content folder.
+          </p>
+          <section class="scene-recent" aria-labelledby="scene-recent-heading">
+            <h3 id="scene-recent-heading">Recent</h3>
+            <Show when={recentScenes().length > 0} fallback={<p class="scene-note">Scenes you open show here</p>}>
+              <ul>
+                <For each={recentScenes()}>
+                  {(name) => (
+                    <li>
+                      <button type="button" title={name} onClick={() => open(name)}>
+                        <span class="scene-recent-name">{name.split('/').pop()}</span>
+                        <Show when={name.includes('/')}>
+                          <span class="scene-recent-folder">{name.slice(0, name.lastIndexOf('/'))}</span>
+                        </Show>
+                      </button>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </Show>
+          </section>
+        </aside>
+      </div>
       {/* These stay outside of the tree, as events from a portal still bubble through it and would reach the row */}
-      <SceneNameDialog
-        open={renaming() !== null}
-        title="Rename scene"
-        action="Rename"
-        acting="Renaming…"
-        name={renaming() ?? ''}
-        onClose={() => setRenaming(null)}
-        onName={rename}
-      />
+      <SceneNameDialog open={renaming() !== null} title="Rename scene" action="Rename" acting="Renaming…" name={renaming() ?? ''} onClose={() => setRenaming(null)} onName={rename} />
       <ConfirmDialog
         open={deleting() !== null}
         title="Delete this scene?"
@@ -267,9 +330,7 @@ function SceneTreeNode(props: { node: SceneNode; indexPath: number[]; onRename: 
             </TreeView.BranchControl>
             <TreeView.BranchContent>
               <TreeView.BranchIndentGuide />
-              <For each={children()}>
-                {(child, index) => <SceneTreeNode node={child} indexPath={[...props.indexPath, index()]} onRename={props.onRename} onDelete={props.onDelete} />}
-              </For>
+              <For each={children()}>{(child, index) => <SceneTreeNode node={child} indexPath={[...props.indexPath, index()]} onRename={props.onRename} onDelete={props.onDelete} />}</For>
             </TreeView.BranchContent>
           </TreeView.Branch>
         )}
@@ -281,10 +342,13 @@ function SceneTreeNode(props: { node: SceneNode; indexPath: number[]; onRename: 
 /** Asks for a name and adds an empty scene by it, so that what's being edited always has a file to save to */
 function NewScene(props: { onAdded: (scene: OpenScene) => void }) {
   const add = async (name: string) => {
-    props.onAdded({ name, source: await addContentScene(name, { Ron: EMPTY_SCENE }) })
+    props.onAdded({
+      name,
+      source: await addContentScene(name, { Ron: EMPTY_SCENE }),
+    })
   }
 
-  return <SceneNameButton label="+ New" title="New scene" action="Create" acting="Creating…" onName={add} />
+  return <SceneNameButton class="scene-new-button" label="+ New" title="New scene" action="Create" acting="Creating…" onName={add} />
 }
 
 /** A folder has children, and a scene has none. A scene's id is its name, and a folder's is its path. */

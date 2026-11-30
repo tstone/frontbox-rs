@@ -52,3 +52,28 @@ export const Zigzag = drawn(() => <polyline points="2 17 7 7 12 17 17 7 22 17" /
 
 /** A line snaking back and forth in square turns */
 export const Serpentine = drawn(() => <path d="M3 20V4h6v16h6V4h6v16" />)
+
+/** A mask's shape in what it covers, with nothing hidden: both only outlined */
+export const MaskOff = drawn(() => (
+  <>
+    <rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 3" />
+    <circle cx="12" cy="12" r="5" />
+  </>
+))
+
+/** A mask that hides what's outside its shape: the shape filled, as what's still shown, in an empty frame */
+export const MaskHidesOutside = drawn(() => (
+  <>
+    <rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 3" />
+    <circle cx="12" cy="12" r="5" fill="currentColor" />
+  </>
+))
+
+/** A mask that hides what's inside its shape: the frame filled, as what's still shown, around a hole */
+export const MaskHidesInside = drawn(() => (
+  <path
+    fill="currentColor"
+    fill-rule="evenodd"
+    d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM17 12a5 5 0 1 0-10 0a5 5 0 1 0 10 0Z"
+  />
+))

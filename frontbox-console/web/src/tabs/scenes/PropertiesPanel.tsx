@@ -1,8 +1,10 @@
 import { Tabs } from '@ark-ui/solid/tabs'
 import { Menu } from '@ark-ui/solid/menu'
+import { SegmentGroup } from '@ark-ui/solid/segment-group'
 import { batch, createEffect, createMemo, createSignal, For, Index, Match, on, onCleanup, onMount, Show, Switch, useContext, type JSX } from 'solid-js'
 import { Dynamic } from 'solid-js/web'
 import * as icons from '../../components/icons'
+import InfoTip from '../../components/InfoTip'
 import ScenePortal, { LayerColorContext, layerColor, layerColorClass, type LayerColor } from './ScenePortal'
 import { ConfigTreeContext, shownInTree, type ConfigTree } from './configTree'
 import { LayerMenuContext } from './LayerMenu'
@@ -58,10 +60,11 @@ import {
   type TransformKind,
   type Wandering,
 } from './configNodes'
+import { FontPicker } from './FontPicker'
 import { ImagePicker } from './ImagePicker'
 import { SoundPicker } from './SoundPicker'
 import { ANCHOR_SPOTS, anchorPresets, writer } from './ShapeHandles'
-import { displayNames, LayerLights, LightsNote } from './LayerPlace'
+import { displayNames, LayerLights, LightsNote, planeNames } from './LayerPlace'
 import { evenlySpread, spreadStops } from './configTree'
 import { randomSeed } from './curves'
 import {
@@ -253,10 +256,10 @@ const NODE_OPTIONS: { value: 'Name' | 'Nearest'; label: string }[] = [
   { value: 'Nearest', label: 'Nearest to a position' },
 ]
 /** Whether a layer is a mask, and which side of it the layers below are hidden on */
-const MASK_OPTIONS: { value: 'Off' | 'Outside' | 'Inside'; label: string }[] = [
-  { value: 'Off', label: 'Off' },
-  { value: 'Outside', label: 'Hides outside' },
-  { value: 'Inside', label: 'Hides inside' },
+const MASK_OPTIONS: IconOption<'Off' | 'Outside' | 'Inside'>[] = [
+  { value: 'Off', label: 'Not a mask', icon: icons.MaskOff },
+  { value: 'Outside', label: 'Mask: hides the layers below outside its shape', icon: icons.MaskHidesOutside },
+  { value: 'Inside', label: 'Mask: hides the layers below inside its shape', icon: icons.MaskHidesInside },
 ]
 const ADJUST_OPTIONS = (Object.keys(ADJUSTS) as AdjustKind[]).map((value) => ({ value, label: ADJUSTS[value].label }))
 /** Only for a shape, rather than a fill */
@@ -281,20 +284,20 @@ const NUMBER_FORMAT_OPTIONS: { value: NumberFormatKind; label: string }[] = [
 const NUMBER_PREVIEW = 1_234_567
 /** Characters an abbreviated number starts out fitting in */
 const ABBREVIATED_LENGTH = 5
-const TEXT_ALIGN_OPTIONS: { value: TextAlign; label: string }[] = [
-  { value: 'Left', label: 'Left' },
-  { value: 'Center', label: 'Center' },
-  { value: 'Right', label: 'Right' },
+const TEXT_ALIGN_OPTIONS: IconOption<TextAlign>[] = [
+  { value: 'Left', label: 'Align left', icon: icons.TextAlignStart },
+  { value: 'Center', label: 'Align center', icon: icons.TextAlignCenter },
+  { value: 'Right', label: 'Align right', icon: icons.TextAlignEnd },
 ]
 const WAVE_STYLE_OPTIONS: { value: WaveStyle; label: string }[] = [
   { value: 'Smooth', label: 'Smooth' },
   { value: 'Zigzag', label: 'Zigzag' },
   { value: 'Square', label: 'Square (serpentine)' },
 ]
-const VERTICAL_ALIGN_OPTIONS: { value: VerticalAlign; label: string }[] = [
-  { value: 'Top', label: 'Top' },
-  { value: 'Middle', label: 'Middle' },
-  { value: 'Bottom', label: 'Bottom' },
+const VERTICAL_ALIGN_OPTIONS: IconOption<VerticalAlign>[] = [
+  { value: 'Top', label: 'Align top', icon: icons.AlignTop },
+  { value: 'Middle', label: 'Align middle', icon: icons.AlignMiddle },
+  { value: 'Bottom', label: 'Align bottom', icon: icons.AlignBottom },
 ]
 const TEXT_OVERFLOW_OPTIONS: { value: TextOverflow; label: string }[] = [
   { value: 'Wrap', label: 'Wraps onto more lines' },
@@ -620,7 +623,10 @@ function NodeProperties(props: { node: ConfigNode }) {
 /** A layer's settings and values, then its shape and its fill, or for a line, each of its strokes with what it's drawn in */
 function PartsProperties(props: { node: ConfigNode }) {
   const children = () => props.node.children ?? []
-  const settings = () => children().filter((child) => SETTING_KINDS.includes(child.kind))
+  // a mask and a z-index share a row, as every layer has both
+  const mask = () => children().find((child) => child.kind === 'mask')
+  const z = () => children().find((child) => child.kind === 'z')
+  const settings = () => children().filter((child) => SETTING_KINDS.includes(child.kind) && child.kind !== 'mask' && child.kind !== 'z')
   const values = () => children().filter((child) => child.kind === 'prop' || child.kind === 'node-ref')
   const fill = () => children().find((child) => child.kind === 'fill')
   // a region that's everything, such as an image's, has nothing to set
@@ -634,17 +640,15 @@ function PartsProperties(props: { node: ConfigNode }) {
     <>
       <NodeHeading node={props.node} />
       <NodeSetting node={props.node} />
+      <div class="scene-setting-pair">
+        <Show when={mask()}>{(node) => <NodeSetting node={node()} />}</Show>
+        <Show when={z()}>{(node) => <NodeSetting node={node()} />}</Show>
+      </div>
       <Index each={settings()}>{(child) => <NodeSetting node={child()} />}</Index>
       <Show when={props.node.fields === true}>
         <NodeFields node={props.node} />
       </Show>
-      <Index each={values()}>
-        {(child) => (
-          <Show when={child().id} keyed>
-            {(_id) => <ValueNode node={child()} />}
-          </Show>
-        )}
-      </Index>
+      <ValueNodes nodes={values()} />
       <Show when={shape()}>
         {(region) => <PartSection node={region()} title={region().layer?.get().graph ? 'Graph' : (REGION_LABELS.get(regionKind(region().lens, region().layer)) ?? 'Shape')} />}
       </Show>
@@ -697,6 +701,12 @@ function PartBody(props: { node: ConfigNode }) {
   const points = () => children().find((child) => child.kind === 'points')
   const traversals = () => children().find((child) => child.kind === 'traversals')
   const hasFields = () => props.node.fields === true
+  // a shape puts its size and position under a heading of their own, and text lays out the rest among its fields
+  const shape = () => {
+    const region = is(props.node, 'region')
+    return region && !region.layer?.get().graph && region.value !== undefined ? region : undefined
+  }
+  const isText = () => shape() !== undefined && 'Text' in (shape()!.value as Shape).base
   return (
     <>
       <Show when={is(props.node, 'fill')}>
@@ -707,13 +717,11 @@ function PartBody(props: { node: ConfigNode }) {
       <Show when={hasFields()}>
         <NodeFields node={props.node} />
       </Show>
-      <Index each={values()}>
-        {(child) => (
-          <Show when={child().id} keyed>
-            {(_id) => <ValueNode node={child()} />}
-          </Show>
-        )}
-      </Index>
+      <Show when={!isText()}>
+        <Show when={shape()} fallback={<ValueNodes nodes={values()} />}>
+          {(region) => <ShapeValues node={region()} values={values()} />}
+        </Show>
+      </Show>
       <Show when={stops()}>
         {(list) => (
           <PartList node={list()} label="Colors" />
@@ -869,12 +877,28 @@ function NodeControl(props: { node: ConfigNode }) {
 }
 
 /** A value under the selected node, edited in place. Its label selects it, to edit what's under it in turn. */
-function ValueNode(props: { node: ConfigNode }) {
+function ValueNode(props: { node: ConfigNode; note?: string }) {
   return (
     <Switch>
-      <Match when={is(props.node, 'prop')}>{(prop) => <InlineProp node={prop()} />}</Match>
+      <Match when={is(props.node, 'prop')}>{(prop) => <InlineProp node={prop()} note={props.note} />}</Match>
       <Match when={is(props.node, 'node-ref')}>{(ref) => <InlineNodeRef node={ref()} />}</Match>
     </Switch>
+  )
+}
+
+/**
+ * Values in a list, by position, with each remade once a different node is there, so an edit doesn't tear down the field
+ * it was made in. `notes` explain a value, by its label, in a tip beside it.
+ */
+function ValueNodes(props: { nodes: ConfigNode[]; notes?: Partial<Record<string, string>> }) {
+  return (
+    <Index each={props.nodes}>
+      {(child) => (
+        <Show when={child().id} keyed>
+          {(_id) => <ValueNode node={child()} note={props.notes?.[child().label]} />}
+        </Show>
+      )}
+    </Index>
   )
 }
 
@@ -882,7 +906,7 @@ function ValueNode(props: { node: ConfigNode }) {
  * Where a prop takes its value from, its label, and its field, with the props under it, such as a wave's phase. The label
  * of a prop with its own row in the timeline, such as a keyframed one, goes to that row.
  */
-function InlineProp(props: { node: Extract<ConfigNode, { kind: 'prop' }> }) {
+function InlineProp(props: { node: Extract<ConfigNode, { kind: 'prop' }>; note?: string }) {
   const tree = useContext(ConfigTreeContext)!
   const under = () => (props.node.children ?? []).filter((child) => child.kind === 'prop')
   // a switch or a color's swatch fits beside its label
@@ -900,6 +924,7 @@ function InlineProp(props: { node: Extract<ConfigNode, { kind: 'prop' }> }) {
               {props.node.label}
             </button>
           </Show>
+          <Show when={props.note}>{(note) => <InfoTip text={note()} />}</Show>
         </span>
         <Show when={!props.node.placement && props.node.place}>{(place) => <RemoveButton node={props.node} place={place()} />}</Show>
       </div>
@@ -1048,7 +1073,7 @@ function NodeFields(props: { node: ConfigNode }) {
       <Match when={is(props.node, 'sound')}>{(sound) => <SoundFields lens={sound().lens} />}</Match>
       <Match when={is(props.node, 'region')}>
         {(region) => (
-          <Switch fallback={<TextFields lens={region().lens as Lens<Shape>} layer={region().layer} />}>
+          <Switch fallback={<TextFields node={region()} />}>
             <Match when={region().layer?.get().graph}>
               <GraphFields layer={region().layer!} />
             </Match>
@@ -1188,7 +1213,7 @@ function MaskPicker(props: { lens: Lens<SceneLayer> }) {
     return layer.invert ? 'Inside' : 'Outside'
   }
   return (
-    <Dropdown
+    <IconGroup
       label="Mask"
       options={MASK_OPTIONS}
       value={value()}
@@ -1258,7 +1283,6 @@ function StrokeFields(props: { node: Extract<ConfigNode, { kind: 'stroke' }> }) 
   )
 }
 
-/** Text's font, its words, and where they sit in its box, which can be made to cover what the layer is on */
 /** How a wave crosses its box, which a zigzag and a serpentine are set up with */
 function WaveFields(props: { lens: Lens<Shape> }) {
   const wave = () => variant(field(props.lens, 'base') as Lens<ShapeNode>, 'Wave')
@@ -1269,10 +1293,15 @@ function WaveFields(props: { lens: Lens<Shape> }) {
   )
 }
 
-function TextFields(props: { lens: Lens<Shape>; layer?: Lens<SceneLayer> }) {
+/**
+ * Text's fields with its values among them, in three groups: where its words come from, how they're set in the font, and
+ * its size and position, which can be made to cover what the layer is on
+ */
+function TextFields(props: { node: Extract<ConfigNode, { kind: 'region' }> }) {
   const scene = useContext(SceneContext)!
-  const surface = useContext(SurfaceContext)!
-  const text = () => variant(field(props.lens, 'base') as Lens<ShapeNode>, 'Text')
+  const lens = () => props.node.lens as Lens<Shape>
+  const text = () => variant(field(lens(), 'base') as Lens<ShapeNode>, 'Text')
+  const values = (keys: string[]) => keys.flatMap((key) => props.node.children?.find((child) => child.id === `${props.node.id}/${key}`) ?? [])
   const source = () => field(text(), 'text')
   const sourceKind = () => Object.keys(source().get())[0] as TextSourceKind
   // the words it shows now, carried over to a fixed text or a variable's default
@@ -1306,25 +1335,8 @@ function TextFields(props: { lens: Lens<Shape>; layer?: Lens<SceneLayer> }) {
     const { size } = text().get()
     text().set({ ...text().get(), font, size: 'Fixed' in size ? { Fixed: crispTextSize(font, size.Fixed) } : size })
   }
-  // the display or plane the layer is on
-  const place = () => {
-    const layer = props.layer?.get()
-    return layer?.display ?? (layer && layerPlane(layer)) ?? 'display'
-  }
-  const fill = ([width, height]: Vec2) => {
-    const box = { ...text().get(), width: { Fixed: width }, height: { Fixed: height } }
-    props.lens.set({ ...props.lens.get(), base: { Text: box }, transform: [{ Translate: { Fixed: [width / 2, height / 2] } }] })
-  }
   return (
     <>
-      <FieldRow label="Font">
-        <Show when={fonts().length > 0} fallback={<span class="scene-note">No fonts in the machine's content folder</span>}>
-          <Dropdown label="Font" options={fonts()} value={text().get().font} onChange={changeFont} />
-        </Show>
-      </FieldRow>
-      <Show when={text().get().font !== '' && !contentFonts().includes(text().get().font)}>
-        <p class="scene-note scene-note-warn">There's no font by this name in the content folder, so this draws nothing.</p>
-      </Show>
       <FieldRow label="Text from">
         <Dropdown label="Text from" options={TEXT_SOURCE_OPTIONS} value={sourceKind()} onChange={changeSource} />
       </FieldRow>
@@ -1348,16 +1360,27 @@ function TextFields(props: { lens: Lens<Shape>; layer?: Lens<SceneLayer> }) {
           <NumberFormatField lens={field(variant(source(), 'Number'), 'format')} />
         </Match>
       </Switch>
-      <FieldRow label="Align">
-        <Dropdown label="Align" options={TEXT_ALIGN_OPTIONS} value={text().get().align} onChange={(align) => field(text(), 'align').set(align)} />
+      <ValueNodes nodes={values(['value'])} />
+
+      <h5 class="scene-part-subheading">Font</h5>
+      <FieldRow label="Face">
+        <Show when={fonts().length > 0} fallback={<span class="scene-note">No fonts in the machine's content folder</span>}>
+          <FontPicker label="Face" options={fonts()} value={text().get().font} sample={shown()} onChange={changeFont} />
+        </Show>
       </FieldRow>
-      <FieldRow label="Vertical align">
-        <Dropdown
-          label="Vertical align"
-          options={VERTICAL_ALIGN_OPTIONS}
-          value={text().get().vertical_align}
-          onChange={(align) => field(text(), 'vertical_align').set(align)}
-        />
+      <Show when={text().get().font !== '' && !contentFonts().includes(text().get().font)}>
+        <p class="scene-note scene-note-warn">There's no font by this name in the content folder, so this draws nothing.</p>
+      </Show>
+      <FieldRow label="Align">
+        <div class="scene-align-groups">
+          <IconGroup label="Align" options={TEXT_ALIGN_OPTIONS} value={text().get().align} onChange={(align) => field(text(), 'align').set(align)} />
+          <IconGroup
+            label="Vertical align"
+            options={VERTICAL_ALIGN_OPTIONS}
+            value={text().get().vertical_align}
+            onChange={(align) => field(text(), 'vertical_align').set(align)}
+          />
+        </div>
       </FieldRow>
       <FieldRow label="Too wide">
         <Dropdown
@@ -1368,20 +1391,127 @@ function TextFields(props: { lens: Lens<Shape>; layer?: Lens<SceneLayer> }) {
           onChange={(overflow) => field(text(), 'overflow').set(overflow === 'Wrap' ? undefined : overflow)}
         />
       </FieldRow>
-      <Show when={surface()}>
-        {(size) => (
-          <button
-            type="button"
-            class="scene-button scene-fields-button"
-            title={`Sizes the text's box to the ${place()} and moves it over it, in place of its transforms`}
-            onClick={() => fill(size())}
-          >
-            Fill {place()}
-          </button>
-        )}
-      </Show>
+      <ValueNodes nodes={values(['size', 'kerning', 'leading'])} notes={TEXT_SPACING_NOTES} />
+
+      <SizeAndPosition node={props.node} />
     </>
   )
+}
+
+/** What text's spacing does, beside its values */
+const TEXT_SPACING_NOTES = {
+  Kerning: 'Room added between each character, in scene units. Below 0 draws the characters closer together.',
+  Leading: "Room added between lines, on top of the font's own line height, in scene units. Below 0 draws the lines closer together.",
+}
+
+/** The values of a shape that are its size, by the end of their ids, which go under its Region heading with its position */
+const SIZE_KEYS = ['width', 'height', 'radius', 'rx', 'ry']
+
+/** A shape's values: its size and position last, under their own heading, and the rest above them */
+function ShapeValues(props: { node: Extract<ConfigNode, { kind: 'region' }>; values: ConfigNode[] }) {
+  return (
+    <>
+      <ValueNodes nodes={props.values.filter((child) => !sizeOrPosition(props.node, child))} />
+      <SizeAndPosition node={props.node} />
+    </>
+  )
+}
+
+function sizeOrPosition(region: ConfigNode, child: ConfigNode) {
+  return child.placement === true || SIZE_KEYS.some((key) => child.id === `${region.id}/${key}`)
+}
+
+/**
+ * A shape's size and position, under a heading with a button that makes it cover the display or plane its layer is
+ * on. With more than one to pick from, the button is a menu of them, and picking another moves the layer onto it.
+ */
+function SizeAndPosition(props: { node: Extract<ConfigNode, { kind: 'region' }> }) {
+  const scene = useContext(SceneContext)!
+  const surfaces = useContext(LayerSurfacesContext)!
+  const values = () => {
+    const children = props.node.children ?? []
+    // sizes before the position, in the order the shape lists them
+    return [...children.filter((child) => !child.placement && sizeOrPosition(props.node, child)), ...children.filter((child) => child.placement)]
+  }
+  const layer = () => props.node.layer
+  // the displays or planes the layer could cover, with the one it's on first if it isn't among them
+  const places = () => {
+    const current = layer()?.get()
+    if (!current || current.surface === 'Sequence') return []
+    const onDisplay = current.display !== undefined
+    const here = current.display ?? layerPlane(current)
+    const names = onDisplay ? displayNames(scene.get()) : planeNames()
+    return here === null || names.includes(here) ? names : [here, ...names]
+  }
+  const moved = (current: SceneLayer, place: string): SceneLayer =>
+    current.display !== undefined ? { ...current, display: place } : place === layerPlane(current) ? current : { ...current, surface: { Area: place } }
+  const fillable = () => {
+    const shape = props.node.lens.get() as Shape | undefined
+    return shape !== undefined && filledShape(shape, [1, 1]) !== null
+  }
+  const fill = (place: string) => {
+    const lens = layer()
+    const current = lens?.get()
+    const shape = current?.region
+    if (!lens || !current || !shape) return
+    const target = moved(current, place)
+    const size = surfaces(target)
+    const region = size && filledShape(shape, size)
+    if (region) lens.set({ ...target, region })
+  }
+  const title = (place: string) => `Sizes the shape to cover the ${place} and moves it over it, in place of its transforms`
+  return (
+    <Show when={values().length > 0}>
+      <div class="scene-part-subheading-row">
+        <h5 class="scene-part-subheading">Region</h5>
+        <Show when={fillable() && places().length > 0}>
+          <Show
+            when={places().length > 1}
+            fallback={
+              <button type="button" class="scene-button scene-subheading-button" title={title(places()[0])} onClick={() => fill(places()[0])}>
+                Fill {places()[0]}
+              </button>
+            }
+          >
+            <Menu.Root positioning={{ placement: 'bottom-end' }} onSelect={(details) => fill(details.value)}>
+              <Menu.Trigger class="scene-button scene-subheading-button" title="Size the shape to cover a display and move it over it">
+                Fill
+                <icons.ChevronDown aria-hidden="true" />
+              </Menu.Trigger>
+              <ScenePortal>
+                <Menu.Positioner>
+                  <Menu.Content class="scene-dropdown-list scene-add-list">
+                    <For each={places()}>
+                      {(place) => (
+                        <Menu.Item value={place} title={title(place)}>
+                          <Menu.ItemText>{place}</Menu.ItemText>
+                        </Menu.Item>
+                      )}
+                    </For>
+                  </Menu.Content>
+                </Menu.Positioner>
+              </ScenePortal>
+            </Menu.Root>
+          </Show>
+        </Show>
+      </div>
+      <ValueNodes nodes={values()} />
+    </Show>
+  )
+}
+
+/**
+ * A shape sized to cover a box of `size` from the origin, and moved to its middle, with its other transforms dropped so
+ * nothing moves it off. A round one covers the box's shorter side. `null` for a shape with no size to set.
+ */
+function filledShape(shape: Shape, [width, height]: Vec2): Shape | null {
+  const [kind, node] = Object.entries(shape.base)[0] as [string, Record<string, unknown>]
+  let sized: Record<string, unknown>
+  if ('width' in node && 'height' in node) sized = { ...node, width: { Fixed: width }, height: { Fixed: height } }
+  else if ('rx' in node && 'ry' in node) sized = { ...node, rx: { Fixed: width / 2 }, ry: { Fixed: height / 2 } }
+  else if ('radius' in node) sized = { ...node, radius: { Fixed: Math.min(width, height) / 2 } }
+  else return null
+  return { ...shape, base: { [kind]: sized } as ShapeNode, transform: [{ Translate: { Fixed: [width / 2, height / 2] } }] }
 }
 
 /** The variable a text reads its words from. A name nothing has yet becomes a variable, with the words it showed. */
@@ -2581,5 +2711,32 @@ function AddButton(props: { label: string; onClick: () => void }) {
       <icons.Plus aria-hidden="true" />
       {props.label}
     </button>
+  )
+}
+
+type IconOption<T extends string> = { value: T; label: string; icon: (props: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element }
+
+/** Picks one of a few options shown as toolbar icons, like a text editor's alignment buttons */
+function IconGroup<T extends string>(props: { label: string; options: IconOption<T>[]; value: T; onChange: (value: T) => void }) {
+  return (
+    <SegmentGroup.Root
+      class="scene-prop-kind scene-icon-group"
+      aria-label={props.label}
+      value={props.value}
+      onValueChange={(details) => details.value && props.onChange(details.value as T)}
+    >
+      <SegmentGroup.Indicator />
+      <For each={props.options}>
+        {(option) => (
+          <SegmentGroup.Item value={option.value} title={option.label} aria-label={option.label}>
+            <SegmentGroup.ItemText>
+              <Dynamic component={option.icon} aria-hidden="true" />
+            </SegmentGroup.ItemText>
+            <SegmentGroup.ItemControl />
+            <SegmentGroup.ItemHiddenInput />
+          </SegmentGroup.Item>
+        )}
+      </For>
+    </SegmentGroup.Root>
   )
 }
