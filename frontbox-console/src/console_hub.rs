@@ -1,6 +1,8 @@
 use axum::body::Bytes;
 use axum::extract::ws::{Message, Utf8Bytes};
-use frontbox_core::prelude::app_tracer::{ConfigView, StepEnding, TraceEvent, TracerControlEvent};
+use frontbox_core::prelude::app_tracer::{
+  ConfigView, DriverState, StepEnding, TraceEvent, TracerControlEvent,
+};
 use frontbox_core::prelude::{
   AppPlane, ConfigDomainValue, DEFAULT_LIGHT_RADIUS, Hardware, Resources, Rgb, RoutineCompleted,
   RoutineStarted, SwitchState, SystemDespawned, SystemSpawned,
@@ -16,6 +18,8 @@ use std::time::Instant;
 use tokio::sync::{broadcast, mpsc};
 
 use crate::editor_preview::{MachinePreview, MachineScene};
+use crate::macro_player::{Observed, PlayerInput};
+use crate::macros::short_name;
 use crate::protocol::*;
 use crate::scene_render::{PreviewMachine, render_clip, render_scene, shown_scene, with_assets};
 
@@ -67,6 +71,7 @@ impl ConsoleHub {
         display_frames: Vec::new(),
         machine_preview: None,
         machine_scene: None,
+        player: None,
       })),
       tx,
       leds_tx,
@@ -142,6 +147,40 @@ impl ConsoleHub {
       return;
     };
     let _ = control.send(switch_control(switch_id, closed));
+  }
+
+  /// The id of the switch by this name, and whether it's closed in its initial state
+  pub fn switch_by_name(&self, name: &str) -> Option<(usize, bool)> {
+    let state = self.state.lock().unwrap();
+    let switches = &state.snapshot.hardware.as_ref()?.switches;
+    let id = switches.by_name(name)?.id;
+    let initially_closed = switches.initial_state(id) == Some(SwitchState::Closed);
+    Some((id, initially_closed))
+  }
+
+  pub fn set_macro_player(&self, player: mpsc::UnboundedSender<PlayerInput>) {
+    self.state.lock().unwrap().player = Some(player);
+  }
+
+  /// Passes something on to the macro player, if the console has started
+  pub fn tell_macro_player(&self, input: PlayerInput) {
+    if let Some(player) = &self.state.lock().unwrap().player {
+      let _ = player.send(input);
+    }
+  }
+
+  /// Keeps what the macro player is doing for clients that connect, and tells those connected
+  pub fn set_macro_status(&self, status: MacroStatus) {
+    let mut state = self.state.lock().unwrap();
+    if let Some(message) = serialize(&ServerMessage::Macros(status.clone())) {
+      let _ = self.tx.send(message);
+    }
+    state.snapshot.macros = status;
+  }
+
+  #[cfg(test)]
+  pub fn macro_status(&self) -> MacroStatus {
+    self.state.lock().unwrap().snapshot.macros.clone()
   }
 
   /// Whether the switch is closed in its initial state. Open for a switch with none, or one that isn't known.
@@ -491,6 +530,13 @@ impl ConsoleHub {
       event => event,
     };
 
+    // the macro player hears what a wait can be for
+    if let Some(player) = &state.player
+      && let Some(observed) = observed(&event, state.snapshot.hardware.as_ref())
+    {
+      let _ = player.send(PlayerInput::Observed(observed));
+    }
+
     let transition = GameTransition::from_event(&event);
     let game = &mut state.snapshot.game;
     match transition {
@@ -602,6 +648,21 @@ fn is_redundant(event: &TraceEvent) -> bool {
       type_name: name, ..
     } => *name == type_name::<SystemSpawned>() || *name == type_name::<SystemDespawned>(),
     _ => false,
+  }
+}
+
+/// What a macro's wait can be for in a trace: an event, or a driver the app fired or turned on
+fn observed(event: &TraceEvent, hardware: Option<&Hardware>) -> Option<Observed> {
+  match event {
+    TraceEvent::Event { type_name, .. } => Some(Observed::Event(short_name(type_name))),
+    TraceEvent::DriverStateChange {
+      driver_id,
+      state: DriverState::Fired | DriverState::On,
+    } => {
+      let driver = hardware?.drivers.by_id(driver_id)?;
+      Some(Observed::DriverFired(driver.name.into()))
+    }
+    _ => None,
   }
 }
 
@@ -958,6 +1019,8 @@ struct HubState {
   machine_preview: Option<MachinePreview>,
   /// The last scene shown on the machine, by how it's written to a file, so one that hasn't changed isn't loaded again
   machine_scene: Option<(String, Arc<Scene>)>,
+  /// Where macros are asked to play, and told what the app does. `None` until the console starts.
+  player: Option<mpsc::UnboundedSender<PlayerInput>>,
 }
 
 /// (expansion board address, breakout, index) to LED name

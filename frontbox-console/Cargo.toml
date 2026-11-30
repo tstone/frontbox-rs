@@ -22,6 +22,7 @@ rust-embed = { version = "8.12.0", features = ["mime-guess"] }
 mime_guess = "2.0.5"
 image = "0.25.9"
 humantime = "2.4.0"
+ron = "0.12.3"
 
 [dev-dependencies]
 frontbox-core = { path = "../frontbox-core", features = ["ts", "testing"] }

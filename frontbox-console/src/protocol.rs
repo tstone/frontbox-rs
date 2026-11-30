@@ -11,6 +11,8 @@ use frontbox_scene::Scene;
 use std::collections::{BTreeMap, VecDeque};
 use ts_rs::TS;
 
+use crate::macros::Macro;
+
 /// Messages pushed from the backend to the web app over websockets
 #[derive(Clone, serde::Serialize, TS)]
 #[serde(tag = "type")]
@@ -32,6 +34,8 @@ pub enum ServerMessage {
     id: u32,
     error: String,
   },
+  /// What the macro player is doing, whenever it changes
+  Macros(MacroStatus),
 }
 
 #[derive(Clone, Default, serde::Serialize, TS)]
@@ -58,8 +62,51 @@ pub struct Snapshot {
   pub configs: BTreeMap<&'static str, ConfigView>,
   /// Whether a game starting clears the history, as `ClientMessage::ClearHistory` does
   pub clear_on_game_start: bool,
+  pub macros: MacroStatus,
   #[ts(as = "Vec<TraceRecord>")]
   pub log: VecDeque<TraceRecord>, // oldest first
+}
+
+/// What the macro player is doing
+#[derive(Clone, Default, serde::Serialize, TS)]
+pub struct MacroStatus {
+  pub playing: Option<MacroProgress>,
+  /// Names of the macros waiting to play, next first
+  pub queued: Vec<String>,
+  /// The last macro that stopped before its end, and why, until one is asked for or they're stopped
+  pub stopped: Option<MacroStopped>,
+}
+
+/// The macro playing, and where it's at
+#[derive(Clone, serde::Serialize, TS)]
+pub struct MacroProgress {
+  /// The macro asked for
+  pub name: String,
+  /// Its step in progress, counting from zero
+  pub step: usize,
+  pub steps: usize,
+  /// The macros that step is playing, outermost first: the macro it plays, then the one a step of that plays, and so on
+  pub within: Vec<String>,
+  /// Whether the step in progress, in the innermost macro, is a wait that's waiting
+  pub waiting: bool,
+}
+
+/// A macro that stopped before its end, and why
+#[derive(Clone, serde::Serialize, TS)]
+pub struct MacroStopped {
+  pub name: String,
+  pub reason: String,
+}
+
+/// One macro in the content folder
+#[derive(Clone, serde::Serialize, TS)]
+pub struct MacroInfo {
+  /// Its name in the content folder, such as `macros/plunge.macro`
+  pub name: String,
+  /// What its file says. `None` for one that couldn't be read.
+  pub definition: Option<Macro>,
+  /// Why its file couldn't be read
+  pub error: Option<String>,
 }
 
 #[derive(Clone, serde::Serialize, TS)]
@@ -504,6 +551,10 @@ pub enum ClientMessage {
     skip: f32,
     length: Option<f32>,
   },
+  /// Queue a macro from the content folder, by its name there, to play after any playing or queued
+  PlayMacro { name: String },
+  /// Stop the macro playing and empty the queue
+  StopMacros,
 }
 
 /// A scene to render, as either of the forms the console edits it in

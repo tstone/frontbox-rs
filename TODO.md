@@ -1,13 +1,14 @@
-- Console: macros: recordable + re-playable switch/coil sequences (can also reference other macros)
 - Menu: decide what opening the coin door does to a game in progress, and whether the menu buttons do anything else during a game.
 - Menu: switch test mode
 - Menu: fire a coil from its settings' edit screen
 - Menu: global volume, SFX volume, music volume, callout volume all as menu options
+- Filter power board support
 
 - FreePlay becomes the "you passed this score threshold and earn a game"/knocker hit
 - MatchSystem that plays a scene, with a builder for its name (as `AttractSystem` has). Its bundled scene (`frontbox/128x32/match.scene`) reads `match`, and `player_1` to `player_4` (each score's last two digits); the numbers cycling before the match lands are keyframes in the scene.
 - RandSystem (interface) that manages seed per game.
 - Config overrides that last for the duration of a game (e.g. tournament mode)
+- MCP that works off the Tracer interface (or Tracer evolves)
 - Menu: editing a setting saves on every press, with no way back. Restore a setting's default from its edit screen, and repeat inc/dec while the button is held.
 - Menu: metrics show on the DMD menu
 - Operator metrics can be reset (e.g. when a coil is replaced) lifetime vs current
@@ -28,9 +29,6 @@
 - Scenes support firing coils and moving motors/servos
 - With track names known from jukebox, could we scroll them on the display whenever it changes (probably game specific)
 - Menu: show the `MenuSection` tree in other places. The console's config view can list the whole tree at once, and an alphanumeric display needs its own drawing system reading `OperatorMenuSystem::view`, as `DmdMenuSystem` does.
-- Color tab in the console is ugly and needs improvement
-- Scene editor: file selection is 2 column and has recents or something on the right. Expand/collapse all.
-- Scenes: Feels like there needs to be game-wide variables (global)
 - DMD: snap eased positions to whole pixels (`Transform::Snap(step)` or a display setting); the menu selection slide shimmers.
 - DMD: anchoring or scaling so a single scene works on displays of different resolutions
 - DMD: bundled framework scenes for sizes other than 128 x 32.

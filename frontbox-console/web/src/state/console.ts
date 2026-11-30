@@ -52,9 +52,18 @@ const [state, setState] = createStore<ConsoleState>({
   led_colors: {},
   configs: {},
   clear_on_game_start: true,
+  macros: { playing: null, queued: [], stopped: null },
   log: [],
   firing: {},
 })
+
+const traceListeners = new Set<(record: TraceRecord) => void>()
+
+/** Calls `listener` with each trace as it arrives, until the returned function is called */
+export function onTrace(listener: (record: TraceRecord) => void): () => void {
+  traceListeners.add(listener)
+  return () => traceListeners.delete(listener)
+}
 
 /** Read-only: it only changes from server messages */
 export const machine = state
@@ -77,7 +86,7 @@ export function sendToMachine(message: ClientMessage) {
 function handleMessage(message: ServerMessage) {
   switch (message.type) {
     case 'Init': {
-      const { hardware, systems, states, switches, drivers, driver_modes, game, planes, displays, led_colors, configs, log } =
+      const { hardware, systems, states, switches, drivers, driver_modes, game, planes, displays, led_colors, configs, macros, log } =
         message
       // Hardware rarely changes between snapshots (they also arrive on every game start and end, and when a client
       // falls behind), so reconcile it and the LED colors into what's already there instead of replacing them, which
@@ -86,7 +95,7 @@ function handleMessage(message: ServerMessage) {
         setState('hardware', reconcile(hardware))
         setState('led_colors', reconcile(led_colors))
         setState('configs', reconcile(configs))
-        setState({ systems, states, switches, drivers, driver_modes, game, planes, displays, log })
+        setState({ systems, states, switches, drivers, driver_modes, game, planes, displays, macros, log })
       })
       break
     }
@@ -95,7 +104,13 @@ function handleMessage(message: ServerMessage) {
       if ('DriverStateChange' in message.event && message.event.DriverStateChange.state === 'Fired') {
         markFired(message.event.DriverStateChange.driver_id)
       }
+      for (const listener of traceListeners) listener(message)
       break
+    case 'Macros': {
+      const { type: _, ...macros } = message
+      setState('macros', macros)
+      break
+    }
     case 'Leds':
       setState(
         produce((s) => {

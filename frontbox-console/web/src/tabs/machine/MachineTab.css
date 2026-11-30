@@ -2,9 +2,58 @@
   background: var(--bg);
 }
 
+/* ---- the sidebar: the hardware, and macros. The tabs stay up as it scrolls. ---- */
+
+.machine-sidebar {
+  background: var(--surface);
+}
+
+.machine-sidebar-tabs {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  padding: 0 0.5rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.machine-sidebar-tab {
+  margin-bottom: -1px;
+  padding: 0.625rem 0.625rem 0.5rem;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.machine-sidebar-tab:hover {
+  color: var(--text);
+}
+
+.machine-sidebar-tab[data-selected] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.machine-sidebar-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .hardware-list {
   padding: 1rem;
   background: var(--surface);
+}
+
+/* the sidebar scrolls, rather than the list in it */
+.machine-sidebar .hardware-list {
+  height: auto;
+  overflow: visible;
 }
 
 .hardware-list section {

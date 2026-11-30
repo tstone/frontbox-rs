@@ -7,7 +7,17 @@ import DisplayScreen from '../../components/DisplayScreen'
 import { type ConsoleState, driverState, machine } from '../../state/console'
 import { displayFrame } from '../../state/displays'
 import { cancelPlacing, highlighted, movedPositions, place, placing as placingHardware, type Position } from '../../state/placement'
-import { isInitiallyClosed, isSwitchClosed, latched, pressed, pressSwitch, release, setSwitchClosed, toggleLatch } from '../../state/switchControl'
+import { cancelPicking, picking as pickingHardware, takePicked } from '../../state/hardwarePick'
+import {
+  isInitiallyClosed,
+  isSwitchClosed,
+  latched,
+  pressed,
+  pressSwitch,
+  release,
+  setSwitchClosed,
+  toggleLatch,
+} from '../../state/switchControl'
 import type { DisplayView } from '../../types/generated/DisplayView'
 import type { PlaneView } from '../../types/generated/PlaneView'
 import './PlayfieldView.css'
@@ -259,6 +269,8 @@ type Chooser = { x: number; y: number; switches: Point[] }
 const HELD_SCALE = 1.4
 
 const switchId = (point: Point): number | null => (point.kind === 'Switch' ? Number(point.key.slice('switch:'.length)) : null)
+
+const driverId = (point: Point): number | null => (point.kind === 'Driver' ? Number(point.key.slice('driver:'.length)) : null)
 
 const named = (point: Point) => `${point.name} (${point.kind})`
 
@@ -860,7 +872,9 @@ export default function PlayfieldView(props: {
       setHovered(hits.length > 0 ? { name: label, x: e.clientX, y: e.clientY } : null)
       const clickable = preview
         ? (choosingLights() && hits.some((dot) => ledOf(dots.get(dot)!) !== null)) || props.onHoverPlane?.(fromScreen(e.clientX, e.clientY)) === true
-        : hits.some((dot) => switchId(dots.get(dot)!) !== null)
+        : untrack(pickingHardware) === 'driver'
+          ? hits.some((dot) => driverId(dots.get(dot)!) !== null)
+          : hits.some((dot) => switchId(dots.get(dot)!) !== null)
       canvas.style.cursor = clickable ? 'pointer' : ''
     }
 
@@ -872,6 +886,16 @@ export default function PlayfieldView(props: {
      */
     function onPressStart(e: PointerEvent) {
       if (preview || e.target !== canvas || e.button !== 0 || placing()) return
+      // while a driver is being chosen, such as for a macro's step, a click on one chooses the nearest
+      if (untrack(pickingHardware) === 'driver') {
+        const driver = dotsUnder(e)
+          .map((dot) => driverId(dots.get(dot)!))
+          .find((id) => id !== null)
+        if (driver === undefined || driver === null) return
+        e.stopPropagation()
+        takePicked('driver', driver)
+        return
+      }
       const switches = switchesUnder(e)
       if (switches.length === 0) return
       e.stopPropagation()
@@ -935,6 +959,8 @@ export default function PlayfieldView(props: {
       window.removeEventListener('blur', endPress)
     }
     startPress = (id, latch) => {
+      // a switch being chosen, such as for a macro's step, isn't pressed
+      if (takePicked('switch', id)) return
       // any click on a latched switch puts it back
       if (latch || latched[id]) {
         toggleLatch(id)
@@ -949,6 +975,7 @@ export default function PlayfieldView(props: {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key !== 'Escape') return
       if (placing()) cancelPlacing()
+      cancelPicking()
       setMenu(null)
       setChooser(null)
     }
@@ -1068,6 +1095,13 @@ export default function PlayfieldView(props: {
         {(name) => (
           <p class="placing-hint">
             Placing <strong>{name()}</strong>: click a plane to drop it, <kbd>Esc</kbd> to cancel
+          </p>
+        )}
+      </Show>
+      <Show when={!preview && pickingHardware()}>
+        {(kind) => (
+          <p class="placing-hint">
+            Click a {kind()} to choose it, <kbd>Esc</kbd> to cancel
           </p>
         )}
       </Show>

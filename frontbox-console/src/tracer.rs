@@ -5,6 +5,7 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 
 use crate::console_hub::ConsoleHub;
+use crate::macro_player::MacroPlayer;
 use crate::server;
 use crate::{ConsoleDisplay, EditorPreviewSystem};
 
@@ -94,6 +95,10 @@ impl WebTracer {
       log::info!(target: "frontbox::console", "Trace event channel closed");
     });
     tokio::spawn(server::serve(self.hub.clone(), self.addr));
+
+    let (player, inputs) = mpsc::unbounded_channel();
+    self.hub.set_macro_player(player);
+    tokio::spawn(MacroPlayer::new(self.hub.clone(), inputs).run());
 
     // LED colors go out together at a steady rate rather than as each batch arrives
     let led_hub = self.hub.clone();

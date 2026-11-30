@@ -1136,6 +1136,7 @@ dependencies = [
  "image",
  "log",
  "mime_guess",
+ "ron",
  "rust-embed",
  "serde",
  "serde_json",

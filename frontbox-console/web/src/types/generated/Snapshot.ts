@@ -5,6 +5,7 @@ import type { DriverMode } from "./DriverMode";
 import type { DriverState } from "./DriverState";
 import type { GameState } from "./GameState";
 import type { Hardware } from "./Hardware";
+import type { MacroStatus } from "./MacroStatus";
 import type { PlaneView } from "./PlaneView";
 import type { Rgb } from "./Rgb";
 import type { RoutineProgress } from "./RoutineProgress";
@@ -49,4 +50,4 @@ configs: { [key in string]: ConfigView },
 /**
  * Whether a game starting clears the history, as `ClientMessage::ClearHistory` does
  */
-clear_on_game_start: boolean, log: Array<TraceRecord>, };
+clear_on_game_start: boolean, macros: MacroStatus, log: Array<TraceRecord>, };

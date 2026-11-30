@@ -1,6 +1,8 @@
 mod console_display;
 mod console_hub;
 mod editor_preview;
+mod macro_player;
+pub mod macros;
 pub mod protocol;
 mod scene_render;
 mod server;

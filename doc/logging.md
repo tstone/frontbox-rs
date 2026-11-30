@@ -91,6 +91,7 @@ A filter matches every target that starts with it, so `frontbox::ball_management
 | `frontbox::palette` | The game's palette, or one the console is trying, not reading while it's forced on the machine |
 | `frontbox::widgets` | Widgets drawn from scenes, such as `Carousel`: their frames and pages failing to open |
 | `frontbox::console` | The web console server, its clients, and commands sent from it |
+| `frontbox::macros` | Console macros: playing, queueing, and stopping them, steps that can't run, and waits that run out |
 
 ## Adding a target
 

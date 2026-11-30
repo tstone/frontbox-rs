@@ -17,9 +17,11 @@ use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::console_hub::{ConsoleHub, Subscription};
+use crate::macro_player::PlayerInput;
+use crate::macros::{Macro, Macros};
 use crate::protocol::{
   ClientMessage, FontInfo, GeneratorHandleInfo, GeneratorSettingInfo, ImageGeneratorInfo,
-  ImageInfo, PaletteInfo, PaletteList, SceneSource, ShapeGeneratorInfo,
+  ImageInfo, MacroInfo, PaletteInfo, PaletteList, SceneSource, ShapeGeneratorInfo,
 };
 use crate::scene_render::scene_file;
 
@@ -62,6 +64,11 @@ pub(crate) async fn serve(hub: ConsoleHub, addr: SocketAddr) {
     .route(
       "/content/palettes/{*name}",
       axum::routing::put(save_content_palette).delete(delete_content_palette),
+    )
+    .route("/content/macros", get(content_macros))
+    .route(
+      "/content/macros/{*name}",
+      axum::routing::put(save_content_macro).delete(delete_content_macro),
     )
     .fallback(static_handler)
     .with_state(hub);
@@ -612,6 +619,75 @@ async fn delete_content_palette(
   }
 }
 
+/// Every macro in the content folder, with what its file says
+async fn content_macros(State(hub): State<ConsoleHub>) -> Response {
+  let resources = hub.resources();
+  let macros = move || {
+    resources
+      .names::<Macros>()
+      .into_iter()
+      .map(|name| match resources.get::<Macros>(&name) {
+        Ok(definition) => MacroInfo {
+          name,
+          definition: Some(Macro::clone(&definition)),
+          error: None,
+        },
+        Err(err) => MacroInfo {
+          name,
+          definition: None,
+          error: Some(err.to_string()),
+        },
+      })
+      .collect::<Vec<_>>()
+  };
+  match tokio::task::spawn_blocking(macros).await {
+    Ok(macros) => Json(macros).into_response(),
+    Err(err) => {
+      log::error!(target: "frontbox::console", "Scanning the content folder stopped: {err}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
+/// Saves a macro to the content folder as RON, replacing any by that name. The reply to a failure is text for showing
+/// to whoever saved it.
+async fn save_content_macro(
+  Path(name): Path<String>,
+  State(hub): State<ConsoleHub>,
+  Json(definition): Json<Macro>,
+) -> Response {
+  let resources = hub.resources();
+  let save = move || {
+    let file = definition.file().map_err(|error| ResourceError::Load {
+      resource: Macros::NAME,
+      name: name.clone(),
+      error,
+    })?;
+    resources.save::<Macros>(&name, file.as_bytes())
+  };
+  match tokio::task::spawn_blocking(save).await {
+    Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+    Ok(Err(err)) => resources_failure(err),
+    Err(err) => {
+      log::error!(target: "frontbox::console", "Saving a macro stopped: {err}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
+/// Removes a macro from the content folder. The reply to a failure is text for showing to whoever deleted it.
+async fn delete_content_macro(Path(name): Path<String>, State(hub): State<ConsoleHub>) -> Response {
+  let resources = hub.resources();
+  match tokio::task::spawn_blocking(move || resources.delete::<Macros>(&name)).await {
+    Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+    Ok(Err(err)) => resources_failure(err),
+    Err(err) => {
+      log::error!(target: "frontbox::console", "Deleting a macro stopped: {err}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
 /// Adds a new image to the content folder, which has to decode. One that's there is never replaced.
 fn add_image(resources: &Resources, name: &str, bytes: &[u8]) -> Result<(), ResourceError> {
   resources.path::<Images>(name)?;
@@ -697,6 +773,9 @@ impl HeldByClient {
         self.trying_palette = colors.is_some();
         try_hex_palette(colors);
       }
+      // macros play on the machine, so they carry on once the client goes
+      ClientMessage::PlayMacro { name } => self.hub.tell_macro_player(PlayerInput::Play(name)),
+      ClientMessage::StopMacros => self.hub.tell_macro_player(PlayerInput::Stop),
       // replied to by the session, which has the socket
       ClientMessage::QueryMetrics
       | ClientMessage::ShowOnMachine { .. }
