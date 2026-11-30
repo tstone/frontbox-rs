@@ -1,30 +1,45 @@
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use image::Rgb;
 use rusb::UsbContext;
 
-use frontbox_display::{DisplayDevice, DisplaySize};
+use frontbox_core::prelude::{
+  Choices, ColorCorrection, ColorCorrectionValues, Config, ConfigDefinition, ConfigDomainValue,
+  ConfigType,
+};
+use frontbox_display::{DeviceOutput, DisplayDevice, DisplaySize};
 
 const VENDOR_ID: u16 = 0x0314;
 const PRODUCT_ID: u16 = 0xE457;
 /// A frame takes a few milliseconds to send. Longer than this means the device has stalled.
 const WRITE_TIMEOUT: Duration = Duration::from_millis(100);
+/// Each channel is sent in 6 bits in `Pin2DmdFormat::SixBit`
+const MAX_LEVEL: u8 = 63;
 
-/// Derived from Mission Pinball Framework PIN2DMD driver
-/// https://github.com/missionpinball/mpf
-/// MIT License
-const GAMMA_TABLE: [u8; 256] = [
-  0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
-  2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5,
-  5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 9, 9, 9, 9, 9, 9, 10, 10, 10,
-  10, 11, 11, 11, 11, 11, 12, 12, 12, 12, 13, 13, 13, 13, 13, 14, 14, 14, 14, 15, 15, 15, 16, 16,
-  16, 16, 17, 17, 17, 18, 18, 18, 18, 19, 19, 19, 20, 20, 20, 21, 21, 21, 22, 22, 22, 23, 23, 23,
-  24, 24, 24, 25, 25, 25, 26, 26, 27, 27, 27, 28, 28, 29, 29, 29, 30, 30, 31, 31, 31, 32, 32, 33,
-  33, 34, 34, 35, 35, 35, 36, 36, 37, 37, 38, 38, 39, 39, 40, 40, 41, 41, 42, 42, 43, 43, 44, 44,
-  45, 45, 46, 47, 47, 48, 48, 49, 49, 50, 50, 51, 52, 52, 53, 53, 54, 55, 55, 56, 56, 57, 58, 58,
-  59, 60, 60, 61, 62, 62, 63, 63, 63,
-];
+/// The default correction a `Pin2Dmd` takes unless its `DisplayDefinition` is given another
+pub static DMD_CORRECTION: LazyLock<ColorCorrection> =
+  LazyLock::new(|| ColorCorrection::new("DMD").gamma(2.2));
+
+pub static DMD_FORMAT: LazyLock<Config<Pin2DmdFormat>> = LazyLock::new(|| {
+  Config::new(
+    "DMD Format",
+    "Change color encoding",
+    Pin2DmdFormat::SixBit,
+    Choices(&FORMAT_NAMES),
+  )
+  .key("dmd_format")
+});
+
+pub static DMD_DITHERING: LazyLock<Config<Pin2DmdDithering>> = LazyLock::new(|| {
+  Config::new(
+    "DMD Dithering",
+    "Shows shades between the panel's levels by mixing neighboring pixels in a fine pattern: smoother dark gradients, with a texture visible up close",
+    Pin2DmdDithering::Off,
+    Choices(&DITHERING_NAMES),
+  )
+  .key("dmd_dithering")
+});
 
 #[derive(Clone, Copy)]
 #[allow(dead_code)]
@@ -33,27 +48,62 @@ pub enum PanelType {
   Rbg,
 }
 
-/// A PIN2DMD display connected over USB
+/// A PIN2DMD display connected over USB. It takes [`DMD_CORRECTION`] unless given another, and [`DMD_FORMAT`] and
+/// [`DMD_DITHERING`] say how it's sent frames.
 pub struct Pin2Dmd {
   handle: Option<rusb::DeviceHandle<rusb::Context>>,
   panel: PanelType,
   size: DisplaySize,
   elements: usize,
+  /// Each red, green, and blue value in sixteenths of a 6-bit level, built from `levels_for`
+  levels: [[u16; 256]; 3],
+  /// Each red, green, and blue value at 8 bits, for the raw format, built from `levels_for`
+  bytes: [[u8; 256]; 3],
+  levels_for: ColorCorrectionValues,
+  /// As of the last write
+  dithering: Pin2DmdDithering,
+  format: Pin2DmdFormat,
 }
 
 impl Pin2Dmd {
   /// The device is opened once [`DisplaySystem`](frontbox_display::DisplaySystem) spawns
   pub fn new(width: u32, height: u32, panel: PanelType) -> Self {
+    let levels_for = ColorCorrectionValues::NONE;
     Self {
       handle: None,
       panel,
       size: DisplaySize::new(width, height),
       elements: width as usize * height as usize / 2,
+      levels: levels(&levels_for),
+      bytes: bytes(&levels_for),
+      levels_for,
+      dithering: Pin2DmdDithering::Off,
+      format: Pin2DmdFormat::SixBit,
     }
   }
 
-  /// Pack a frame into the PIN2DMD wire format
-  fn pack(&self, pixels: &[Rgb<u8>]) -> Vec<u8> {
+  /// `color` as levels in the panel's channel order
+  fn ordered<T>(&self, [r, g, b]: [T; 3]) -> [T; 3] {
+    match self.panel {
+      PanelType::Rgb => [r, g, b],
+      PanelType::Rbg => [r, b, g],
+    }
+  }
+
+  /// The 6-bit level of each channel of the pixel at `index`, row-major from the top left
+  fn six_bit(&self, pixels: &[Rgb<u8>], index: usize) -> [u8; 3] {
+    let Rgb([r, g, b]) = pixels[index];
+    let width = self.size.width as usize;
+    let threshold = self.dithering.threshold(index % width, index / width);
+    let level = |channel: usize, value: u8| {
+      ((self.levels[channel][value as usize] + threshold) >> 4).min(MAX_LEVEL as u16) as u8
+    };
+    self.ordered([level(0, r), level(1, g), level(2, b)])
+  }
+
+  /// Pack a frame into the PIN2DMD's 6-bit format: 6 bitplanes for each channel, each byte carrying a pixel from the
+  /// top half and the one at the same place in the bottom half. From MPF's PIN2DMD driver.
+  fn pack_six_bit(&self, pixels: &[Rgb<u8>]) -> Vec<u8> {
     let mut buf = vec![0u8; self.elements * 6 + 4];
     buf[0] = 0x81;
     buf[1] = 0xC3;
@@ -61,23 +111,8 @@ impl Pin2Dmd {
     buf[3] = 18;
 
     for i in 0..self.elements {
-      // each element carries a pixel from the top half and the one at the same place in the bottom half
-      let Rgb([r, g, b]) = pixels[i];
-      let Rgb([rl, gl, bl]) = pixels[self.elements + i];
-
-      // Select channel order based on panel type, matching MPF rgb/rbg logic
-      let (pr, pg, pb, prl, pgl, pbl) = match self.panel {
-        PanelType::Rgb => (r, g, b, rl, gl, bl),
-        PanelType::Rbg => (r, b, g, rl, bl, gl),
-      };
-
-      // Gamma correction
-      let mut pr = GAMMA_TABLE[pr as usize];
-      let mut pg = GAMMA_TABLE[pg as usize];
-      let mut pb = GAMMA_TABLE[pb as usize];
-      let mut prl = GAMMA_TABLE[prl as usize];
-      let mut pgl = GAMMA_TABLE[pgl as usize];
-      let mut pbl = GAMMA_TABLE[pbl as usize];
+      let [mut pr, mut pg, mut pb] = self.six_bit(pixels, i);
+      let [mut prl, mut pgl, mut pbl] = self.six_bit(pixels, self.elements + i);
 
       // Write 6 bitplanes, LSB first, interleaving top and bottom half
       let mut target_idx = i + 4;
@@ -102,11 +137,50 @@ impl Pin2Dmd {
 
     buf
   }
+
+  /// Pack a frame into the PIN2DMD's raw format: 8 bits a channel, row-major, after a header giving its length in
+  /// 512-byte chunks. From libdmdutil's PIN2DMD driver.
+  fn pack_raw(&self, pixels: &[Rgb<u8>]) -> Vec<u8> {
+    let length = pixels.len() * 3;
+    let mut buf = Vec::with_capacity(length + 4);
+    buf.extend([0x52, 0x80, 0x20, (length / 512) as u8]);
+    for Rgb([r, g, b]) in pixels {
+      buf.extend(self.ordered([
+        self.bytes[0][*r as usize],
+        self.bytes[1][*g as usize],
+        self.bytes[2][*b as usize],
+      ]));
+    }
+    buf
+  }
+
+  /// Takes up the correction and settings a frame is sent with
+  fn follow(&mut self, output: &DeviceOutput) {
+    if output.correction != self.levels_for {
+      self.levels = levels(&output.correction);
+      self.bytes = bytes(&output.correction);
+      self.levels_for = output.correction;
+    }
+    let setting = |index: usize| output.settings.get(index).copied();
+    self.format = setting(0).map_or(Pin2DmdFormat::SixBit, Pin2DmdFormat::from_value);
+    self.dithering = setting(1).map_or(Pin2DmdDithering::Off, Pin2DmdDithering::from_value);
+  }
 }
 
 impl DisplayDevice for Pin2Dmd {
   fn size(&self) -> DisplaySize {
     self.size
+  }
+
+  fn correction(&self) -> Option<ColorCorrection> {
+    Some(DMD_CORRECTION.clone())
+  }
+
+  fn configs(&self) -> Vec<ConfigDefinition> {
+    vec![
+      DMD_FORMAT.display().clone(),
+      DMD_DITHERING.display().clone(),
+    ]
   }
 
   fn open(&mut self) -> Result<(), String> {
@@ -129,7 +203,7 @@ impl DisplayDevice for Pin2Dmd {
     Ok(())
   }
 
-  fn write(&mut self, frame: &[Rgb<u8>]) -> Result<(), String> {
+  fn write(&mut self, frame: &[Rgb<u8>], output: &DeviceOutput) -> Result<(), String> {
     let expected = self.size.width as usize * self.size.height as usize;
     if frame.len() != expected {
       return Err(format!(
@@ -138,11 +212,170 @@ impl DisplayDevice for Pin2Dmd {
         expected
       ));
     }
-    let buf = self.pack(frame);
+    self.follow(output);
+    let buf = match self.format {
+      Pin2DmdFormat::SixBit => self.pack_six_bit(frame),
+      Pin2DmdFormat::Raw => self.pack_raw(frame),
+    };
     let handle = self.handle.as_ref().ok_or("not open")?;
     handle
       .write_bulk(0x01, &buf, WRITE_TIMEOUT)
       .map_err(|e| e.to_string())?;
     Ok(())
+  }
+}
+
+/// How frames are sent to a PIN2DMD. See [`DMD_FORMAT`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pin2DmdFormat {
+  SixBit,
+  Raw,
+}
+
+const FORMAT_NAMES: [&str; 2] = ["6-bit", "Raw"];
+
+impl ConfigType for Pin2DmdFormat {
+  fn to_value(&self) -> ConfigDomainValue {
+    ConfigDomainValue::Choice(*self as usize)
+  }
+
+  fn from_value(value: ConfigDomainValue) -> Self {
+    match value {
+      ConfigDomainValue::Choice(1) => Self::Raw,
+      _ => Self::SixBit,
+    }
+  }
+
+  fn display(&self) -> String {
+    FORMAT_NAMES[*self as usize].to_string()
+  }
+}
+
+/// How a PIN2DMD shows levels between its 6-bit ones. See [`DMD_DITHERING`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pin2DmdDithering {
+  Off,
+  /// Neighboring pixels round differently, in a fixed 4 x 4 pattern
+  Pattern,
+}
+
+const DITHERING_NAMES: [&str; 2] = ["Off", "Pattern"];
+
+/// The order a 4 x 4 pattern's pixels round up in, so each step up adds one spread out from the others (Bayer)
+const PATTERN: [[u16; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+
+impl Pin2DmdDithering {
+  /// What's added to a level in sixteenths before it's rounded down, at pixel (`x`, `y`)
+  fn threshold(self, x: usize, y: usize) -> u16 {
+    match self {
+      Self::Off => 8,
+      Self::Pattern => PATTERN[y % 4][x % 4],
+    }
+  }
+}
+
+impl ConfigType for Pin2DmdDithering {
+  fn to_value(&self) -> ConfigDomainValue {
+    ConfigDomainValue::Choice(*self as usize)
+  }
+
+  fn from_value(value: ConfigDomainValue) -> Self {
+    match value {
+      ConfigDomainValue::Choice(1) => Self::Pattern,
+      _ => Self::Off,
+    }
+  }
+
+  fn display(&self) -> String {
+    DITHERING_NAMES[*self as usize].to_string()
+  }
+}
+
+/// Every red, green, and blue value under `correction`, in sixteenths of a 6-bit level
+fn levels(correction: &ColorCorrectionValues) -> [[u16; 256]; 3] {
+  let mut levels = [[0; 256]; 3];
+  for (channel, table) in levels.iter_mut().enumerate() {
+    for (value, level) in table.iter_mut().enumerate() {
+      *level = (correction.channel(channel, value as u8).clamp(0.0, 1.0)
+        * (MAX_LEVEL as f32 * 16.0))
+        .round() as u16;
+    }
+  }
+  levels
+}
+
+/// Every red, green, and blue value under `correction`, at 8 bits
+fn bytes(correction: &ColorCorrectionValues) -> [[u8; 256]; 3] {
+  let mut bytes = [[0; 256]; 3];
+  for (channel, table) in bytes.iter_mut().enumerate() {
+    for (value, byte) in table.iter_mut().enumerate() {
+      *byte = correction.channel_to(channel, value as u8, u8::MAX);
+    }
+  }
+  bytes
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn display(dithering: Pin2DmdDithering, correction: ColorCorrectionValues) -> Pin2Dmd {
+    let mut dmd = Pin2Dmd::new(4, 4, PanelType::Rgb);
+    dmd.follow(&DeviceOutput {
+      correction,
+      settings: vec![Pin2DmdFormat::SixBit.to_value(), dithering.to_value()],
+    });
+    dmd
+  }
+
+  /// The red level of each pixel of a 4 x 4 frame of one color
+  fn reds(dmd: &Pin2Dmd, red: u8) -> Vec<u8> {
+    let frame = vec![Rgb([red, 0, 0]); 16];
+    (0..16).map(|index| dmd.six_bit(&frame, index)[0]).collect()
+  }
+
+  #[test]
+  fn without_dithering_levels_round_to_the_nearest() {
+    let dmd = display(Pin2DmdDithering::Off, ColorCorrectionValues::NONE);
+    assert_eq!(reds(&dmd, 0), vec![0; 16]);
+    assert_eq!(reds(&dmd, 255), vec![63; 16]);
+    // 128 is 31.6 of 63
+    assert_eq!(reds(&dmd, 128), vec![32; 16]);
+  }
+
+  #[test]
+  fn a_pattern_mixes_the_two_nearest_levels_in_proportion() {
+    let dmd = display(Pin2DmdDithering::Pattern, ColorCorrectionValues::NONE);
+    // 128 is 31.6 of 63, so about 10 of 16 pixels go up to 32
+    let levels = reds(&dmd, 128);
+    assert!(levels.iter().all(|level| *level == 31 || *level == 32));
+    assert_eq!(levels.iter().filter(|level| **level == 32).count(), 10);
+    assert_eq!(reds(&dmd, 255), vec![63; 16]);
+    assert_eq!(reds(&dmd, 0), vec![0; 16]);
+  }
+
+  #[test]
+  fn a_gain_lowers_its_channel_only() {
+    let dmd = display(
+      Pin2DmdDithering::Off,
+      ColorCorrectionValues {
+        gains: [1.0, 0.5, 1.0],
+        ..ColorCorrectionValues::NONE
+      },
+    );
+    let frame = vec![Rgb([255, 255, 255]); 16];
+    assert_eq!(dmd.six_bit(&frame, 0), [63, 32, 63]);
+  }
+
+  #[test]
+  fn raw_frames_are_8_bits_a_channel_after_a_header() {
+    let mut dmd = Pin2Dmd::new(128, 32, PanelType::Rbg);
+    dmd.follow(&DeviceOutput::default());
+    let frame = vec![Rgb([1, 2, 3]); 128 * 32];
+    let buf = dmd.pack_raw(&frame);
+    assert_eq!(buf[..4], [0x52, 0x80, 0x20, 24]);
+    assert_eq!(buf.len(), 4 + 128 * 32 * 3);
+    // the panel takes blue before green
+    assert_eq!(buf[4..7], [1, 3, 2]);
   }
 }

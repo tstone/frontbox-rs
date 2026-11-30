@@ -1,5 +1,5 @@
 use frontbox_console::protocol::{
-  ClientMessage, FontInfo, ImageGeneratorInfo, ImageInfo, RenderedClip, ServerMessage,
+  ClientMessage, FontInfo, ImageGeneratorInfo, ImageInfo, PaletteList, RenderedClip, ServerMessage,
   ShapeGeneratorInfo,
 };
 use frontbox_core::prelude::Hardware;
@@ -21,6 +21,7 @@ fn main() {
   FontInfo::export_all(&cfg).unwrap();
   ShapeGeneratorInfo::export_all(&cfg).unwrap();
   ImageGeneratorInfo::export_all(&cfg).unwrap();
+  PaletteList::export_all(&cfg).unwrap();
   export_named_colors(&out);
 }
 

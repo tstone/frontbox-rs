@@ -18,7 +18,7 @@ Scene(
       layer: (
         name: "Bar",
         fill: (
-          base: Solid(Fixed(200, 30, 30, 255)),
+          base: Solid(Fixed(223, 0, 75, 255)),
         ),
         region: (
           transform: [
@@ -61,7 +61,7 @@ Scene(
       layer: (
         name: "Message",
         fill: (
-          base: Solid(Fixed(255, 255, 77, 255)),
+          base: Solid(Fixed(252, 200, 0, 255)),
         ),
         region: (
           transform: [

@@ -121,6 +121,7 @@
 //! # fn main() {}
 //! ```
 
+mod color_correction;
 mod driver_query;
 mod exp;
 mod fast_platform;
@@ -135,6 +136,7 @@ mod light_query;
 mod region;
 mod switch_query;
 
+pub use color_correction::*;
 pub use driver_query::*;
 pub use exp::*;
 pub(crate) use fast_platform::*;

@@ -4,7 +4,7 @@ use std::time::Instant;
 use frontbox_core::connection_retry_wait;
 use image::Rgb;
 
-use crate::DisplayDevice;
+use crate::{DeviceOutput, DisplayDevice};
 
 /// Writes the frames [`DisplaySystem`](crate::DisplaySystem) sends to the device, on a thread of its own so a slow or stalled
 /// device never holds up the run loop. Only the newest frame matters: any that arrive while one is being written are
@@ -13,16 +13,16 @@ pub(crate) struct DisplayManager {
   /// The display's name, for logs
   name: String,
   device: Box<dyn DisplayDevice>,
-  frames: Receiver<Vec<Rgb<u8>>>,
+  frames: Receiver<DeviceFrame>,
   /// The newest frame, kept to show again on a new connection
-  frame: Option<Vec<Rgb<u8>>>,
+  frame: Option<DeviceFrame>,
   /// Whether `frame` hasn't been written to the current connection
   unwritten: bool,
   connection: Connection,
 }
 
 impl DisplayManager {
-  pub fn new(name: String, device: Box<dyn DisplayDevice>, frames: Receiver<Vec<Rgb<u8>>>) -> Self {
+  pub fn new(name: String, device: Box<dyn DisplayDevice>, frames: Receiver<DeviceFrame>) -> Self {
     Self {
       name,
       device,
@@ -110,7 +110,7 @@ impl DisplayManager {
     let Some(frame) = self.frame.as_ref().filter(|_| self.unwritten) else {
       return;
     };
-    match self.device.write(frame) {
+    match self.device.write(&frame.pixels, &frame.output) {
       Ok(()) => self.unwritten = false,
       Err(reason) => {
         log::warn!(target: "frontbox::display", "🖥️ Lost {} ({}), reconnecting", self.name, reason);
@@ -132,4 +132,11 @@ enum Connection {
     retry_at: Instant,
     failures: u32,
   },
+}
+
+/// A frame for the device, and how to send it
+#[derive(Clone, PartialEq)]
+pub(crate) struct DeviceFrame {
+  pub pixels: Vec<Rgb<u8>>,
+  pub output: DeviceOutput,
 }

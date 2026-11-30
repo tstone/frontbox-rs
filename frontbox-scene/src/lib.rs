@@ -35,8 +35,10 @@
 //! ```
 
 mod behind;
+mod forced_palette;
 mod moment;
 mod nested;
+mod palette;
 mod playable_scene;
 mod playback;
 mod resources;
@@ -50,7 +52,9 @@ mod sound_layer;
 mod test_folder;
 
 pub use behind::*;
+pub use forced_palette::*;
 pub use moment::*;
+pub use palette::*;
 pub use playable_scene::*;
 pub use playback::*;
 pub use resources::*;

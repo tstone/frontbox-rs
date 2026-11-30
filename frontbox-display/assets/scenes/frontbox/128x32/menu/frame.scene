@@ -56,11 +56,11 @@ Scene(
                   stops: [
                     (
                       at: Fixed(0.0),
-                      color: Fixed(0, 0, 217, 255),
+                      color: Fixed(12, 104, 190, 255),
                     ),
                     (
                       at: Fixed(1.0),
-                      color: Fixed(0, 217, 255, 255),
+                      color: Fixed(0, 175, 231, 255),
                     ),
                   ],
                   style: Linear,

@@ -5,7 +5,7 @@ use itertools::Itertools;
 
 use frontbox_core::prelude::*;
 use frontbox_gfx::prelude::*;
-use frontbox_scene::{PlaybackId, Scene, SceneSystem};
+use frontbox_scene::{FORCE_PALETTE, ForcedPalette, PaletteSnap, PlaybackId, Scene, SceneSystem};
 
 use crate::*;
 
@@ -132,6 +132,8 @@ pub struct LayeredLightManager {
   played: HashMap<LightAddress, Vec<(i8, Rgba<u8>)>>,
   /// How far into [`FLASH_PERIOD`] flashing declarations are
   flash_clock: Duration,
+  /// The game's palette, while [`FORCE_PALETTE`] forces it on the lights
+  forced: ForcedPalette,
 }
 
 impl LayeredLightManager {
@@ -150,6 +152,7 @@ impl LayeredLightManager {
       placements: HashMap::new(),
       played: HashMap::new(),
       flash_clock: Duration::ZERO,
+      forced: ForcedPalette::new(),
     }
   }
 
@@ -462,7 +465,7 @@ impl System for LayeredLightManager {
       .collect();
   }
 
-  fn on_event(&mut self, event: &dyn Event, _ctx: &SystemContext) {
+  fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
     if let Some(SystemDespawned { id, .. }) = event.downcast_ref::<SystemDespawned>() {
       self.undeclare_by_system(*id);
     } else if let Some(SystemDeactivated { id, .. }) = event.downcast_ref::<SystemDeactivated>() {
@@ -473,6 +476,14 @@ impl System for LayeredLightManager {
       // the boards were reset, so send every light on the next render rather than only those that change
       self.prior_render.clear();
       self.prior_drivers.clear();
+    } else if let Some(ConfigChanged(key)) = event.downcast_ref::<ConfigChanged>()
+      && ctx
+        .lights
+        .corrections()
+        .any(|correction| correction.uses_config(key))
+    {
+      // the same colors are now sent differently, so send them all again
+      self.prior_render.clear();
     }
   }
 
@@ -485,10 +496,21 @@ impl System for LayeredLightManager {
   }
 
   fn on_render(&mut self, ctx: &SystemContext) {
+    let forced = ctx.config.get(&FORCE_PALETTE).lights();
+    if self.forced.refresh(forced, &ctx.resources) {
+      // the same colors are now sent differently, so send them all again
+      self.prior_render.clear();
+    }
+    let resolved = self.resolve(ctx);
     let Lowered {
       leds: mut leds_to_set,
       drivers,
-    } = lower(self.resolve(ctx), self.threshold, &self.thresholds);
+    } = lower(
+      resolved,
+      self.threshold,
+      &self.thresholds,
+      self.forced.snap(),
+    );
 
     for (driver, on) in drivers {
       if self.prior_drivers.insert(driver, on) == Some(on) {
@@ -593,11 +615,13 @@ fn place(scene: &Scene, ctx: &SystemContext) -> LightPlacement {
 }
 
 /// What to write to each address for the colors its lights show. A light nothing gives a color is turned off, which
-/// `on_render` leaves out if it's already off. Single-channel lights on the same LED address are written as one RGB.
+/// `on_render` leaves out if it's already off. Single-channel lights on the same LED address are written as one RGB. While `snap` is
+/// given, RGB LEDs show the palette's nearest color.
 fn lower(
   resolved: Vec<(LightAddress, Option<Rgba<u8>>)>,
   threshold: f32,
   thresholds: &HashMap<LightAddress, f32>,
+  mut snap: Option<&mut PaletteSnap>,
 ) -> Lowered {
   let mut lowered = Lowered::default();
   // Where each LED address with single-channel lights is in `lowered.leds`
@@ -608,7 +632,16 @@ fn lower(
       LightAddress::Exp {
         led,
         channels: LedChannels::Rgb,
-      } => lowered.leds.push((led, color)),
+      } => {
+        let color = match snap.as_deref_mut() {
+          Some(snap) => {
+            let [r, g, b] = snap.snap([color.r, color.g, color.b]);
+            Rgb::new(r, g, b)
+          }
+          None => color,
+        };
+        lowered.leds.push((led, color))
+      }
       LightAddress::Exp {
         led,
         channels: LedChannels::One(channel),
@@ -866,7 +899,7 @@ mod tests {
       &mut alternate_resolver,
     );
 
-    assert_eq!(resolved_color, Rgba([0, 0, 255, 255]));
+    assert_eq!(resolved_color, Rgba::blue());
   }
 
   #[test]
@@ -920,7 +953,7 @@ mod tests {
       &mut alternate_resolver,
     );
 
-    assert_eq!(resolved_color, Rgba([127, 0, 127, 255]));
+    assert_eq!(resolved_color, Rgba([111, 69, 153, 255]));
   }
 
   #[test]
@@ -1148,8 +1181,31 @@ mod tests {
       )],
       DEFAULT_THRESHOLD,
       &HashMap::new(),
+      None,
     );
     assert_eq!(lowered.leds, vec![(led, Rgb::new(255, 128, 0))]);
+  }
+
+  #[test]
+  fn a_forced_palette_changes_rgb_lights_to_its_nearest() {
+    let led = LedAddress::new(ExpAddress::new(3, None), 0, 1);
+    let palette = frontbox_scene::Palette::parse(
+      "000000
+ff0000
+",
+    )
+    .unwrap();
+    let mut snap = PaletteSnap::new(std::sync::Arc::new(palette));
+    let lowered = lower(
+      vec![(
+        LightAddress::rgb(led.clone()),
+        Some(Rgba([200, 20, 30, 255])),
+      )],
+      DEFAULT_THRESHOLD,
+      &HashMap::new(),
+      Some(&mut snap),
+    );
+    assert_eq!(lowered.leds, vec![(led, Rgb::new(255, 0, 0))]);
   }
 
   #[test]
@@ -1166,6 +1222,7 @@ mod tests {
       ],
       DEFAULT_THRESHOLD,
       &HashMap::new(),
+      None,
     );
     assert_eq!(
       lowered.leds,
@@ -1187,7 +1244,8 @@ mod tests {
       lower(
         vec![(LightAddress::rgb(led.clone()), None)],
         DEFAULT_THRESHOLD,
-        &HashMap::new()
+        &HashMap::new(),
+        None
       )
       .leds,
       vec![(led, Rgb::black())]
@@ -1198,7 +1256,7 @@ mod tests {
   fn driver_on(color: Option<Rgba<u8>>, threshold: Option<f32>) -> bool {
     let light = LightAddress::Driver { driver: "lamp" };
     let thresholds = threshold.map(|t| (light.clone(), t)).into_iter().collect();
-    let lowered = lower(vec![(light, color)], DEFAULT_THRESHOLD, &thresholds);
+    let lowered = lower(vec![(light, color)], DEFAULT_THRESHOLD, &thresholds, None);
     assert!(lowered.leds.is_empty());
     lowered.drivers == [("lamp", true)]
   }

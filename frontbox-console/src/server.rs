@@ -7,16 +7,19 @@ use axum::response::{IntoResponse, Json, Response};
 use axum::routing::get;
 use frontbox_core::prelude::{Found, Resource, ResourceError, Resources};
 use frontbox_gfx::scene::{GeneratorFrame, GeneratorSetting, ImageGenerator, ShapeGenerator};
-use frontbox_scene::{Fonts, ImageGenerators, Images, Scenes, ShapeGenerators, Sounds};
+use frontbox_scene::{
+  Fonts, GAME_PALETTE, ImageGenerators, Images, Palette, Palettes, Scenes, ShapeGenerators, Sounds,
+};
 use rust_embed::RustEmbed;
 use std::collections::HashSet;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::console_hub::{ConsoleHub, Subscription};
 use crate::protocol::{
   ClientMessage, FontInfo, GeneratorHandleInfo, GeneratorSettingInfo, ImageGeneratorInfo,
-  ImageInfo, SceneSource, ShapeGeneratorInfo,
+  ImageInfo, PaletteInfo, PaletteList, SceneSource, ShapeGeneratorInfo,
 };
 use crate::scene_render::scene_file;
 
@@ -55,6 +58,11 @@ pub(crate) async fn serve(hub: ConsoleHub, addr: SocketAddr) {
         .put(save_content_scene)
         .delete(delete_content_scene),
     )
+    .route("/content/palettes", get(content_palettes))
+    .route(
+      "/content/palettes/{*name}",
+      axum::routing::put(save_content_palette).delete(delete_content_palette),
+    )
     .fallback(static_handler)
     .with_state(hub);
 
@@ -77,7 +85,7 @@ async fn ws_handler(ws: WebSocketUpgrade, State(hub): State<ConsoleHub>) -> Resp
 
 async fn client_session(mut socket: WebSocket, hub: ConsoleHub) {
   // outlives resyncs; dropped when the session ends for any reason
-  let mut held = HeldSwitches::new(hub.clone());
+  let mut held = HeldByClient::new(hub.clone());
   // a clip takes a while, and the session carries on in the meantime rather than waiting on it
   let (clip_sender, mut clips) = tokio::sync::mpsc::channel(1);
   'resync: loop {
@@ -514,6 +522,96 @@ async fn write_scene(
   }
 }
 
+/// Every palette, with its colors: the game's, those in the content folder, and those the app's code added
+async fn content_palettes(State(hub): State<ConsoleHub>) -> Response {
+  let resources = hub.resources();
+  let palettes = move || {
+    let info = |name: String| match resources.get::<Palettes>(&name) {
+      Ok(palette) => PaletteInfo {
+        name,
+        colors: palette
+          .colors
+          .iter()
+          .map(|[r, g, b]| format!("{r:02x}{g:02x}{b:02x}"))
+          .collect(),
+        title: palette.name.clone(),
+        author: palette.author.clone(),
+        error: None,
+      },
+      Err(err) => PaletteInfo {
+        name,
+        colors: Vec::new(),
+        title: None,
+        author: None,
+        error: Some(err.to_string()),
+      },
+    };
+    PaletteList {
+      game: GAME_PALETTE.into(),
+      game_from_code: matches!(
+        resources.find::<Palettes>(GAME_PALETTE),
+        Ok(Found::Added(_))
+      ),
+      palettes: resources
+        .names::<Palettes>()
+        .into_iter()
+        .map(info)
+        .collect(),
+    }
+  };
+  match tokio::task::spawn_blocking(palettes).await {
+    Ok(palettes) => Json(palettes).into_response(),
+    Err(err) => {
+      log::error!(target: "frontbox::console", "Scanning the content folder stopped: {err}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
+/// Saves a palette to the content folder, replacing any by that name. The body is a `.hex` file, which has to read.
+/// It's written one `rrggbb` a line, as Lospec's are, after its name and author. The reply to a failure is text for
+/// showing to whoever saved it.
+async fn save_content_palette(
+  Path(name): Path<String>,
+  State(hub): State<ConsoleHub>,
+  bytes: Bytes,
+) -> Response {
+  let resources = hub.resources();
+  let save = move || {
+    resources.path::<Palettes>(&name)?;
+    let palette = Palettes::load(&name, bytes.to_vec()).map_err(|error| ResourceError::Load {
+      resource: Palettes::NAME,
+      name: name.clone(),
+      error,
+    })?;
+    resources.save::<Palettes>(&name, palette.file().as_bytes())
+  };
+  match tokio::task::spawn_blocking(save).await {
+    Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+    Ok(Err(err)) => resources_failure(err),
+    Err(err) => {
+      log::error!(target: "frontbox::console", "Saving a palette stopped: {err}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
+/// Removes a palette from the content folder. The reply to a failure is text for showing to whoever deleted it.
+async fn delete_content_palette(
+  Path(name): Path<String>,
+  State(hub): State<ConsoleHub>,
+) -> Response {
+  let resources = hub.resources();
+  match tokio::task::spawn_blocking(move || resources.delete::<Palettes>(&name)).await {
+    Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+    Ok(Err(err)) => resources_failure(err),
+    Err(err) => {
+      log::error!(target: "frontbox::console", "Deleting a palette stopped: {err}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
 /// Adds a new image to the content folder, which has to decode. One that's there is never replaced.
 fn add_image(resources: &Resources, name: &str, bytes: &[u8]) -> Result<(), ResourceError> {
   resources.path::<Images>(name)?;
@@ -558,18 +656,20 @@ async fn static_handler(uri: Uri) -> Response {
   }
 }
 
-/// Switches a client has set away from their initial state (open for a switch with none). When its session ends
-/// they're put back, so a closed tab can't leave a switch held in the game.
-struct HeldSwitches {
+/// Switches a client has set away from their initial state (open for a switch with none), and whether it's trying a
+/// palette. When its session ends they're put back, so a closed tab can't leave a switch held or a palette forced.
+struct HeldByClient {
   hub: ConsoleHub,
   held: HashSet<usize>,
+  trying_palette: bool,
 }
 
-impl HeldSwitches {
+impl HeldByClient {
   fn new(hub: ConsoleHub) -> Self {
     Self {
       hub,
       held: HashSet::new(),
+      trying_palette: false,
     }
   }
 
@@ -593,6 +693,10 @@ impl HeldSwitches {
         length,
       } => self.hub.play_sound(sound, volume, skip, length),
       ClientMessage::ClearMachinePreview => self.hub.clear_machine_preview(),
+      ClientMessage::TryPalette { colors } => {
+        self.trying_palette = colors.is_some();
+        try_hex_palette(colors);
+      }
       // replied to by the session, which has the socket
       ClientMessage::QueryMetrics
       | ClientMessage::ShowOnMachine { .. }
@@ -602,12 +706,33 @@ impl HeldSwitches {
   }
 }
 
-impl Drop for HeldSwitches {
+impl Drop for HeldByClient {
   fn drop(&mut self) {
     for switch_id in self.held.drain() {
       self
         .hub
         .set_switch(switch_id, self.hub.initially_closed(switch_id));
+    }
+    if self.trying_palette {
+      frontbox_scene::try_palette(None);
+    }
+  }
+}
+
+/// Forces `colors`, each `rrggbb`, in place of the game's palette, or the game's again with none
+fn try_hex_palette(colors: Option<Vec<String>>) {
+  let palette = colors
+    .map(|colors| {
+      Palette::parse(&colors.join(
+        "
+",
+      ))
+    })
+    .transpose();
+  match palette {
+    Ok(palette) => frontbox_scene::try_palette(palette.map(Arc::new)),
+    Err(error) => {
+      log::warn!(target: "frontbox::palette", "🎨 The palette tried can't be forced: {error}")
     }
   }
 }

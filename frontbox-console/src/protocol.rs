@@ -493,6 +493,9 @@ pub enum ClientMessage {
   },
   /// Take the scene shown with `ShowOnMachine` off the machine
   ClearMachinePreview,
+  /// Force these colors, each `rrggbb`, in place of the game's palette while `FORCE_PALETTE` is on, or the game's
+  /// palette again with none. Nothing is saved.
+  TryPalette { colors: Option<Vec<String>> },
   /// Play a sound from the content folder on the machine, as a scene preview reaches the start of one of its sounds. Nothing plays if
   /// the app has no sound system.
   PlaySound {
@@ -533,4 +536,28 @@ pub struct SceneSize {
   pub width: usize,
   /// Points down a display the machine doesn't have, and the height of a light layer on a plane it doesn't have
   pub height: usize,
+}
+
+/// The palettes an editor can offer: the game's, and the others in its content folder
+#[derive(Clone, serde::Serialize, TS)]
+pub struct PaletteList {
+  /// The name of the game's palette, which is among `palettes` once it has one
+  pub game: String,
+  /// Whether the game's palette is one its code added, such as the one frontbox comes with, rather than its file
+  pub game_from_code: bool,
+  pub palettes: Vec<PaletteInfo>,
+}
+
+/// One palette, by its name in the content folder
+#[derive(Clone, serde::Serialize, TS)]
+pub struct PaletteInfo {
+  pub name: String,
+  /// Its colors as `rrggbb`, in the file's order. Empty for one that couldn't be read.
+  pub colors: Vec<String>,
+  /// Its name where it's from, such as on Lospec, if its file says
+  pub title: Option<String>,
+  /// Who made it, if its file says
+  pub author: Option<String>,
+  /// Why its file couldn't be read
+  pub error: Option<String>,
 }

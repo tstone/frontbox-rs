@@ -15,6 +15,7 @@ import { contentFonts, fontGroup, fontLabel, refreshContentFonts } from '../../s
 import { imageGenerator, imageGenerators, refreshImageGenerators } from '../../state/imageGenerators'
 import { refreshShapeGenerators, shapeGenerator, shapeGenerators } from '../../state/shapeGenerators'
 import { contentSoundLength, contentSounds, refreshContentSounds } from '../../state/contentSounds'
+import { refreshPalettes } from '../../state/palettes'
 
 import type { BezierPoint } from '../../types/generated/BezierPoint'
 import type { Color } from '../../types/generated/Color'
@@ -435,6 +436,7 @@ export default function PropertiesPanel() {
   onMount(refreshContentFonts)
   onMount(refreshShapeGenerators)
   onMount(refreshImageGenerators)
+  onMount(refreshPalettes)
   const [tab, setTab] = createSignal<SidebarSection>('properties')
   createEffect(
     on(

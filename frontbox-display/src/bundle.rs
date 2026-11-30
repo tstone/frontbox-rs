@@ -1,10 +1,10 @@
 use frontbox_core::prelude::*;
-use frontbox_scene::{Fonts, Scenes, Sounds};
+use frontbox_scene::{Fonts, GAME_PALETTE, Palettes, Scenes, Sounds};
 
 use crate::{bundled_fonts, bundled_scenes, bundled_sounds};
 
-/// Adds the fonts, sounds, and scenes this crate comes with to an app's resources. An app that uses any of them calls
-/// this once while it's built:
+/// Adds the fonts, sounds, scenes, and palettes this crate comes with to an app's resources. An app that uses any of
+/// them calls this once while it's built:
 ///
 /// - The pixel fonts, as `frontbox/fonts/<name>.ttf`
 /// - The sounds for buttons and menus, as `frontbox/sounds/<name>.mp3` ([`bundled_sounds`](crate::bundled_sounds)).
@@ -13,6 +13,8 @@ use crate::{bundled_fonts, bundled_scenes, bundled_sounds};
 ///   in, as `frontbox/<size>/...`
 /// - The scenes frontbox-pinball plays at a moment (the activity menu opening), as `frontbox/moments/...`. Each only
 ///   plays a sound, so they suit any display.
+/// - The game's palette, `palette.hex`, as frontbox's own: saturated colors all around the hue circle for LEDs, a
+///   warm white for GI, and dark blues and grays for the DMD. A game's own `palette.hex` replaces it.
 ///
 /// ```rust
 /// # use frontbox_core::prelude::*;
@@ -32,7 +34,13 @@ pub fn add_bundle(resources: &mut Resources) {
   for (name, source) in bundled_scenes::scenes() {
     resources.add::<Scenes>(name, source.into());
   }
+  let palette =
+    Palettes::load(GAME_PALETTE, DEFAULT_PALETTE.into()).expect("the default palette reads");
+  resources.add::<Palettes>(GAME_PALETTE, palette);
 }
+
+/// The game's palette until its content folder has its own
+const DEFAULT_PALETTE: &str = include_str!("../assets/palettes/frontbox.hex");
 
 /// What to add to an error about scene `name` that couldn't be opened, for one that [`add_bundle`] would have added
 pub fn bundle_hint(name: &str) -> &'static str {

@@ -1,16 +1,51 @@
+use frontbox_core::prelude::{
+  ColorCorrection, ColorCorrectionValues, ConfigDefinition, ConfigDomainValue,
+};
 use image::Rgb;
 
 /// A display that frames can be written to, such as `frontbox-dmd`'s `Pin2Dmd`. Its methods are called from a thread
-/// of its own, so they can block.
+/// of its own, so they can block, except [`correction`](Self::correction) and [`configs`](Self::configs), which are
+/// read once when its [`DisplayDefinition`](crate::DisplayDefinition) is made.
 pub trait DisplayDevice: Send + 'static {
   /// The display's size in pixels. Every frame written has exactly this many.
   fn size(&self) -> DisplaySize;
 
+  /// The correction it takes unless its [`DisplayDefinition`](crate::DisplayDefinition) is given one. `None`, the
+  /// default, for a display that shows sRGB as it is, such as a monitor.
+  fn correction(&self) -> Option<ColorCorrection> {
+    None
+  }
+
+  /// Operator configs for how it sends frames. Their values come with each frame, in
+  /// [`DeviceOutput::settings`], in this order, and a change sends the frame again.
+  fn configs(&self) -> Vec<ConfigDefinition> {
+    Vec::new()
+  }
+
   /// Find and open the device. Called again after a failure, so it should replace anything already open.
   fn open(&mut self) -> Result<(), String>;
 
-  /// Write a frame, row-major from the top left. An error means the device is lost, and it's opened again.
-  fn write(&mut self, frame: &[Rgb<u8>]) -> Result<(), String>;
+  /// Write a frame, row-major from the top left, as `output` says. An error means the device is lost, and it's opened
+  /// again.
+  fn write(&mut self, frame: &[Rgb<u8>], output: &DeviceOutput) -> Result<(), String>;
+}
+
+/// How a device sends a frame
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeviceOutput {
+  /// The display's correction. [`ColorCorrectionValues::NONE`] for a display with none.
+  pub correction: ColorCorrectionValues,
+  /// The values of [`DisplayDevice::configs`], in the same order
+  pub settings: Vec<ConfigDomainValue>,
+}
+
+impl Default for DeviceOutput {
+  fn default() -> Self {
+    Self {
+      correction: ColorCorrectionValues::NONE,
+      settings: Vec::new(),
+    }
+  }
 }
 
 /// Something besides the device that shows a display's frames, such as the console. It's given each frame that differs

@@ -14,7 +14,7 @@ Scene(
   },
   values: {
     "normal_arrow_offset": Vec2(Fixed(0.0, 0.0)),
-    "normal_text_color": Color(Fixed(255, 255, 77, 255)),
+    "normal_text_color": Color(Fixed(252, 200, 0, 255)),
     "selected_arrow_offset": Vec2(Modulated(
       modulator: "Back and forth",
       spread: Vec2(

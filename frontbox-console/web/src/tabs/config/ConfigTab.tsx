@@ -146,7 +146,7 @@ function ConfigRow(props: { config: ConfigView; drivers: string[] }) {
  * Every control shows the machine's value, never one it hasn't confirmed: an edit is sent, and the control shows the
  * new value once the machine reports it back.
  */
-function ConfigControl(props: { config: ConfigView }) {
+export function ConfigControl(props: { config: ConfigView }) {
   return (
     <Switch>
       <Match when={configKind(props.config) === 'bool'}>

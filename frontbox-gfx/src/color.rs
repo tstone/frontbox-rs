@@ -12,8 +12,9 @@ use palette::{FromColor, Hsl, IntoColor, Srgb};
 /// let red = Rgba([255, 0, 0, 255]);
 /// ```
 ///
-/// Or by using a handful of named colors. These are tuned for RGB LEDs rather than matched to their web values: LEDs have
-/// no display gamma and the green diode is the strongest, so green is held back and pastels stay well saturated.
+/// Or by using a handful of named colors, each an entry of frontbox's default palette (`palette.hex`). Like
+/// every color in a scene, they're sRGB: what they look like in a browser.
+/// Each output's `ColorCorrection` (in `frontbox-core`) makes them look the same on the LEDs and the DMD.
 ///
 /// ```rust
 /// # use frontbox_gfx::prelude::*;
@@ -33,29 +34,28 @@ use palette::{FromColor, Hsl, IntoColor, Srgb};
 /// ```
 pub trait RgbaColor {
   fn red() -> Self;
+  fn coral() -> Self;
+  fn orange() -> Self;
+  fn peach() -> Self;
   fn yellow() -> Self;
-  fn blue() -> Self;
+  fn olive() -> Self;
+  fn lime() -> Self;
   fn green() -> Self;
+  fn mint() -> Self;
+  fn turquoise() -> Self;
+  fn cyan() -> Self;
+  fn sky() -> Self;
+  fn blue() -> Self;
+  fn navy() -> Self;
+  fn purple() -> Self;
+  fn lavender() -> Self;
+  fn plum() -> Self;
+  fn magenta() -> Self;
+  fn pink() -> Self;
+  fn maroon() -> Self;
+  fn gray() -> Self;
   fn white() -> Self;
   fn black() -> Self;
-  fn pink() -> Self;
-  fn purple() -> Self;
-  fn magenta() -> Self;
-  fn cyan() -> Self;
-  fn turquoise() -> Self;
-  fn lime() -> Self;
-  fn orange() -> Self;
-  fn navy() -> Self;
-  fn mint() -> Self;
-  fn amber() -> Self;
-  fn gold() -> Self;
-  fn maroon() -> Self;
-  fn olive() -> Self;
-  fn bronze() -> Self;
-  fn coral() -> Self;
-  fn indigo() -> Self;
-  fn peach() -> Self;
-  fn plum() -> Self;
   fn transparent() -> Self;
 
   fn off() -> Self;
@@ -235,76 +235,73 @@ impl RgbaColor for Rgba<u8> {
   }
 
   fn red() -> Self {
-    Rgba([255, 0, 0, 255])
+    Rgba([223, 0, 75, 255])
+  }
+  fn coral() -> Self {
+    Rgba([252, 112, 85, 255])
+  }
+  fn orange() -> Self {
+    Rgba([248, 139, 0, 255])
+  }
+  fn peach() -> Self {
+    Rgba([246, 185, 135, 255])
+  }
+  fn yellow() -> Self {
+    Rgba([252, 200, 0, 255])
+  }
+  fn olive() -> Self {
+    Rgba([180, 179, 0, 255])
+  }
+  fn lime() -> Self {
+    Rgba([100, 180, 0, 255])
   }
   fn green() -> Self {
-    Rgba([0, 255, 0, 255])
+    Rgba([0, 154, 84, 255])
+  }
+  fn mint() -> Self {
+    Rgba([139, 230, 200, 255])
+  }
+  fn turquoise() -> Self {
+    Rgba([23, 207, 168, 255])
+  }
+  fn cyan() -> Self {
+    Rgba([0, 214, 231, 255])
+  }
+  fn sky() -> Self {
+    Rgba([0, 175, 231, 255])
   }
   fn blue() -> Self {
-    Rgba([0, 0, 255, 255])
+    Rgba([0, 139, 232, 255])
+  }
+  fn navy() -> Self {
+    Rgba([26, 39, 82, 255])
+  }
+  fn purple() -> Self {
+    Rgba([130, 62, 197, 255])
+  }
+  fn lavender() -> Self {
+    Rgba([174, 111, 232, 255])
+  }
+  fn plum() -> Self {
+    Rgba([120, 31, 106, 255])
+  }
+  fn magenta() -> Self {
+    Rgba([173, 0, 112, 255])
+  }
+  fn pink() -> Self {
+    Rgba([227, 60, 135, 255])
+  }
+  fn maroon() -> Self {
+    Rgba([160, 44, 70, 255])
+  }
+  fn gray() -> Self {
+    Rgba([171, 171, 171, 255])
   }
   fn white() -> Self {
     Rgba([255, 255, 255, 255])
   }
   fn black() -> Self {
     Rgba([0, 0, 0, 255])
-  }
-  fn yellow() -> Self {
-    Rgba([255, 255, 0, 255])
-  }
-  fn pink() -> Self {
-    Rgba([255, 40, 140, 255])
-  }
-  fn purple() -> Self {
-    Rgba([120, 0, 255, 255])
-  }
-  fn cyan() -> Self {
-    Rgba([0, 255, 255, 255])
-  }
-  fn turquoise() -> Self {
-    Rgba([10, 210, 150, 255])
-  }
-  fn magenta() -> Self {
-    Rgba([255, 0, 255, 255])
-  }
-  fn lime() -> Self {
-    Rgba([140, 255, 0, 255])
-  }
-  fn orange() -> Self {
-    Rgba([255, 110, 0, 255])
-  }
-  fn navy() -> Self {
-    Rgba([0, 10, 120, 255])
-  }
-  fn mint() -> Self {
-    Rgba([40, 255, 90, 255])
-  }
-  fn amber() -> Self {
-    Rgba([255, 130, 0, 255])
-  }
-  fn gold() -> Self {
-    Rgba([255, 155, 0, 255])
-  }
-  fn maroon() -> Self {
-    Rgba([130, 0, 18, 255])
-  }
-  fn olive() -> Self {
-    Rgba([110, 100, 0, 255])
-  }
-  fn bronze() -> Self {
-    Rgba([134, 86, 40, 255])
-  }
-  fn coral() -> Self {
-    Rgba([255, 80, 50, 255])
-  }
-  fn indigo() -> Self {
-    Rgba([50, 0, 255, 255])
-  }
-  fn peach() -> Self {
-    Rgba([255, 105, 60, 255])
-  }
-  fn plum() -> Self {
-    Rgba([140, 0, 80, 255])
   }
 
   fn default() -> Self {
@@ -327,8 +324,6 @@ pub fn named_colors() -> Vec<(&'static str, Rgba<u8>)> {
     ("coral", Rgba::coral()),
     ("orange", Rgba::orange()),
     ("peach", Rgba::peach()),
-    ("amber", Rgba::amber()),
-    ("gold", Rgba::gold()),
     ("yellow", Rgba::yellow()),
     ("olive", Rgba::olive()),
     ("lime", Rgba::lime()),
@@ -336,15 +331,16 @@ pub fn named_colors() -> Vec<(&'static str, Rgba<u8>)> {
     ("mint", Rgba::mint()),
     ("turquoise", Rgba::turquoise()),
     ("cyan", Rgba::cyan()),
+    ("sky", Rgba::sky()),
     ("blue", Rgba::blue()),
     ("navy", Rgba::navy()),
-    ("indigo", Rgba::indigo()),
     ("purple", Rgba::purple()),
+    ("lavender", Rgba::lavender()),
     ("plum", Rgba::plum()),
     ("magenta", Rgba::magenta()),
     ("pink", Rgba::pink()),
     ("maroon", Rgba::maroon()),
-    ("bronze", Rgba::bronze()),
+    ("gray", Rgba::gray()),
     ("white", Rgba::white()),
     ("black", Rgba::black()),
   ]

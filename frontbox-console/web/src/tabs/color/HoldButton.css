@@ -1,0 +1,13 @@
+/* both labels in one cell, so the button is as wide as the wider */
+.hold-labels {
+  display: inline-grid;
+  white-space: nowrap;
+}
+
+.hold-labels > span {
+  grid-area: 1 / 1;
+}
+
+.hold-labels > .hidden {
+  visibility: hidden;
+}

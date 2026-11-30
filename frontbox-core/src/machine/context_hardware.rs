@@ -141,15 +141,18 @@ impl<'a> ContextLights<'a> {
     }
   }
 
-  /// Set the color of each LED, by index on the port/breakout, in a single command (RD). Each color is put into the
-  /// channel order of its LED.
+  /// Set the color of each LED, by index on the port/breakout, in a single command (RD). Each color is corrected by its
+  /// LED's [`ColorCorrection`] and put into its channel order.
   pub fn set(&self, address: ExpAddress, led_states: Vec<(u8, Rgb)>) {
-    let lights = &self.machine.base.lights;
+    let base = self.machine.base;
+    let corrections = base.lights.resolve_corrections(&base.config);
     let led_states = led_states
       .into_iter()
       .map(|(index, color)| {
-        let order = lights.order_at(address, index);
-        (index, order.reorder(color))
+        (
+          index,
+          base.lights.wire_color(address, index, color, &corrections),
+        )
       })
       .collect();
     self
@@ -157,33 +160,47 @@ impl<'a> ContextLights<'a> {
       .with(|machine, _| machine.set_leds(address, led_states));
   }
 
-  /// Set the LEDs at `indexes` on a port/breakout to the same color (RB). LEDs that take their channels in different
-  /// orders are sent in a command per order.
+  /// Set the LEDs at `indexes` on a port/breakout to the same color (RB). LEDs that are sent it differently (another
+  /// correction or channel order) are set in a command each.
   pub fn set_multiple(&self, address: ExpAddress, color: Rgb, indexes: Vec<u8>) {
-    let lights = &self.machine.base.lights;
-    let groups = group_by_order(
-      indexes
-        .into_iter()
-        .map(|index| (index, lights.order_at(address, index))),
-    );
+    let base = self.machine.base;
+    let corrections = base.lights.resolve_corrections(&base.config);
+    let groups = group_by_wire_color(indexes.into_iter().map(|index| {
+      (
+        index,
+        base.lights.wire_color(address, index, color, &corrections),
+      )
+    }));
     self.machine.with(|machine, _| {
-      for (order, indexes) in groups {
-        machine.set_multiple_leds(address, order.reorder(color), indexes);
+      for (wire, indexes) in groups {
+        machine.set_multiple_leds(address, wire, indexes);
       }
     });
   }
 
-  /// Set every LED on a port/breakout to the same color (RA). The color is sent in the channel order most of its
-  /// LEDs take, then LEDs that take another order are set again in theirs (RB).
+  /// Set every LED on a port/breakout to the same color (RA). It's sent as most of its LEDs take it, then LEDs that
+  /// take it differently (another correction or channel order) are set again (RB).
   pub fn set_all(&self, address: ExpAddress, color: Rgb) {
-    let mut groups = group_by_order(self.machine.base.lights.orders_on(address));
+    let base = self.machine.base;
+    let corrections = base.lights.resolve_corrections(&base.config);
+    let wire_color = |index: u8| base.lights.wire_color(address, index, color, &corrections);
+    let mut groups = group_by_wire_color(
+      base
+        .lights
+        .indexes_on(address)
+        .map(|index| (index, wire_color(index))),
+    );
     groups.sort_by_key(|(_, indexes)| std::cmp::Reverse(indexes.len()));
-    let base = groups.first().map(|(order, _)| *order).unwrap_or_default();
+    // with no LEDs defined, as an undefined LED takes it
+    let all = groups
+      .first()
+      .map(|(wire, _)| *wire)
+      .unwrap_or_else(|| wire_color(u8::MAX));
 
     self.machine.with(|machine, _| {
-      machine.set_all_leds(address, base.reorder(color));
-      for (order, indexes) in groups.into_iter().skip(1) {
-        machine.set_multiple_leds(address, order.reorder(color), indexes);
+      machine.set_all_leds(address, all);
+      for (wire, indexes) in groups.into_iter().skip(1) {
+        machine.set_multiple_leds(address, wire, indexes);
       }
     });
   }
@@ -232,13 +249,13 @@ impl MachineAccess<'_> {
   }
 }
 
-/// Group LED indexes by the channel order their LEDs take, keeping the order each first appears in
-fn group_by_order(leds: impl Iterator<Item = (u8, ChannelOrder)>) -> Vec<(ChannelOrder, Vec<u8>)> {
-  let mut groups: Vec<(ChannelOrder, Vec<u8>)> = Vec::new();
-  for (index, order) in leds {
-    match groups.iter_mut().find(|(o, _)| *o == order) {
+/// Group LED indexes by the color they're sent, keeping the order each first appears in
+fn group_by_wire_color(leds: impl Iterator<Item = (u8, Rgb)>) -> Vec<(Rgb, Vec<u8>)> {
+  let mut groups: Vec<(Rgb, Vec<u8>)> = Vec::new();
+  for (index, wire) in leds {
+    match groups.iter_mut().find(|(w, _)| *w == wire) {
       Some((_, indexes)) => indexes.push(index),
-      None => groups.push((order, vec![index])),
+      None => groups.push((wire, vec![index])),
     }
   }
   groups
@@ -249,20 +266,13 @@ mod tests {
   use super::*;
 
   #[test]
-  fn test_group_by_order() {
-    let leds = [
-      (0, ChannelOrder::GRB),
-      (1, ChannelOrder::RGB),
-      (2, ChannelOrder::GRB),
-      (3, ChannelOrder::BRG),
-    ];
+  fn test_group_by_wire_color() {
+    let red = Rgb::new(255, 0, 0);
+    let green = Rgb::new(0, 255, 0);
+    let leds = [(0, green), (1, red), (2, green)];
     assert_eq!(
-      group_by_order(leds.into_iter()),
-      vec![
-        (ChannelOrder::GRB, vec![0, 2]),
-        (ChannelOrder::RGB, vec![1]),
-        (ChannelOrder::BRG, vec![3]),
-      ]
+      group_by_wire_color(leds.into_iter()),
+      vec![(green, vec![0, 2]), (red, vec![1])]
     );
   }
 }

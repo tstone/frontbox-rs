@@ -49,6 +49,12 @@ impl SingleLedDefinitionBuilder {
     self
   }
 
+  /// How its colors are corrected for what it shows. Without one, it uses [`LIGHTS_CORRECTION`].
+  pub fn correction(mut self, correction: &ColorCorrection) -> Self {
+    self.config_mut().correction = Some(correction.clone());
+    self
+  }
+
   fn config_mut(&mut self) -> &mut LedConfiguration {
     self.config.get_or_insert_with(LedConfiguration::default)
   }

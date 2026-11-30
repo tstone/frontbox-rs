@@ -1,0 +1,406 @@
+/* The section switch over the section shown, which takes the rest of the height */
+.color-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.color-sections {
+  display: flex;
+  flex: none;
+  gap: 0.25rem;
+  padding: 0.5rem 1rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.color-sections button {
+  margin-bottom: -1px;
+  padding: 0.375rem 0.875rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.color-sections button.active {
+  border-color: var(--border);
+  border-bottom-color: var(--bg);
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Tuning: two columns, each scrolling on its own. On a narrow screen (a phone, held at the machine) it's one column
+   that scrolls as a whole, with the controls kept at the top. */
+.color-tab {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) 24rem;
+  min-height: 0;
+}
+
+.color-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-height: 0;
+  padding: 1rem;
+  overflow: auto;
+}
+
+.color-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.color-main button,
+.color-main select {
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8125rem;
+}
+
+.color-main button {
+  cursor: pointer;
+}
+
+.color-main button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.color-main button.active {
+  border-color: var(--accent);
+  background: var(--surface-selected);
+}
+
+.color-main button:disabled {
+  color: var(--muted);
+  cursor: default;
+  opacity: 0.6;
+}
+
+.color-tab .hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.color-toolbar,
+.pattern-list,
+.step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.color-toolbar .compare {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+
+.pattern-select {
+  display: none;
+}
+
+.current-name {
+  min-width: 0;
+}
+
+/* ---- the reference swatches, as the displays show them ---- */
+
+.reference {
+  display: grid;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  /* the DMD's 4:1 */
+  aspect-ratio: 4 / 1;
+  background: #000;
+}
+
+.color-main .reference .swatch {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.color-main .reference .swatch.current {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.current-swatch {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.color-tab .match {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.hint-box {
+  max-width: 48rem;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid var(--accent);
+  background: var(--surface);
+  font-size: 0.875rem;
+}
+
+.hint-box p {
+  margin: 0 0 0.5rem;
+}
+
+.hint-box p:last-child {
+  margin: 0;
+}
+
+/* ---- settings ---- */
+
+.color-settings {
+  min-height: 0;
+  padding: 1rem 0;
+  overflow: auto;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.color-settings .hint {
+  padding: 0 1rem;
+}
+
+.settings-group {
+  margin-bottom: 1.25rem;
+}
+
+.settings-group .pane-title {
+  margin: 0 1rem 0.25rem;
+}
+
+.settings-group ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-group .config-row {
+  gap: 0.75rem;
+  padding: 0.375rem 1rem;
+}
+
+.settings-group .desc {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+/* ---- how to ---- */
+
+.how-to {
+  max-width: 48rem;
+  font-size: 0.875rem;
+}
+
+.how-to summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.how-to p,
+.how-to ol {
+  margin: 0.5rem 0 0;
+}
+
+.how-to ol {
+  padding-left: 1.25rem;
+}
+
+/* ---- narrow screens ---- */
+
+@media (max-width: 760px) {
+  .color-tab {
+    display: block;
+    overflow: auto;
+    /* a stepper pressed near the bottom doesn't drag the page */
+    overscroll-behavior: contain;
+  }
+
+  .color-main {
+    gap: 0.75rem;
+    padding: 0.75rem 0.75rem;
+    overflow: visible;
+  }
+
+  .color-controls {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    gap: 0.5rem;
+    margin: 0 -0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+  }
+
+  .pattern-list {
+    display: none;
+  }
+
+  .pattern-select {
+    display: block;
+    width: 100%;
+  }
+
+  /* big enough for a thumb */
+  .color-main button,
+  .color-main select {
+    min-height: 2.5rem;
+    font-size: 0.9375rem;
+  }
+
+  .color-toolbar > button {
+    flex: 1;
+  }
+
+  .step {
+    flex-wrap: nowrap;
+  }
+
+  .step > button {
+    flex: none;
+    width: 3rem;
+  }
+
+  .step .current-name {
+    flex: 1;
+    font-size: 0.875rem;
+  }
+
+  .color-settings {
+    padding: 0.75rem 0;
+    overflow: visible;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+
+  .settings-group .config-row {
+    padding: 0.375rem 0.75rem;
+  }
+
+  .settings-group .pane-title {
+    margin: 0 0.75rem 0.25rem;
+  }
+
+  .settings-group .stepper button {
+    width: 2.5rem;
+    min-height: 2.5rem;
+  }
+
+  .settings-group .stepper input {
+    width: 4rem;
+    /* below 16px, a phone zooms the page in when the field is tapped */
+    font-size: 1rem;
+  }
+}
+
+/* ---- which lights, and code ---- */
+
+.profiles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.profiles label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 10rem;
+  font-size: 0.8125rem;
+}
+
+.profiles select {
+  flex: 1;
+  min-width: 0;
+}
+
+.group-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 1rem 0.25rem;
+}
+
+.group-title .pane-title {
+  margin: 0;
+}
+
+.copy-code {
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.code-block {
+  margin: 0 1rem 0.5rem;
+}
+
+.code-block pre {
+  margin: 0.25rem 0 0;
+  padding: 0.5rem;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-size: 0.75rem;
+  user-select: all;
+}
+
+@media (max-width: 760px) {
+  .group-title,
+  .code-block {
+    margin-right: 0.75rem;
+    margin-left: 0.75rem;
+  }
+}
+
+@media (max-width: 760px) {
+  .color-sections {
+    padding: 0.375rem 0.75rem 0;
+  }
+
+  .color-sections button {
+    flex: 1;
+    min-height: 2.5rem;
+    font-size: 0.9375rem;
+  }
+}

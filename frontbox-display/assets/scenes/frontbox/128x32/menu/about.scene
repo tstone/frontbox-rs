@@ -34,15 +34,15 @@ Scene(
             stops: [
               (
                 at: Fixed(0.0),
-                color: Fixed(211, 211, 206, 255),
+                color: Fixed(157, 205, 220, 255),
               ),
               (
                 at: Fixed(0.25),
-                color: Fixed(0, 255, 255, 255),
+                color: Fixed(0, 175, 231, 255),
               ),
               (
                 at: Fixed(1.0),
-                color: Fixed(249, 38, 114, 255),
+                color: Fixed(254, 67, 93, 255),
               ),
             ],
           ),
