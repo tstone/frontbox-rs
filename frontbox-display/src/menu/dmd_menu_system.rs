@@ -16,9 +16,9 @@ const SLIDE_DURATION: Duration = Duration::from_millis(120);
 /// It only draws: [`OperatorMenuSystem`] takes the buttons and moves through the menu, and this shows its
 /// [`view`](OperatorMenuSystem::view).
 ///
-/// It's drawn from fragments: scenes for its parts, `frame`, `selection`, `heading`, `row`, `edit`, `about`, and
-/// `confirm`, in `frontbox/128x32/menu/` unless [`fragments`](Self::fragments) names another folder. A game changes how
-/// the menu looks by putting its own files under those names in its content folder.
+/// It's drawn from fragments: scenes for its parts, `door_open`, `frame`, `selection`, `heading`, `row`, `edit`,
+/// `about`, and `confirm`, in `frontbox/128x32/menu/` unless [`fragments`](Self::fragments) names another folder. A game
+/// changes how the menu looks by putting its own files under those names in its content folder.
 ///
 /// Each part is played as a copy of its fragment, moved down to its row. The copies are drawn frame first, then the
 /// selection, then the rows from the top. The code sets their variables:
@@ -32,6 +32,7 @@ const SLIDE_DURATION: Duration = Duration::from_millis(120);
 ///   add to what selection changes without code.
 /// - `edit`: `label`, `description`, `value`, and `changed`
 /// - `about`: `version`
+/// - `door_open`: shown when the door opens, before select opens the menu. It's sent nothing.
 /// - `confirm`: `label`, the action that runs if the operator presses select
 ///
 /// ```rust,ignore
@@ -138,6 +139,7 @@ impl DmdMenuSystem {
       (MenuPage::Confirm, Some(MenuRow::Action(label, ..))) => {
         return vec![Part::new(Fragment::Confirm, 0).variable("label", *label)];
       }
+      (MenuPage::DoorOpen, _) => return vec![Part::new(Fragment::DoorOpen, 0)],
       (MenuPage::About, _) => {
         return vec![Part::new(Fragment::About, 0).variable("version", env!("CARGO_PKG_VERSION"))];
       }
@@ -274,6 +276,7 @@ fn placed(scene: &Scene, row: usize, z: i8) -> Scene {
 
 /// The menu's fragments, opened from the content folder or the bundled scenes
 struct Fragments {
+  door_open: Scene,
   frame: Scene,
   selection: Scene,
   heading: Scene,
@@ -292,6 +295,7 @@ impl Fragments {
       Ok(scene)
     };
     Ok(Self {
+      door_open: open("door_open", Sends { variables: &[] })?,
       frame: open("frame", Sends { variables: &[] })?,
       selection: open("selection", SELECTION_SENDS)?,
       heading: open("heading", HEADING_SENDS)?,
@@ -304,6 +308,7 @@ impl Fragments {
 
   fn scene(&self, fragment: Fragment) -> &Scene {
     match fragment {
+      Fragment::DoorOpen => &self.door_open,
       Fragment::Frame => &self.frame,
       Fragment::Selection => &self.selection,
       Fragment::Heading => &self.heading,
@@ -417,6 +422,7 @@ const CONFIRM_SENDS: Sends = Sends {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Fragment {
+  DoorOpen,
   Frame,
   Selection,
   Heading,
@@ -515,8 +521,8 @@ mod tests {
       .about()
   }
 
-  /// A context with the bundled scenes and an open menu for `root`, and the DMD showing it
-  fn spawned(context: &mut TestContext, root: MenuSection) -> DmdMenuSystem {
+  /// A context with the bundled scenes and the door open for `root`, and the DMD showing the warning
+  fn door_opened(context: &mut TestContext, root: MenuSection) -> DmdMenuSystem {
     context.insert_system(SceneSystem::new());
     context.set_resources(crate::bundle::bundle());
     let mut menu = OperatorMenuSystem::new(SWITCHES, Box::leak(Box::new(root)));
@@ -525,6 +531,13 @@ mod tests {
     let mut dmd = DmdMenuSystem::new();
     dmd.on_spawn(&context.sys_ctx());
     dmd.on_tick(Duration::ZERO, &context.sys_ctx());
+    dmd
+  }
+
+  /// [`door_opened`], with select pressed to open the menu
+  fn spawned(context: &mut TestContext, root: MenuSection) -> DmdMenuSystem {
+    let mut dmd = door_opened(context, root);
+    press(context, &mut dmd, SELECT);
     dmd
   }
 
@@ -581,6 +594,15 @@ mod tests {
     let scenes = ctx.systems.get::<SceneSystem>().unwrap();
     let (_, selection) = scenes.shown().nth(1).unwrap();
     selection.moment().variables.get("offset").cloned()
+  }
+
+  #[test]
+  fn opening_the_door_shows_only_the_warning() {
+    let mut context = TestContext::default();
+    let dmd = door_opened(&mut context, root());
+    let fragments: Vec<_> = parts(&dmd).iter().map(|part| part.fragment).collect();
+    assert_eq!(fragments, [Fragment::DoorOpen]);
+    assert_eq!(shown(&context).len(), 1);
   }
 
   #[test]

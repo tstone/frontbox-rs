@@ -1,0 +1,107 @@
+Scene(
+  version: 2,
+  layers: [
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Background",
+        fill: (
+          base: Solid(Fixed(0, 0, 0, 255)),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Bar",
+        fill: (
+          base: Solid(Fixed(223, 0, 75, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 6.5)),
+          ],
+          base: Rect(
+            width: Fixed(124.0),
+            height: Fixed(9.0),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Title",
+        fill: (
+          base: Solid(Fixed(255, 255, 255, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 6.5)),
+          ],
+          base: Text(
+            text: Fixed("DOOR OPEN"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(124.0),
+            height: Fixed(7.0),
+            align: Center,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Message",
+        fill: (
+          base: Solid(Fixed(252, 200, 0, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 17.5)),
+          ],
+          base: Text(
+            text: Fixed("48V disabled"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(124.0),
+            height: Fixed(7.0),
+            align: Center,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Buttons",
+        fill: (
+          base: Solid(Fixed(157, 205, 220, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 26.5)),
+          ],
+          base: Text(
+            text: Fixed("Select: menu"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(124.0),
+            height: Fixed(7.0),
+            align: Center,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+          ),
+        ),
+      ),
+    ),
+  ],
+)

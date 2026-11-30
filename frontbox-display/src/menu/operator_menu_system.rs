@@ -13,9 +13,10 @@ const MENU_BEGIN_SND: &str = bundled_sounds::DOOR_OPEN;
 const NOT_ALLOWED_SND: &str = "frontbox/sounds/menu-not-allowed.mp3";
 const MENU_END_SND: &str = "frontbox/sounds/menu-end.mp3";
 
-/// The operator menu described by a [`MenuSection`], open while the coin door is. The four menu buttons move through
-/// it: inc and dec move the selection or change the setting being edited, select opens the selected row, and back
-/// returns to where it was opened from.
+/// The operator menu described by a [`MenuSection`], open while the coin door is. Opening the door shows a warning
+/// that the door is open ([`MenuPage::DoorOpen`]), and select opens the menu from there. The four menu buttons move
+/// through it: inc and dec move the selection or change the setting being edited, select opens the selected row, and
+/// back returns to where it was opened from, and from the top of the menu to the warning. Closing the door closes it.
 ///
 /// It draws nothing: [`view`](Self::view) says what's open, and a system for the machine's display draws it
 /// ([`DmdMenuSystem`](crate::menu::DmdMenuSystem) for a DMD).
@@ -68,11 +69,17 @@ impl OperatorMenuSystem {
   }
 
   pub(super) fn navigate_fwd(&mut self, ctx: &SystemContext) {
+    if self.page == MenuPage::DoorOpen {
+      ctx.play_sound(SELECT_SND);
+      self.page = MenuPage::Lines;
+      return;
+    }
     let Some(row) = self.selected_row() else {
       return;
     };
     match (self.page, row) {
-      (MenuPage::Lines, MenuRow::Heading(_)) | (MenuPage::Edit | MenuPage::About, _) => return,
+      (MenuPage::Lines, MenuRow::Heading(_))
+      | (MenuPage::Edit | MenuPage::About | MenuPage::DoorOpen, _) => return,
       _ => ctx.play_sound(SELECT_SND),
     }
     match (self.page, row) {
@@ -93,14 +100,19 @@ impl OperatorMenuSystem {
   }
 
   pub(super) fn navigate_back(&mut self, ctx: &SystemContext) {
-    if self.page != MenuPage::Lines {
-      self.page = MenuPage::Lines;
-      ctx.play_sound(BACK_SND);
-    } else if let Some((parent, selected)) = self.parents.pop() {
-      ctx.play_sound(BACK_SND);
-      self.activate_section(parent, selected);
-    } else {
-      ctx.play_sound(NOT_ALLOWED_SND);
+    match self.page {
+      MenuPage::DoorOpen => ctx.play_sound(NOT_ALLOWED_SND),
+      MenuPage::Lines => {
+        ctx.play_sound(BACK_SND);
+        match self.parents.pop() {
+          Some((parent, selected)) => self.activate_section(parent, selected),
+          None => self.page = MenuPage::DoorOpen,
+        }
+      }
+      MenuPage::Edit | MenuPage::About | MenuPage::Confirm => {
+        ctx.play_sound(BACK_SND);
+        self.page = MenuPage::Lines;
+      }
     }
   }
 
@@ -161,6 +173,7 @@ impl System for OperatorMenuSystem {
 
   fn on_reactivate(&mut self, ctx: &SystemContext) {
     self.open = true;
+    self.page = MenuPage::DoorOpen;
     ctx.play_sound(MENU_BEGIN_SND);
   }
 
@@ -222,9 +235,12 @@ impl PartialEq for MenuView {
   }
 }
 
-/// What takes the display: the lines of the section, or a page for the selected row
+/// What takes the display: the warning shown when the door opens, the lines of the section, or a page for the selected
+/// row
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuPage {
+  /// The door is open and the menu isn't yet: high voltage is off, and select opens the menu
+  DoorOpen,
   /// The section's name and rows
   Lines,
   /// Editing the selected setting
@@ -282,9 +298,17 @@ mod tests {
     dec_btn: "dec",
   };
 
-  fn opened(root: MenuSection, context: &TestContext) -> OperatorMenuSystem {
+  /// The door opened, showing the warning
+  fn door_opened(root: MenuSection, context: &TestContext) -> OperatorMenuSystem {
     let mut menu = OperatorMenuSystem::new(SWITCHES, Box::leak(Box::new(root)));
     menu.on_reactivate(&context.sys_ctx());
+    menu
+  }
+
+  /// The door opened, and select pressed to open the menu
+  fn opened(root: MenuSection, context: &TestContext) -> OperatorMenuSystem {
+    let mut menu = door_opened(root, context);
+    menu.navigate_fwd(&context.sys_ctx());
     menu
   }
 
@@ -302,6 +326,43 @@ mod tests {
     assert!(menu.view().is_some());
     menu.on_deactivate(&context.sys_ctx());
     assert!(menu.view().is_none());
+  }
+
+  #[test]
+  fn opening_the_door_shows_the_warning_until_select_is_pressed() {
+    let context = TestContext::default();
+    let mut menu = door_opened(root(), &context);
+    assert_eq!(menu.view().unwrap().page, MenuPage::DoorOpen);
+    for navigate in [
+      OperatorMenuSystem::navigate_inc,
+      OperatorMenuSystem::navigate_dec,
+      OperatorMenuSystem::navigate_back,
+    ] {
+      navigate(&mut menu, &context.sys_ctx());
+      assert_eq!(menu.view().unwrap().page, MenuPage::DoorOpen);
+    }
+    menu.navigate_fwd(&context.sys_ctx());
+    assert_eq!(menu.view().unwrap().page, MenuPage::Lines);
+  }
+
+  #[test]
+  fn going_back_from_the_top_of_the_menu_shows_the_warning() {
+    let context = TestContext::default();
+    let mut menu = opened(root(), &context);
+    menu.navigate_fwd(&context.sys_ctx());
+    menu.navigate_back(&context.sys_ctx());
+    assert_eq!(menu.view().unwrap().page, MenuPage::Lines);
+    menu.navigate_back(&context.sys_ctx());
+    assert_eq!(menu.view().unwrap().page, MenuPage::DoorOpen);
+  }
+
+  #[test]
+  fn opening_the_door_again_shows_the_warning() {
+    let context = TestContext::default();
+    let mut menu = opened(root(), &context);
+    menu.on_deactivate(&context.sys_ctx());
+    menu.on_reactivate(&context.sys_ctx());
+    assert_eq!(menu.view().unwrap().page, MenuPage::DoorOpen);
   }
 
   #[test]
