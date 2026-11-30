@@ -20,6 +20,18 @@ impl SetMultipleLedsBinaryCommand {
       indexes,
     }
   }
+
+  pub fn address(&self) -> ExpAddress {
+    self.address
+  }
+
+  pub fn color(&self) -> Rgb {
+    self.color
+  }
+
+  pub fn indexes(&self) -> &[u8] {
+    &self.indexes
+  }
 }
 
 impl FastBinaryDispatch for SetMultipleLedsBinaryCommand {

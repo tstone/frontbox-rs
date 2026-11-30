@@ -21,6 +21,7 @@
 //! # }
 //! ```
 
+mod color_tables;
 mod context_hardware;
 mod driver_triggers;
 mod events;
@@ -35,6 +36,7 @@ pub(crate) mod vm; // virtual
 use fast_protocol::{DriverConfig, DriverTriggerControlMode, FastBinaryDispatch, FastCommand};
 use std::time::Duration;
 
+pub(crate) use color_tables::ColorTables;
 pub use context_hardware::*;
 pub use driver_triggers::DriverTrigger;
 pub use events::*;

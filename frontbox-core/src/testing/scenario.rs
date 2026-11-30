@@ -562,43 +562,6 @@ mod tests {
   }
 
   #[test]
-  fn color_table_entries_reach_the_board() {
-    let mut s = Scenario::new(app()).start();
-    let address = ExpAddress::new(0x48, None);
-    let orange = Rgb::new(0xFF, 0xA5, 0x00);
-
-    s.act(|ctx| {
-      ctx
-        .lights
-        .set_color_table(address, vec![(0x40, orange), (0x41, Rgb::black())])
-    });
-    assert_eq!(s.hardware().color_table_entry(address, 0x40), Some(orange));
-    assert_eq!(
-      s.hardware().color_table_entry(address, 0x41),
-      Some(Rgb::black())
-    );
-    assert_eq!(s.hardware().color_table_entry(address, 0x42), None);
-  }
-
-  #[test]
-  fn a_reconnect_sets_the_color_tables_as_they_were() {
-    let mut s = Scenario::new(app()).start();
-    let address = ExpAddress::new(0x48, Some(1));
-    let orange = Rgb::new(0xFF, 0xA5, 0x00);
-    s.act(|ctx| {
-      ctx
-        .lights
-        .set_color_table(address, vec![(0x40, Rgb::black())])
-    });
-    // the latest color for an entry is the one kept
-    s.act(|ctx| ctx.lights.set_color_table(address, vec![(0x40, orange)]));
-    s.disconnect_machine();
-
-    s.reconnect_machine();
-    assert_eq!(s.hardware().color_table_entry(address, 0x40), Some(orange));
-  }
-
-  #[test]
   fn switches_that_changed_while_disconnected_are_read_without_events() {
     let mut s = Scenario::new(app()).start();
     let kicked = s.record(|e: &Kicked| e.0);

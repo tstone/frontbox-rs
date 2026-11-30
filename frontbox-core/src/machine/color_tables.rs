@@ -1,0 +1,331 @@
+use std::collections::HashMap;
+
+use crate::prelude::*;
+
+/// The EXP boards' color tables (RT): colors an app uses often, so an LED showing one is set by its entry (RC, 2 bytes)
+/// rather than by its color (RD, 4 bytes).
+///
+/// A board is sent colors as its LEDs take them, corrected and in their channel order, so its table has each color as
+/// it's sent to each kind of RGB light on the board. Entries are in a fixed order, by kind of light then color, so when
+/// a correction changes only the entries' colors do. An LED set to an entry changes with it, without being sent again.
+///
+/// It's unknown whether a board's breakouts share its table, so each breakout with RGB lights is sent the board's.
+#[derive(Default)]
+pub(crate) struct ColorTables {
+  colors: Vec<Rgb>,
+  boards: HashMap<u8, BoardTable>,
+}
+
+impl ColorTables {
+  /// Fill the tables with `colors`, in place of any before. Returns the entries to send.
+  pub fn use_colors(
+    &mut self,
+    colors: Vec<Rgb>,
+    lights: &LightLookup,
+    config: &ConfigCollection,
+  ) -> Vec<(ExpAddress, u8, Rgb)> {
+    self.colors = colors;
+    self.refresh(lights, config)
+  }
+
+  /// Work out each entry's color again, as corrections may have changed. Returns the entries whose color changed.
+  pub fn refresh(
+    &mut self,
+    lights: &LightLookup,
+    config: &ConfigCollection,
+  ) -> Vec<(ExpAddress, u8, Rgb)> {
+    if self.colors.is_empty() {
+      return Vec::new();
+    }
+    let corrections = lights.resolve_corrections(config);
+    let mut changed = Vec::new();
+    for (board_address, board) in lights.rgb_outputs_by_board() {
+      let entries: Vec<Rgb> = board
+        .outputs
+        .iter()
+        .flat_map(|output| {
+          self
+            .colors
+            .iter()
+            .map(|color| output.wire_color(*color, &corrections))
+        })
+        .take(TABLE_SIZE)
+        .collect();
+      if board.outputs.len() * self.colors.len() > TABLE_SIZE {
+        log::warn!(
+          target: "frontbox::machine",
+          "Board {board_address:X} has {} kinds of RGB light, which with {} colors don't fit in its color table of {TABLE_SIZE}. Some are left out.",
+          board.outputs.len(),
+          self.colors.len(),
+        );
+      }
+
+      let prior = self.boards.get(&board_address).map(|table| &table.entries);
+      for (entry, color) in entries.iter().enumerate() {
+        if prior.and_then(|prior| prior.get(entry)) != Some(color) {
+          for address in &board.addresses {
+            changed.push((*address, entry as u8, *color));
+          }
+        }
+      }
+
+      let mut by_color = HashMap::new();
+      for (entry, color) in entries.iter().enumerate() {
+        by_color.entry(*color).or_insert(entry as u8);
+      }
+      self.boards.insert(
+        board_address,
+        BoardTable {
+          addresses: board.addresses,
+          entries,
+          by_color,
+        },
+      );
+    }
+    changed
+  }
+
+  /// Every entry, to send again after the boards reset
+  pub fn entries(&self) -> Vec<(ExpAddress, u8, Rgb)> {
+    self
+      .boards
+      .values()
+      .flat_map(|table| {
+        table.addresses.iter().flat_map(|address| {
+          table
+            .entries
+            .iter()
+            .enumerate()
+            .map(|(entry, color)| (*address, entry as u8, *color))
+        })
+      })
+      .collect()
+  }
+
+  /// The entry with `color`, as it's sent, in the table at `address`
+  pub fn entry(&self, address: ExpAddress, color: Rgb) -> Option<u8> {
+    let table = self.boards.get(&address.board_address)?;
+    if !table.addresses.contains(&address) {
+      return None;
+    }
+    table.by_color.get(&color).copied()
+  }
+}
+
+/// The entries in a board's color table
+const TABLE_SIZE: usize = 256;
+
+/// A board's color table
+struct BoardTable {
+  /// The breakouts it's sent to: those with RGB lights
+  addresses: Vec<ExpAddress>,
+  /// Each entry's color, as sent
+  entries: Vec<Rgb>,
+  /// The first entry with each color
+  by_color: HashMap<Rgb, u8>,
+}
+
+#[cfg(test)]
+mod tests {
+  use std::sync::LazyLock;
+  use std::time::Duration;
+
+  use super::*;
+  use crate::machine::vm::VirtualLed;
+  use crate::testing::Scenario;
+
+  static HALF_GREEN: LazyLock<ColorCorrection> = LazyLock::new(|| {
+    ColorCorrection::new("Test Half Green")
+      .gamma(1.0)
+      .gains(1.0, 0.5, 1.0)
+  });
+  static PLAIN: LazyLock<LedDefinition> = LazyLock::new(|| LedDefinition::single("plain").build());
+  static CORRECTED: LazyLock<LedDefinition> = LazyLock::new(|| {
+    LedDefinition::single("corrected")
+      .channel_order(ChannelOrder::GRB)
+      .correction(&HALF_GREEN)
+      .build()
+  });
+  static SECOND_PLAIN: LazyLock<LedDefinition> =
+    LazyLock::new(|| LedDefinition::single("second_plain").build());
+  static CHANNELS: LazyLock<LedDefinition> = LazyLock::new(|| {
+    LedDefinition::channels()
+      .r(LedDefinition::single("red_insert"))
+      .g(LedDefinition::single("green_insert"))
+      .build()
+  });
+
+  const RED: Rgb = Rgb::new(255, 0, 0);
+  const WHITE: Rgb = Rgb::new(255, 255, 255);
+
+  fn board(leds: Vec<&'static LedDefinition>) -> ExpBoard {
+    ExpBoard::fp_exp0061(JumperState::Open, JumperState::Open)
+      .wire_led_port(1, LedPort::ws2812().leds(leds))
+  }
+
+  fn lookup(leds: Vec<&'static LedDefinition>) -> LightLookup {
+    LightLookup::new(&Hardware::resolve_expansion_boards(&vec![board(leds)]), &[])
+  }
+
+  fn led_of(lights: &LightLookup, name: &'static str) -> LedAddress {
+    let name = LedDefinition::child_name(name, 0);
+    lights
+      .by_name(&name)
+      .unwrap()
+      .address
+      .led()
+      .unwrap()
+      .clone()
+  }
+
+  #[test]
+  fn each_color_has_an_entry_for_each_kind_of_rgb_light() {
+    let lights = lookup(vec![&PLAIN, &CORRECTED, &SECOND_PLAIN, &CHANNELS]);
+    let mut tables = ColorTables::default();
+    let sent = tables.use_colors(vec![RED, WHITE], &lights, &ConfigCollection::default());
+
+    // plain then corrected, as their LEDs are on the port. The single-channel lights get none.
+    let entries: Vec<(u8, Rgb)> = sent
+      .iter()
+      .map(|(_, entry, color)| (*entry, *color))
+      .collect();
+    assert_eq!(
+      entries,
+      [
+        (0, RED),
+        (1, WHITE),
+        // half green, then green first
+        (2, Rgb::new(0, 255, 0)),
+        (3, Rgb::new(128, 255, 255)),
+      ]
+    );
+    let address = led_of(&lights, "plain").exp;
+    assert_eq!(tables.entry(address, Rgb::new(128, 255, 255)), Some(3));
+    assert_eq!(tables.entry(address, Rgb::new(1, 2, 3)), None);
+  }
+
+  #[test]
+  fn a_color_sent_the_same_way_twice_takes_the_first_entry() {
+    let lights = lookup(vec![&PLAIN, &CORRECTED]);
+    let mut tables = ColorTables::default();
+    tables.use_colors(vec![Rgb::black()], &lights, &ConfigCollection::default());
+    assert_eq!(
+      tables.entry(led_of(&lights, "plain").exp, Rgb::black()),
+      Some(0)
+    );
+  }
+
+  #[test]
+  fn a_board_with_only_single_channel_lights_has_no_table() {
+    let lights = lookup(vec![&CHANNELS]);
+    let mut tables = ColorTables::default();
+    let sent = tables.use_colors(vec![RED], &lights, &ConfigCollection::default());
+    assert!(sent.is_empty());
+    assert_eq!(tables.entry(led_of(&lights, "red_insert").exp, RED), None);
+  }
+
+  #[test]
+  fn a_correction_changing_resends_only_the_entries_it_changes() {
+    let lights = lookup(vec![&PLAIN, &CORRECTED]);
+    let config = ConfigCollection::default();
+    let mut tables = ColorTables::default();
+    tables.use_colors(vec![RED, WHITE], &lights, &config);
+    assert!(tables.refresh(&lights, &config).is_empty());
+
+    config.set(&COLOR_CORRECTION, false);
+    let changed: Vec<(u8, Rgb)> = tables
+      .refresh(&lights, &config)
+      .into_iter()
+      .map(|(_, entry, color)| (entry, color))
+      .collect();
+    // red has no green to halve, so only white changes, and it keeps its entry
+    assert_eq!(changed, [(3, Rgb::new(255, 255, 255))]);
+  }
+
+  #[test]
+  fn colors_past_the_table_are_left_out() {
+    let lights = lookup(vec![&PLAIN, &CORRECTED]);
+    let colors = (0..200).map(|i| Rgb::new(i as u8, 0, 0)).collect();
+    let mut tables = ColorTables::default();
+    let sent = tables.use_colors(colors, &lights, &ConfigCollection::default());
+    assert_eq!(sent.len(), TABLE_SIZE);
+  }
+
+  fn app() -> App {
+    App::new(BootConfig {
+      exp_network: ExpNetwork::new(vec![board(vec![&PLAIN, &CORRECTED])]),
+      config_path: None,
+      metrics_path: None,
+      content_path: None,
+      system_interval: Duration::from_millis(10),
+      ..BootConfig::default()
+    })
+  }
+
+  #[test]
+  fn leds_showing_a_table_color_are_set_by_its_entry() {
+    let mut s = Scenario::new(app()).start();
+    let plain = s.act(|ctx| led_of(&ctx.lights, "plain"));
+    let corrected = s.act(|ctx| led_of(&ctx.lights, "corrected"));
+    s.act(|ctx| ctx.lights.use_color_table(vec![RED, WHITE]));
+
+    s.act(|ctx| ctx.lights.set(plain.exp, vec![(plain.index, RED)]));
+    assert_eq!(
+      s.hardware().led(plain.exp, plain.index),
+      Some(VirtualLed::Entry(0))
+    );
+    assert_eq!(s.hardware().led_color(plain.exp, plain.index), Some(RED));
+
+    // corrected and reordered, white is entry 3
+    s.act(|ctx| {
+      ctx
+        .lights
+        .set(corrected.exp, vec![(corrected.index, WHITE)])
+    });
+    assert_eq!(
+      s.hardware().led(corrected.exp, corrected.index),
+      Some(VirtualLed::Entry(3))
+    );
+
+    let other = Rgb::new(1, 2, 3);
+    s.act(|ctx| ctx.lights.set(plain.exp, vec![(plain.index, other)]));
+    assert_eq!(
+      s.hardware().led(plain.exp, plain.index),
+      Some(VirtualLed::Color(other))
+    );
+  }
+
+  #[test]
+  fn a_reconnect_fills_the_tables_again() {
+    let mut s = Scenario::new(app()).start();
+    let plain = s.act(|ctx| led_of(&ctx.lights, "plain"));
+    s.act(|ctx| ctx.lights.use_color_table(vec![RED, WHITE]));
+    s.disconnect_machine();
+
+    s.reconnect_machine();
+    assert_eq!(s.hardware().color_table_entry(plain.exp, 0), Some(RED));
+    assert_eq!(
+      s.hardware().color_table_entry(plain.exp, 3),
+      Some(Rgb::new(128, 255, 255))
+    );
+  }
+
+  #[test]
+  fn a_correction_changing_recolors_leds_set_by_entry() {
+    let mut s = Scenario::new(app()).start();
+    let corrected = s.act(|ctx| led_of(&ctx.lights, "corrected"));
+    s.act(|ctx| ctx.lights.use_color_table(vec![RED, WHITE]));
+    s.act(|ctx| {
+      ctx
+        .lights
+        .set(corrected.exp, vec![(corrected.index, WHITE)])
+    });
+
+    s.act(|ctx| ctx.config.set(&COLOR_CORRECTION, false));
+    s.emit(ConfigChanged(COLOR_CORRECTION.display().key));
+    assert_eq!(
+      s.hardware().led_color(corrected.exp, corrected.index),
+      Some(WHITE)
+    );
+  }
+}

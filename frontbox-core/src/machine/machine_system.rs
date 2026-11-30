@@ -25,9 +25,8 @@ pub struct MachineSystem {
   driver_modes: HashMap<usize, DriverMode>,
   /// How each driver was last left live, to count the fires the hardware makes on its own
   triggers: DriverTriggers,
-  /// The color table entries set on each board, as sent. The boards lose them when they reset, so they're sent again
-  /// on reconnect, and they turn the entries in an RC back into colors for the tracer.
-  color_tables: HashMap<ExpAddress, HashMap<u8, Rgb>>,
+  /// What's in the boards' color tables. The boards lose them when they reset, so they're sent again on reconnect.
+  color_tables: ColorTables,
   /// Running time not yet counted toward `MINUTES_ON`
   uncounted: Duration,
   /// Cleared once the machine reports it lost its connection to the hardware
@@ -45,7 +44,7 @@ impl MachineSystem {
       app_sender,
       driver_modes: HashMap::new(),
       triggers: DriverTriggers::default(),
-      color_tables: HashMap::new(),
+      color_tables: ColorTables::default(),
       uncounted: Duration::ZERO,
       connected: true,
     }
@@ -300,7 +299,8 @@ impl MachineSystem {
     }
   }
 
-  /// Set the color of multiple LEDs in a single command (RD). Colors are already in each LED's channel order.
+  /// Set the color of each LED, already in its channel order. LEDs whose color is in their board's color table are set
+  /// to its entry in one command (RC), and the rest by color in another (RD).
   pub(crate) fn set_leds(&self, address: ExpAddress, led_states: Vec<(u8, Rgb)>) {
     if cfg!(debug_assertions) {
       self
@@ -313,13 +313,20 @@ impl MachineSystem {
         .ok();
     }
 
-    self
-      .machine_sender
-      .send(MachineMessage::Dispatch {
-        port: MachinePort::Exp,
-        command: Box::new(SetLedsBinaryCommand::new(address, led_states)),
-      })
-      .ok();
+    let mut from_table = Vec::new();
+    let mut by_color = Vec::new();
+    for (index, color) in led_states {
+      match self.color_tables.entry(address, color) {
+        Some(entry) => from_table.push((index, entry)),
+        None => by_color.push((index, color)),
+      }
+    }
+    if !from_table.is_empty() {
+      self.dispatch_exp(SetLedsFromTableBinaryCommand::new(address, from_table));
+    }
+    if !by_color.is_empty() {
+      self.dispatch_exp(SetLedsBinaryCommand::new(address, by_color));
+    }
   }
 
   /// Set multiple LEDs on a port/breakout to the same color (RB), already in their channel order
@@ -361,64 +368,35 @@ impl MachineSystem {
       .ok();
   }
 
-  /// Set entries of a board's color table (RT), one command each. Colors are as sent, already corrected and in channel
-  /// order. LEDs already showing an entry change to its new color on the board, but the tracer isn't told.
-  pub(crate) fn set_color_table(&mut self, address: ExpAddress, entries: Vec<(u8, Rgb)>) {
-    for (entry, color) in entries {
-      self.send_color_table_entry(address, entry, color);
-      self
-        .color_tables
-        .entry(address)
-        .or_default()
-        .insert(entry, color);
+  /// Fill the boards' color tables with `colors` (RT), in place of any before. From then on, an LED set to one of them
+  /// is set by its entry. See [`ContextLights::use_color_table`].
+  pub(crate) fn use_color_table(&mut self, colors: Vec<Rgb>, ctx: &ServiceContext) {
+    let changed = self
+      .color_tables
+      .use_colors(colors, &ctx.lights, &ctx.config);
+    self.send_color_table_entries(changed);
+  }
+
+  /// Send the color table entries again whose color a correction changed
+  fn refresh_color_tables(&mut self, ctx: &SystemContext) {
+    let changed = self.color_tables.refresh(&ctx.lights, &ctx.config);
+    self.send_color_table_entries(changed);
+  }
+
+  fn send_color_table_entries(&self, entries: Vec<(ExpAddress, u8, Rgb)>) {
+    for (address, entry, color) in entries {
+      self.dispatch_exp(SetColorTableCommand::new(address, entry, color));
     }
   }
 
-  /// Set each LED to an entry of its board's color table in a single command (RC)
-  pub(crate) fn set_leds_from_table(&self, address: ExpAddress, led_states: Vec<(u8, u8)>) {
-    if cfg!(debug_assertions) {
-      // an entry that was never set still has the board's standard color, which isn't known here
-      let table = self.color_tables.get(&address);
-      let states = led_states
-        .iter()
-        .filter_map(|(index, entry)| Some((*index, *table?.get(entry)?)))
-        .collect();
-      self
-        .app_sender
-        .send(AppMessage::TracerEvent(TraceEvent::LedsRGBChange {
-          expansion: address.board_address,
-          breakout: address.breakout,
-          states,
-        }))
-        .ok();
-    }
-
+  fn dispatch_exp(&self, command: impl FastBinaryDispatch + 'static) {
     self
       .machine_sender
       .send(MachineMessage::Dispatch {
         port: MachinePort::Exp,
-        command: Box::new(SetLedsFromTableBinaryCommand::new(address, led_states)),
+        command: Box::new(command),
       })
       .ok();
-  }
-
-  fn send_color_table_entry(&self, address: ExpAddress, entry: u8, color: Rgb) {
-    self
-      .machine_sender
-      .send(MachineMessage::Dispatch {
-        port: MachinePort::Exp,
-        command: Box::new(SetColorTableCommand::new(address, entry, color)),
-      })
-      .ok();
-  }
-
-  /// Send every color table entry again, as the boards reset when the machine reconnects
-  fn restore_color_tables(&self) {
-    for (address, table) in &self.color_tables {
-      for (entry, color) in table {
-        self.send_color_table_entry(*address, *entry, *color);
-      }
-    }
   }
 
   /// Set the white channel of multiple LEDs in a single command (RZ)
@@ -488,9 +466,16 @@ impl System for MachineSystem {
     } else if event.is::<MachineReconnected>() {
       self.connected = true;
       self.restore_drivers(ctx);
-      self.restore_color_tables();
+      self.send_color_table_entries(self.color_tables.entries());
     } else if let Some(ConfigChanged(key)) = event.downcast_ref::<ConfigChanged>() {
       self.update_drivers_on_config_change(key, ctx);
+      if ctx
+        .lights
+        .corrections()
+        .any(|correction| correction.uses_config(key))
+      {
+        self.refresh_color_tables(ctx);
+      }
     } else if let Some(SwitchClosed { switch }) = event.downcast_ref::<SwitchClosed>() {
       self.count_switch_fires(switch.id, SwitchState::Closed, ctx);
     } else if let Some(SwitchOpened { switch }) = event.downcast_ref::<SwitchOpened>() {

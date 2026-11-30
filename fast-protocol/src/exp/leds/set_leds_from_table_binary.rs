@@ -17,6 +17,14 @@ impl SetLedsFromTableBinaryCommand {
   pub fn new(address: ExpAddress, states: Vec<(u8, u8)>) -> Self {
     Self { address, states }
   }
+
+  pub fn address(&self) -> ExpAddress {
+    self.address
+  }
+
+  pub fn states(&self) -> &[(u8, u8)] {
+    &self.states
+  }
 }
 
 impl FastBinaryDispatch for SetLedsFromTableBinaryCommand {
