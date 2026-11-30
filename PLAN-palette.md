@@ -145,7 +145,8 @@ Built ahead of phase 4, to see how a game feels on a palette before any scene is
 snaps each final pixel and RGB LED color to the nearest entry of the game's palette in OKLab, before the output's
 correction. So everything is on the palette: scenes, colors set in code, gradients, blends, and images. The
 `DisplaySystem` snaps frames, mirrors included, and the `LayeredLightManager` snaps RGB lights; driver lights and
-single-channel LEDs show a brightness and are left alone. Each keeps a table of every 24-bit color's nearest entry,
+single-channel LEDs show a brightness and are left alone. Black is always among the entries snapped to, even on a
+palette without it, so lights and pixels can still be off. Each keeps a table of every 24-bit color's nearest entry,
 filled as colors come up, and reads `palette.hex` again at most once a second. The Palette section has the setting.
 
 - Snapping to entries an output can tell apart, as the DMD twins show.

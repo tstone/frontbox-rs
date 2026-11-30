@@ -122,6 +122,8 @@ impl ForcedPalette {
 /// Each color's nearest is found the first time it's asked for and kept, so after that it's a lookup.
 pub struct PaletteSnap {
   palette: Arc<Palette>,
+  /// The palette's colors, with black first if it doesn't have it, so lights and pixels can still be off
+  colors: Vec<[u8; 3]>,
   oklab: Vec<[f32; 3]>,
   /// One for each 24-bit color: 0 until its nearest is found, then that entry's index plus 1. Colors nearest an entry
   /// past the 255th aren't kept.
@@ -130,9 +132,15 @@ pub struct PaletteSnap {
 
 impl PaletteSnap {
   pub fn new(palette: Arc<Palette>) -> Self {
-    let oklab = palette.colors.iter().copied().map(oklab).collect();
+    let black = (!palette.colors.is_empty() && !palette.colors.contains(&BLACK)).then_some(BLACK);
+    let colors: Vec<[u8; 3]> = black
+      .into_iter()
+      .chain(palette.colors.iter().copied())
+      .collect();
+    let oklab = colors.iter().copied().map(oklab).collect();
     Self {
       palette,
+      colors,
       oklab,
       // zeroed, so the OS only gives it memory for the parts that are written
       nearest: vec![0; 1 << 24],
@@ -143,7 +151,7 @@ impl PaletteSnap {
     &self.palette
   }
 
-  /// The palette's color nearest `color`. A color on the palette is itself.
+  /// The palette's color nearest `color`, or black. A color on the palette is itself.
   pub fn snap(&mut self, color: [u8; 3]) -> [u8; 3] {
     if self.oklab.is_empty() {
       return color;
@@ -160,7 +168,7 @@ impl PaletteSnap {
       }
       kept => kept as usize - 1,
     };
-    self.palette.colors[index]
+    self.colors[index]
   }
 
   fn nearest_index(&self, color: [u8; 3]) -> usize {
@@ -177,6 +185,8 @@ impl PaletteSnap {
 }
 
 const READ_EVERY: Duration = Duration::from_secs(1);
+
+const BLACK: [u8; 3] = [0, 0, 0];
 
 /// An sRGB color in OKLab (Björn Ottosson's), whose distances match how different colors look
 fn oklab(color: [u8; 3]) -> [f32; 3] {
@@ -233,6 +243,14 @@ mod tests {
     let mut snap = snap(&colors);
     assert_eq!(snap.snap([250, 5, 5]), [255, 0, 0]);
     assert_eq!(snap.snap([250, 5, 5]), [255, 0, 0]);
+  }
+
+  #[test]
+  fn black_is_kept_when_the_palette_has_none() {
+    let mut snap = snap(&[[30, 20, 40], [220, 20, 20]]);
+    assert_eq!(snap.snap([0, 0, 0]), [0, 0, 0]);
+    assert_eq!(snap.snap([28, 20, 38]), [30, 20, 40]);
+    assert_eq!(snap.snap([200, 30, 30]), [220, 20, 20]);
   }
 
   #[test]
