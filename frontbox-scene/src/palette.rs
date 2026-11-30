@@ -8,52 +8,83 @@ use frontbox_core::prelude::*;
 /// named colors.
 pub const GAME_PALETTE: &str = "palette.hex";
 
-/// Palettes, each as its colors in the file's order. A palette's file has one color per line as `rrggbb`, which is how
-/// Lospec offers its palettes as `.hex` downloads:
+/// A palette: its colors in the file's order, and who made it
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Palette {
+  pub colors: Vec<[u8; 3]>,
+  /// Its name where it's from, such as on Lospec
+  pub name: Option<String>,
+  pub author: Option<String>,
+}
+
+impl Palette {
+  /// The palette in a `.hex` file's text. See [`Palettes`].
+  pub fn parse(text: &str) -> Result<Self, String> {
+    let mut palette = Self::default();
+    for (index, line) in text.lines().enumerate() {
+      let line = line.trim();
+      if line.is_empty() {
+        continue;
+      }
+      if let Some(comment) = line.strip_prefix(';') {
+        match comment.trim().split_once(':') {
+          Some(("name", value)) => palette.name = Some(value.trim().to_string()),
+          Some(("author", value)) => palette.author = Some(value.trim().to_string()),
+          _ => {}
+        }
+        continue;
+      }
+      let color = parse_color(line)
+        .ok_or_else(|| format!("line {} isn't a color as rrggbb: \"{line}\"", index + 1))?;
+      palette.colors.push(color);
+    }
+    match palette.colors.is_empty() {
+      true => Err("it has no colors".into()),
+      false => Ok(palette),
+    }
+  }
+
+  /// The palette's `.hex` file: its name and author, if it has them, then one `rrggbb` line per color
+  pub fn file(&self) -> String {
+    let about = [("name", &self.name), ("author", &self.author)]
+      .into_iter()
+      .filter_map(|(key, value)| Some(format!("; {key}: {}\n", value.as_deref()?)));
+    let colors = self
+      .colors
+      .iter()
+      .map(|[r, g, b]| format!("{r:02x}{g:02x}{b:02x}\n"));
+    about.chain(colors).collect()
+  }
+}
+
+/// Palettes, by their file in the content folder. A palette's file has one color per line as `rrggbb`, which is how
+/// Lospec offers its palettes as `.hex` downloads. Comment lines start with `;`, and two at the top can say where it's
+/// from, which Lospec's files leave out:
 ///
 /// ```rust
 /// # use frontbox_core::prelude::*;
 /// # use frontbox_scene::*;
-/// let colors = Palettes::load("palette.hex", b"000000\nf0edd8\n".to_vec()).unwrap();
-/// assert_eq!(&colors[..], &[[0, 0, 0], [240, 237, 216]]);
+/// let file = "; name: Jehkoba32\n; author: Jehkoba\n000000\nf0edd8\n";
+/// let palette = Palettes::load("palette.hex", file.into()).unwrap();
+/// assert_eq!(palette.colors, [[0, 0, 0], [240, 237, 216]]);
+/// assert_eq!(palette.author.as_deref(), Some("Jehkoba"));
 /// ```
 pub struct Palettes;
 
 impl Resource for Palettes {
-  type Item = Arc<[[u8; 3]]>;
+  type Item = Arc<Palette>;
   const NAME: &'static str = "palette";
   const EXTENSIONS: &'static [&'static str] = &["hex"];
 
   /// Empty lines are skipped, and a `#` before a color is allowed
   fn load(_name: &str, bytes: Vec<u8>) -> Result<Self::Item, String> {
     let text = String::from_utf8(bytes).map_err(|_| "it isn't text".to_string())?;
-    let mut colors = Vec::new();
-    for (index, line) in text.lines().enumerate() {
-      let line = line.trim();
-      if line.is_empty() {
-        continue;
-      }
-      let color = parse_color(line)
-        .ok_or_else(|| format!("line {} isn't a color as rrggbb: \"{line}\"", index + 1))?;
-      colors.push(color);
-    }
-    match colors.is_empty() {
-      true => Err("it has no colors".into()),
-      false => Ok(colors.into()),
-    }
+    Palette::parse(&text).map(Arc::new)
   }
 
-  fn size(colors: &Self::Item) -> u64 {
-    (colors.len() * 3) as u64
+  fn size(palette: &Self::Item) -> u64 {
+    (palette.colors.len() * 3) as u64
   }
-}
-
-/// A palette's file: one `rrggbb` line per color
-pub fn palette_file(colors: &[[u8; 3]]) -> String {
-  colors
-    .iter()
-    .map(|[r, g, b]| format!("{r:02x}{g:02x}{b:02x}\n"))
-    .collect()
 }
 
 fn parse_color(line: &str) -> Option<[u8; 3]> {
@@ -71,26 +102,39 @@ mod tests {
 
   #[test]
   fn it_reads_a_lospec_file() {
-    let colors = Palettes::load("a.hex", b"000000\r\n00021c\r\n#F0EDD8\r\n\r\n".to_vec()).unwrap();
-    assert_eq!(&colors[..], &[[0, 0, 0], [0, 2, 28], [240, 237, 216]]);
+    let palette = Palette::parse("000000\r\n00021c\r\n#F0EDD8\r\n\r\n").unwrap();
+    assert_eq!(palette.colors, [[0, 0, 0], [0, 2, 28], [240, 237, 216]]);
+    assert_eq!(palette.name, None);
+  }
+
+  #[test]
+  fn it_reads_who_made_it() {
+    let palette =
+      Palette::parse("; name: 🌟calm 48🌟\n; author: Durk\n; anything else\nc93426\n").unwrap();
+    assert_eq!(palette.name.as_deref(), Some("🌟calm 48🌟"));
+    assert_eq!(palette.author.as_deref(), Some("Durk"));
+    assert_eq!(palette.colors, [[0xc9, 0x34, 0x26]]);
   }
 
   #[test]
   fn it_names_the_line_that_isnt_a_color() {
-    let error = Palettes::load("a.hex", b"000000\nblue\n".to_vec()).unwrap_err();
+    let error = Palette::parse("000000\nblue\n").unwrap_err();
     assert!(error.contains("line 2"), "{error}");
   }
 
   #[test]
   fn it_needs_a_color() {
-    assert!(Palettes::load("a.hex", b"\n\n".to_vec()).is_err());
+    assert!(Palette::parse("; name: Empty\n\n").is_err());
   }
 
   #[test]
   fn its_file_reads_back() {
-    let colors = [[0, 2, 28], [255, 128, 7]];
-    assert_eq!(palette_file(&colors), "00021c\nff8007\n");
-    let read = Palettes::load("a.hex", palette_file(&colors).into_bytes()).unwrap();
-    assert_eq!(&read[..], &colors);
+    let palette = Palette {
+      colors: vec![[0, 2, 28], [255, 128, 7]],
+      name: Some("Two".into()),
+      author: None,
+    };
+    assert_eq!(palette.file(), "; name: Two\n00021c\nff8007\n");
+    assert_eq!(Palette::parse(&palette.file()).unwrap(), palette);
   }
 }

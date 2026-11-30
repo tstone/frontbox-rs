@@ -10,7 +10,6 @@ use frontbox_display::bundled_palettes::DEFAULT_PALETTE;
 use frontbox_gfx::scene::{GeneratorFrame, GeneratorSetting, ImageGenerator, ShapeGenerator};
 use frontbox_scene::{
   Fonts, GAME_PALETTE, ImageGenerators, Images, Palettes, Scenes, ShapeGenerators, Sounds,
-  palette_file,
 };
 use rust_embed::RustEmbed;
 use std::collections::HashSet;
@@ -528,14 +527,22 @@ async fn content_palettes(State(hub): State<ConsoleHub>) -> Response {
   let resources = hub.resources();
   let palettes = move || {
     let info = |name: String| match resources.get::<Palettes>(&name) {
-      Ok(colors) => PaletteInfo {
-        colors: palette_file(&colors).lines().map(String::from).collect(),
+      Ok(palette) => PaletteInfo {
         name,
+        colors: palette
+          .colors
+          .iter()
+          .map(|[r, g, b]| format!("{r:02x}{g:02x}{b:02x}"))
+          .collect(),
+        title: palette.name.clone(),
+        author: palette.author.clone(),
         error: None,
       },
       Err(err) => PaletteInfo {
         name,
         colors: Vec::new(),
+        title: None,
+        author: None,
         error: Some(err.to_string()),
       },
     };
@@ -559,7 +566,8 @@ async fn content_palettes(State(hub): State<ConsoleHub>) -> Response {
 }
 
 /// Saves a palette to the content folder, replacing any by that name. The body is a `.hex` file, which has to read.
-/// It's written one `rrggbb` a line, as Lospec's are. The reply to a failure is text for showing to whoever saved it.
+/// It's written one `rrggbb` a line, as Lospec's are, after its name and author. The reply to a failure is text for
+/// showing to whoever saved it.
 async fn save_content_palette(
   Path(name): Path<String>,
   State(hub): State<ConsoleHub>,
@@ -568,12 +576,12 @@ async fn save_content_palette(
   let resources = hub.resources();
   let save = move || {
     resources.path::<Palettes>(&name)?;
-    let colors = Palettes::load(&name, bytes.to_vec()).map_err(|error| ResourceError::Load {
+    let palette = Palettes::load(&name, bytes.to_vec()).map_err(|error| ResourceError::Load {
       resource: Palettes::NAME,
       name: name.clone(),
       error,
     })?;
-    resources.save::<Palettes>(&name, palette_file(&colors).as_bytes())
+    resources.save::<Palettes>(&name, palette.file().as_bytes())
   };
   match tokio::task::spawn_blocking(save).await {
     Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),

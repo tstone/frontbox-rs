@@ -7,6 +7,7 @@ import {
   fromHex,
   palettes,
   palettesFailed,
+  paletteCredit,
   parsePalette,
   refreshPalettes,
   savePalette,
@@ -15,7 +16,7 @@ import {
 } from '../../state/palettes'
 import type { DisplayView } from '../../types/generated/DisplayView'
 import type { PaletteInfo } from '../../types/generated/PaletteInfo'
-import './PaletteTab.css'
+import './PalettePanel.css'
 
 type View = { id: string; label: string; hint: string }
 
@@ -57,7 +58,7 @@ const FOLDER = 'palettes/'
  * The game's palette, which the scene editor's color picker offers, and the others there are to try. Any palette can be
  * shown on the machine, on the DMD and the lights, to judge it on the hardware.
  */
-export default function PaletteTab() {
+export default function PalettePanel() {
   onMount(refreshPalettes)
 
   const [chosen, setChosen] = createSignal<string | null>(null)
@@ -102,23 +103,25 @@ export default function PaletteTab() {
       setFailure(error instanceof Error ? error.message : String(error))
     }
   }
+  /** The palette shown, with who made it, for saving */
+  const toSave = () => ({ colors: colors(), title: selected()?.title ?? null, author: selected()?.author ?? null })
   const useForGame = () =>
     attempt(async () => {
-      await savePalette(game(), colors())
+      await savePalette(game(), toSave())
       choose(game())
     })
   const tryLospec = (slug: string) =>
     attempt(async () => {
-      const colors = await fetchLospec(slug)
+      const found = await fetchLospec(slug)
       const name = LOSPEC + slug
-      setTried((list) => [{ name, colors, error: null }, ...list.filter((palette) => palette.name !== name)])
+      setTried((list) => [{ name, ...found, error: null }, ...list.filter((palette) => palette.name !== name)])
       choose(name)
     })
   const keep = () =>
     attempt(async () => {
       const name = `${FOLDER}${selectedName().slice(LOSPEC.length)}.hex`
       if (palettes()?.palettes.some((palette) => palette.name === name) && !confirm(`Replace ${name}?`)) return
-      await savePalette(name, colors())
+      await savePalette(name, toSave())
       setTried((list) => list.filter((palette) => palette.name !== selectedName()))
       choose(name)
     })
@@ -150,7 +153,10 @@ export default function PaletteTab() {
           >
             <For each={all()}>{(palette) => <option value={palette.name}>{paletteLabel(palette, game())}</option>}</For>
           </select>
-          <span class="muted">{colors().length} colors</span>
+          <span class="muted">
+            {colors().length} colors
+            <Show when={selected() && paletteCredit(selected()!)}>{(credit) => <>, {credit()}</>}</Show>
+          </span>
           <Show when={trying()}>
             <button type="button" onClick={keep} title="Save it to the content folder, to keep it in this list">
               Save to content folder
@@ -325,8 +331,11 @@ function lospecSlug(typed: string): string | null {
   return /^[a-z0-9-]+$/.test(name) ? name : null
 }
 
-/** A palette's colors from Lospec, as `rrggbb`. Lospec's JSON allows a fetch from any page, where its `.hex` doesn't. */
-async function fetchLospec(slug: string): Promise<string[]> {
+/**
+ * A palette from Lospec: its colors as `rrggbb`, its name there, and who made it. Lospec's JSON allows a fetch from any
+ * page, where its `.hex` doesn't.
+ */
+async function fetchLospec(slug: string): Promise<Pick<PaletteInfo, 'colors' | 'title' | 'author'>> {
   let response: Response
   try {
     response = await fetch(`https://lospec.com/palette-list/${slug}.json`)
@@ -334,17 +343,20 @@ async function fetchLospec(slug: string): Promise<string[]> {
     throw new Error('Couldn’t reach Lospec. The device running the console needs to be online.')
   }
   if (!response.ok) throw new Error(`Lospec has no palette named “${slug}”.`)
-  const body = (await response.json().catch(() => null)) as { colors?: unknown } | null
+  const body = (await response.json().catch(() => null)) as { colors?: unknown; name?: unknown; author?: unknown } | null
   const colors = Array.isArray(body?.colors) ? body.colors.filter((c): c is string => typeof c === 'string' && /^[0-9a-f]{6}$/i.test(c)) : []
   if (colors.length === 0) throw new Error(`Lospec has no palette named “${slug}”.`)
-  return colors.map((hex) => hex.toLowerCase())
+  // one line each in the file, so nothing that would start another
+  const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.replace(/\s+/g, ' ').trim() : null)
+  return { colors: colors.map((hex) => hex.toLowerCase()), title: text(body?.name), author: text(body?.author) }
 }
 
 /** Adds a palette to the content folder from a `.hex` file or pasted text, as Lospec offers its palettes */
 function AddPalette(props: { onAdded: (name: string) => void; onFailed: (text: string) => void }) {
   const [name, setName] = createSignal('')
   const [text, setText] = createSignal('')
-  const colors = createMemo(() => parsePalette(text()))
+  const parsed = createMemo(() => parsePalette(text()))
+  const colors = () => parsed()?.colors ?? null
   const fileName = () => `${FOLDER}${name().trim().replace(/\.hex$/i, '')}.hex`
   const taken = () => palettes()?.palettes.some((palette) => palette.name === fileName()) ?? false
   const ready = () => colors() !== null && /^[a-z0-9_-]+$/i.test(name().trim().replace(/\.hex$/i, ''))
@@ -355,7 +367,7 @@ function AddPalette(props: { onAdded: (name: string) => void; onFailed: (text: s
     if (!name()) setName(file.name.replace(/\.hex$/i, ''))
   }
   const add = async () => {
-    const palette = colors()
+    const palette = parsed()
     if (!palette) return
     if (taken() && !confirm(`Replace ${fileName()}?`)) return
     try {
@@ -407,7 +419,10 @@ function AddPalette(props: { onAdded: (name: string) => void; onFailed: (text: s
         )}
       </Show>
       <p class="hint">
-        {colors() ? `${colors()!.length} colors.` : 'No colors yet.'} The name can have letters, digits, - and _.
+        {colors() ? `${colors()!.length} colors.` : 'No colors yet.'}{' '}
+        <Show when={parsed() && paletteCredit(parsed()!)}>{(credit) => <>{credit()}. </>}</Show>
+        The name can have letters, digits, - and _. Lines starting with <span class="mono">; name:</span> and{' '}
+        <span class="mono">; author:</span> say who made it.
       </p>
     </section>
   )
@@ -415,10 +430,11 @@ function AddPalette(props: { onAdded: (name: string) => void; onFailed: (text: s
 
 function paletteLabel(palette: PaletteInfo, game: string): string {
   if (palette.name === game) return `This game’s palette (${palette.colors.length})`
-  if (palette.name.startsWith(LOSPEC)) return `${palette.name.slice(LOSPEC.length)} (from Lospec, not saved)`
+  const count = palette.colors.length
+  if (palette.name.startsWith(LOSPEC)) return `${palette.title ?? palette.name.slice(LOSPEC.length)} (${count}, from Lospec, not saved)`
   const name = palette.name.replace(/\.hex$/, '')
-  if (name.startsWith('frontbox/palettes/')) return `${name.slice('frontbox/palettes/'.length)} (comes with frontbox)`
-  return name
+  if (name.startsWith('frontbox/palettes/')) return `${palette.title ?? name.slice('frontbox/palettes/'.length)} (${count}, comes with frontbox)`
+  return palette.title ? `${palette.title} (${count}, ${name})` : `${name} (${count})`
 }
 
 /** Indexes into `colors` in `order` */

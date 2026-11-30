@@ -8,6 +8,7 @@ import { NAMED_COLORS } from '../../types/generated/namedColors'
 import { ConfigControl } from '../config/ConfigTab'
 import '../config/ConfigTab.css'
 import './ColorTab.css'
+import PalettePanel from './PalettePanel'
 
 /** `COLOR_CORRECTION` in `frontbox-core/src/hardware/color_correction.rs` */
 const CORRECTION_TOGGLE = 'color_correction'
@@ -110,11 +111,47 @@ const PATTERNS: Pattern[] = [
   },
 ]
 
+const SECTIONS = [
+  { id: 'tuning', label: 'Tuning' },
+  { id: 'palette', label: 'Palette' },
+] as const
+type Section = (typeof SECTIONS)[number]['id']
+
+/**
+ * Color on the machine: tuning each output so colors look as they do on screen, and choosing the game's palette. Only
+ * the section shown sends to the machine.
+ */
+export default function ColorTab() {
+  const [section, setSection] = createSignal<Section>('tuning')
+  return (
+    <div class="color-page">
+      <div class="color-sections" role="tablist" aria-label="Section">
+        <For each={SECTIONS}>
+          {(s) => (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section() === s.id}
+              classList={{ active: section() === s.id }}
+              onClick={() => setSection(s.id)}
+            >
+              {s.label}
+            </button>
+          )}
+        </For>
+      </div>
+      <Show when={section() === 'palette'} fallback={<Tuning />}>
+        <PalettePanel />
+      </Show>
+    </div>
+  )
+}
+
 /**
  * Test patterns for tuning each output's `ColorCorrection`, shown on the machine through its editor preview, with the
  * corrections' settings beside them. The swatches here are the reference: what each color is meant to look like.
  */
-export default function ColorTab() {
+function Tuning() {
   const [patternId, setPatternId] = createSignal(PATTERNS[0].id)
   const [step, setStep] = createSignal(0)
   /** Whether the displays show only the lights' color, to match one against the other */

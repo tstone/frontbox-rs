@@ -551,6 +551,10 @@ pub struct PaletteInfo {
   pub name: String,
   /// Its colors as `rrggbb`, in the file's order. Empty for one that couldn't be read.
   pub colors: Vec<String>,
+  /// Its name where it's from, such as on Lospec, if its file says
+  pub title: Option<String>,
+  /// Who made it, if its file says
+  pub author: Option<String>,
   /// Why its file couldn't be read
   pub error: Option<String>,
 }

@@ -9,6 +9,14 @@ export type PaletteInfo = { name: string,
  */
 colors: Array<string>, 
 /**
+ * Its name where it's from, such as on Lospec, if its file says
+ */
+title: string | null, 
+/**
+ * Who made it, if its file says
+ */
+author: string | null, 
+/**
  * Why its file couldn't be read
  */
 error: string | null, };

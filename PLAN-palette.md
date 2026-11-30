@@ -83,19 +83,23 @@ No changes to how anything renders. Goal: see Lospec palettes on the real hardwa
 palette works.
 
 One palette covers everything: the DMD and the lights. A palette is a `.hex` file (one `rrggbb` a line, as Lospec
-offers them) and a `Palettes` resource (`frontbox-scene/src/palette.rs`). Any number of colors works. The game's is
-`palette.hex` at the root of its content folder; without one, the picker shows the named colors. frontbox comes with
-three 32-color palettes from Lospec (`frontbox/palettes/`): jehkoba32, the one suggested, since its saturated colors
-suit LEDs; overworld-32; and nanner-32, which is mostly pastels that LEDs wash out.
+offers them) and a `Palettes` resource (`frontbox-scene/src/palette.rs`). Any number of colors works. Comment lines
+start with `;`, and `; name:` and `; author:` at the top say who made it, which Lospec's files leave out; the console
+writes them when it saves one from Lospec. The game's is `palette.hex` at the root of its content folder; without one,
+the picker shows the named colors. frontbox comes with five from Lospec (`frontbox/palettes/`): jehkoba32 (32), the one
+suggested, since its saturated colors suit LEDs and it held up on the machine; overworld-32; nanner-32, which is mostly
+pastels that LEDs wash out; calm-48; and the-perfect-palette-20 (64).
 
-The console's Palette tab lists them, tries one by its Lospec name without saving it, makes one the game's, adds one
-from a pasted or loaded `.hex`, marks entries the DMD shows the same after its correction, and shows a palette on the
-machine: DMD swatches, the DMD with one entry
-against the rest, the lights one entry at a time with the DMD filled with it, and each LED strip with the palette
-along it. The scene editor's color picker offers the game's palette, keeps a color's alpha when an entry is picked,
-and marks a color that isn't an entry.
+Dark entries can show on some makes of LED and not others: FAST's stay dark below about 34. That's the Minimum of
+their correction, tuned until a palette's darkest entries just light.
 
-- The console reads the palettes when the Palette tab or the scene editor opens. A file changed by hand shows after
+The Color tab's Palette section lists them, tries one by its Lospec name without saving it, makes one the game's,
+adds one from a pasted or loaded `.hex`, marks entries the DMD shows the same after its correction, and shows a palette
+on the machine: DMD swatches, the DMD with one entry against the rest, the lights one entry at a time with the DMD
+filled with it, and each LED strip with the palette along it. The scene editor's color picker offers the game's
+palette, keeps a color's alpha when an entry is picked, and marks a color that isn't an entry.
+
+- The console reads the palettes when the Palette section or the scene editor opens. A file changed by hand shows after
   that, not as it changes.
 - A palette tried by name is fetched by the browser from Lospec's `.json`, which allows a fetch from any page (its
   `.hex` doesn't), so the machine needn't be online. Lospec could change that at any time.
