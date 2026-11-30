@@ -21,7 +21,7 @@
 //! - With nothing running (`MachineActivity::running` is `None`), the machine is in attract mode.
 //! - A player selects a game type or entertainment from the menu, which opens with nothing running (e.g. from a held button, with
 //!   `MachineCoordinator::menu_opens_when_held`). The coordinator runs it and publishes it as the `ActivityMenu` state, and a system for
-//!   the machine's display shows it (`DmdActivityMenuSystem`).
+//!   the machine's display shows it (`ActivityMenuSystem`).
 //!
 //! # Overview: Game Start
 //! When the first player is added (e.g. by `CreditsSystem`, on a start press), the coordinator passes them to the game manager, which starts the game and starts the `GameStarting` routine at the root.
@@ -156,11 +156,12 @@ pub mod configs;
 mod coordinator;
 mod cradle;
 mod credits;
-mod dmd;
 mod game_management;
 mod leaderboards;
 pub mod metrics;
 mod moment_scene;
+mod points_system;
+mod scenes;
 mod scoop;
 pub mod tags;
 mod tilt;
@@ -172,8 +173,8 @@ pub use coin_door::*;
 pub use coordinator::*;
 pub use cradle::*;
 pub use credits::*;
-pub use dmd::*;
 pub use game_management::*;
 pub use leaderboards::*;
+pub use points_system::*;
 pub use scoop::*;
 pub use tilt::*;

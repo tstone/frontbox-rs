@@ -9,7 +9,7 @@ use crate::{bundled_fonts, bundled_scenes, bundled_sounds};
 /// - The pixel fonts, as `frontbox/fonts/<name>.ttf`
 /// - The sounds for buttons and menus, as `frontbox/sounds/<name>.mp3` ([`bundled_sounds`](crate::bundled_sounds)).
 ///   Any scene can play them, and they show in the scene editor's list of sounds.
-/// - The screens its systems and frontbox-pinball's show, and the frame frontbox-widgets' `DmdCarousel` draws its pages
+/// - The screens its systems and frontbox-pinball's show, and the frame frontbox-widgets' `Carousel` draws its pages
 ///   in, as `frontbox/<size>/...`
 /// - The scenes frontbox-pinball plays at a moment (the activity menu opening), as `frontbox/moments/...`. Each only
 ///   plays a sound, so they suit any display.

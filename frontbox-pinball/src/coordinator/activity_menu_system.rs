@@ -1,40 +1,61 @@
 use frontbox_core::prelude::*;
 use frontbox_display::prelude::*;
-use frontbox_widgets::{CarouselPage, DmdCarousel, Side};
+use frontbox_widgets::{Carousel, CarouselPage, Side};
 
-use crate::dmd::open_scene;
+use crate::scenes::open_scene;
 use crate::{Activity, ActivityMenu, GameManagerExt};
 
 const ACTIVITY_MENU_SCENE: &str = "frontbox/128x32/activity_menu.scene";
 
-/// Shows the activity menu on the DMD while it's open, as a [`DmdCarousel`] with a page for each activity:
-/// `frontbox/128x32/activity_menu.scene`, with the activity's name and the line about it it was registered with. A game
-/// type shows its players under its name instead, each in their team's color (`GameManager::team_layout`). Moving to
-/// the next activity turns the next page in from the right, and the one before from the left. It only draws:
-/// `MachineCoordinator` runs the menu, and this shows the `ActivityMenu` state it publishes. A game replaces the page,
-/// or the carousel's frame, by putting its own file under the same name in its content folder.
+/// Shows the activity menu while it's open, as a [`Carousel`] with a page for each activity:
+/// `frontbox/128x32/activity_menu.scene` unless [`page_scene`](Self::page_scene) names another, with the activity's
+/// name and the line about it it was registered with. A game type shows its players under its name instead, each in
+/// their team's color (`GameManager::team_layout`). Moving to the next activity turns the next page in from the right,
+/// and the one before from the left. It only draws: `MachineCoordinator` runs the menu, and this shows the
+/// `ActivityMenu` state it publishes.
+///
+/// The page and the carousel's frame name the display they're drawn on. A game replaces either by putting its own file
+/// under the same name in its content folder, or names others with [`page_scene`](Self::page_scene) and
+/// [`carousel`](Self::carousel).
 ///
 /// ```rust,ignore
-/// app.system(DmdActivityMenuSystem::new().z(10));
+/// app.system(ActivityMenuSystem::new().z(10));
 /// ```
-pub struct DmdActivityMenuSystem {
-  carousel: DmdCarousel,
+pub struct ActivityMenuSystem {
+  page_scene: &'static str,
+  z: i8,
+  carousel: Carousel,
   /// Where the activity shown is in the list, and what its page was sent
   shown: Option<(usize, Vec<(String, Value)>)>,
 }
 
-impl DmdActivityMenuSystem {
+impl ActivityMenuSystem {
   pub fn new() -> Self {
     Self {
-      carousel: DmdCarousel::new(),
+      page_scene: ACTIVITY_MENU_SCENE,
+      z: 0,
+      carousel: Carousel::new(),
       shown: None,
     }
+  }
+
+  /// The scene for an activity's page, by name, in place of the bundled one. It's sent the same variables.
+  pub fn page_scene(mut self, name: &'static str) -> Self {
+    self.page_scene = name;
+    self
+  }
+
+  /// The carousel the pages are shown in, in place of one with the bundled frame: for another frame or page size. It's
+  /// drawn at the menu's [`z`](Self::z).
+  pub fn carousel(mut self, carousel: Carousel) -> Self {
+    self.carousel = carousel;
+    self
   }
 
   /// Draws the menu at `z` among everything on the display, which wants to be above the attract screens. 0 unless this
   /// says otherwise.
   pub fn z(mut self, z: i8) -> Self {
-    self.carousel = DmdCarousel::new().z(z);
+    self.z = z;
     self
   }
 
@@ -56,10 +77,11 @@ impl DmdActivityMenuSystem {
       return;
     }
 
-    let page = variables.into_iter().fold(
-      CarouselPage::new(ACTIVITY_MENU_SCENE),
-      |page, (name, value)| page.variable(name, value),
-    );
+    let page = variables
+      .into_iter()
+      .fold(CarouselPage::new(self.page_scene), |page, (name, value)| {
+        page.variable(name, value)
+      });
     self.carousel.show_arrows(menu.activities.len() > 1);
     match &self.shown {
       Some((from, _)) if *from != at => {
@@ -72,20 +94,21 @@ impl DmdActivityMenuSystem {
   }
 }
 
-impl Default for DmdActivityMenuSystem {
+impl Default for ActivityMenuSystem {
   fn default() -> Self {
     Self::new()
   }
 }
 
-impl System for DmdActivityMenuSystem {
+impl System for ActivityMenuSystem {
   fn description() -> Option<&'static str> {
-    Some("Shows the activity menu on the DMD while it's open")
+    Some("Shows the activity menu while it's open")
   }
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
     // the carousel opens the page when it's first shown; this reports a page that doesn't fit what's sent, up front
-    open_scene(&ctx.resources, ACTIVITY_MENU_SCENE, MENU_SENDS, 0);
+    open_scene(&ctx.resources, self.page_scene, MENU_SENDS, 0);
+    self.carousel = std::mem::replace(&mut self.carousel, Carousel::new()).z(self.z);
     self.show(&ctx.states.get::<ActivityMenu>(), ctx);
   }
 
@@ -127,10 +150,7 @@ fn menu_variables(menu: &ActivityMenu, layout: Option<&[u8]>) -> Vec<(String, Va
     // teams past the colors the scene has share the last
     let color = TEAM_COLORS[(team.unwrap_or(0) as usize).min(TEAM_COLORS.len() - 1)];
     variables.push((format!("player_{n}_color"), Value::named(color)));
-    variables.push((
-      format!("player_{n}_visible"),
-      Value::Bool(team.is_some()),
-    ));
+    variables.push((format!("player_{n}_visible"), Value::Bool(team.is_some())));
   }
   variables
 }
@@ -236,7 +256,7 @@ mod tests {
 
   #[test]
   fn the_bundled_scene_fits_what_is_sent() {
-    let resources = crate::dmd::bundle();
+    let resources = crate::scenes::bundle();
     assert_eq!(
       MENU_SENDS.check(&Scene::open(&resources, ACTIVITY_MENU_SCENE).unwrap()),
       []
@@ -247,29 +267,32 @@ mod tests {
   fn the_highlighted_activity_is_shown_while_the_menu_is_open() {
     let mut context = TestContext::default();
     context.insert_system(SceneSystem::new());
-    context.set_resources(crate::dmd::bundle());
+    context.set_resources(crate::scenes::bundle());
 
-    let mut dmd = DmdActivityMenuSystem::new();
-    dmd.on_spawn(&context.sys_ctx());
-    assert!(!dmd.carousel.is_shown());
+    let mut system = ActivityMenuSystem::new();
+    system.on_spawn(&context.sys_ctx());
+    assert!(!system.carousel.is_shown());
 
-    dmd.on_event(&changed(menu(Some(JUKEBOX))), &context.sys_ctx());
-    assert!(dmd.carousel.is_shown());
-    let (at, variables) = dmd.shown.clone().unwrap();
+    system.on_event(&changed(menu(Some(JUKEBOX))), &context.sys_ctx());
+    assert!(system.carousel.is_shown());
+    let (at, variables) = system.shown.clone().unwrap();
     assert_eq!(at, 1);
     assert_eq!(sent(&variables, "name"), Value::from("Jukebox"));
-    assert_eq!(sent(&variables, "description"), Value::from("Play any track"));
+    assert_eq!(
+      sent(&variables, "description"),
+      Value::from("Play any track")
+    );
 
     // one registered without a description has an empty line
-    dmd.on_event(&changed(menu(Some(STANDARD))), &context.sys_ctx());
-    let (at, variables) = dmd.shown.clone().unwrap();
+    system.on_event(&changed(menu(Some(STANDARD))), &context.sys_ctx());
+    let (at, variables) = system.shown.clone().unwrap();
     assert_eq!(at, 0);
     assert_eq!(sent(&variables, "name"), Value::from("Standard"));
     assert_eq!(sent(&variables, "description"), Value::from(""));
 
-    dmd.on_event(&changed(menu(None)), &context.sys_ctx());
-    assert!(!dmd.carousel.is_shown());
-    assert_eq!(dmd.shown, None);
+    system.on_event(&changed(menu(None)), &context.sys_ctx());
+    assert!(!system.carousel.is_shown());
+    assert_eq!(system.shown, None);
   }
 
   #[test]

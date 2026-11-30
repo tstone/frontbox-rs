@@ -48,8 +48,8 @@ const MENU_TIMEOUT: Duration = Duration::from_secs(30);
 /// through them, `choose` selects the highlighted one, and `close_menu` leaves things as they
 /// were, as does 30 seconds with no button pressed. No player can be added while it's open.
 ///
-/// The coordinator draws nothing: it publishes `ActivityMenu`, and a system for the machine's display shows it
-/// (`DmdActivityMenuSystem` for a DMD). The buttons are the coordinator's, though: `menu_opens_when_held` names what
+/// The coordinator draws nothing: it publishes `ActivityMenu`, and another system shows it (`ActivityMenuSystem`, with
+/// scenes that name the display). The buttons are the coordinator's, though: `menu_opens_when_held` names what
 /// opens the menu, and `menu_switches` what works it while it's open.
 ///
 /// ```rust,ignore
@@ -63,7 +63,7 @@ const MENU_TIMEOUT: Duration = Duration::from_secs(30);
 ///       SwitchQ::name("start"),
 ///     ),
 /// );
-/// app.system(DmdActivityMenuSystem::new().z(10));
+/// app.system(ActivityMenuSystem::new().z(10));
 /// ```
 ///
 /// A scene plays as the menu opens, as the highlight moves, as an activity is chosen, and as the menu closes without

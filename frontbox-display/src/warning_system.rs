@@ -3,26 +3,29 @@ use frontbox_scene::prelude::*;
 
 const WARNING_SCENE: &str = "frontbox/128x32/warning.scene";
 
-/// The z warnings are drawn at unless [`DmdWarningSystem::z`] says otherwise: over a game's screens, and under the
+/// The z warnings are drawn at unless [`WarningSystem::z`] says otherwise: over a game's screens, and under the
 /// operator menu
 pub const DEFAULT_WARNING_Z: i8 = 100;
 
-/// Shows a warning over whatever else is on the DMD while something is wrong: `frontbox/128x32/warning.scene`, with the
-/// warning's message. A warning is raised by one event and cleared by another. It comes with one for the machine's
-/// hardware being disconnected ([`MachineDisconnected`] until [`MachineReconnected`]), and a game adds its own with
-/// [`warning`](Self::warning). With more than one raised, the last raised is shown.
+/// Shows a warning over whatever else is shown while something is wrong: `frontbox/128x32/warning.scene` unless
+/// [`scene`](Self::scene) names another, with the warning's message. A warning is raised by one event and cleared by
+/// another. It comes with one for the machine's hardware being disconnected ([`MachineDisconnected`] until
+/// [`MachineReconnected`]), and a game adds its own with [`warning`](Self::warning). With more than one raised, the last
+/// raised is shown.
 ///
-/// A game changes how warnings look by putting its own file under the scene's name in its content folder.
+/// The scene names the display it's drawn on. A game changes how warnings look by putting its own file under the
+/// scene's name in its content folder, or by naming another scene.
 ///
 /// ```rust
 /// # use frontbox_core::prelude::*;
-/// # use frontbox_display::DmdWarningSystem;
+/// # use frontbox_display::WarningSystem;
 /// # #[derive(Event, serde::Serialize, Debug, Clone)] struct DoorJammed;
 /// # #[derive(Event, serde::Serialize, Debug, Clone)] struct DoorFreed;
 /// # let mut app = App::new(BootConfig { config_path: None, ..Default::default() });
-/// app.system(DmdWarningSystem::new().warning::<DoorJammed, DoorFreed>("Door jammed"));
+/// app.system(WarningSystem::new().warning::<DoorJammed, DoorFreed>("Door jammed"));
 /// ```
-pub struct DmdWarningSystem {
+pub struct WarningSystem {
+  scene: &'static str,
   z: i8,
   warnings: Vec<Warning>,
   player: Option<ScenePlayer>,
@@ -30,9 +33,10 @@ pub struct DmdWarningSystem {
   next_raised: u64,
 }
 
-impl DmdWarningSystem {
+impl WarningSystem {
   pub fn new() -> Self {
     Self {
+      scene: WARNING_SCENE,
       z: DEFAULT_WARNING_Z,
       warnings: Vec::new(),
       player: None,
@@ -49,6 +53,12 @@ impl DmdWarningSystem {
       cleared_by: is::<Cleared>,
       raised: None,
     });
+    self
+  }
+
+  /// The scene warnings are shown with, by name, in place of the bundled one. It's sent the same variables.
+  pub fn scene(mut self, name: &'static str) -> Self {
+    self.scene = name;
     self
   }
 
@@ -87,23 +97,21 @@ impl DmdWarningSystem {
   }
 }
 
-impl Default for DmdWarningSystem {
+impl Default for WarningSystem {
   fn default() -> Self {
     Self::new()
   }
 }
 
-impl System for DmdWarningSystem {
+impl System for WarningSystem {
   fn description() -> Option<&'static str> {
-    Some(
-      "Shows a warning on the DMD while something is wrong, such as the hardware being disconnected",
-    )
+    Some("Shows a warning while something is wrong, such as the hardware being disconnected")
   }
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
-    match Scene::open(&ctx.resources, WARNING_SCENE) {
+    match Scene::open(&ctx.resources, self.scene) {
       Ok(mut scene) => {
-        WARNING_SENDS.log_mismatches(WARNING_SCENE, &scene);
+        WARNING_SENDS.log_mismatches(self.scene, &scene);
         scene
           .layers
           .iter_mut()
@@ -114,7 +122,7 @@ impl System for DmdWarningSystem {
       Err(error) => log::error!(
         target: "frontbox::display",
         "Warnings can't be drawn: {error}{}",
-        crate::bundle_hint(WARNING_SCENE)
+        crate::bundle_hint(self.scene)
       ),
     }
   }
@@ -168,8 +176,8 @@ mod tests {
   #[derive(Event, serde::Serialize, Debug, Clone)]
   struct Freed;
 
-  fn system() -> DmdWarningSystem {
-    DmdWarningSystem::new().warning::<Jammed, Freed>("Jammed")
+  fn system() -> WarningSystem {
+    WarningSystem::new().warning::<Jammed, Freed>("Jammed")
   }
 
   #[test]

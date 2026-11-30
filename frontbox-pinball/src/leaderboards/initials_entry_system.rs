@@ -1,38 +1,47 @@
 use frontbox_core::prelude::*;
 use frontbox_display::prelude::*;
 
-use crate::dmd::open_scene;
+use crate::scenes::open_scene;
 use crate::{InitialsEntry, LeaderboardsSystem};
 
 const INITIALS_ENTRY_SCENE: &str = "frontbox/128x32/initials_entry.scene";
 /// How long each thing the player made is named, when they made more than one
 const TITLE_TIME: Duration = Duration::from_secs(2);
 
-/// Shows initials being entered on the DMD: `frontbox/128x32/initials_entry.scene`, with the player, what they made
-/// (each in turn, when it's more than one), and their initials so far. It only draws: `LeaderboardsSystem` takes the
-/// initials, and this shows whichever it's taking. A game replaces the scene by putting its own file under the same
-/// name in its content folder.
+/// Shows initials being entered: `frontbox/128x32/initials_entry.scene` unless [`scene`](Self::scene) names another,
+/// with the player, what they made (each in turn, when it's more than one), and their initials so far. It only draws:
+/// `LeaderboardsSystem` takes the initials, and this shows whichever it's taking. The scene names the display it's drawn
+/// on. A game replaces it by putting its own file under the same name in its content folder, or by naming another
+/// scene.
 ///
 /// ```rust,ignore
-/// app.system(DmdInitialsEntrySystem::new().z(10));
+/// app.system(InitialsEntrySystem::new().z(10));
 /// ```
-pub struct DmdInitialsEntrySystem {
+pub struct InitialsEntrySystem {
+  scene: &'static str,
   z: i8,
-  scene: Option<ScenePlayer>,
+  player: Option<ScenePlayer>,
   /// The variables last sent, so they're only sent again when they change
   sent: Vec<(String, Value)>,
   /// Whose initials are shown, from 0, and for how long they have been
   showing: Option<(u8, Duration)>,
 }
 
-impl DmdInitialsEntrySystem {
+impl InitialsEntrySystem {
   pub fn new() -> Self {
     Self {
+      scene: INITIALS_ENTRY_SCENE,
       z: 0,
-      scene: None,
+      player: None,
       sent: Vec::new(),
       showing: None,
     }
+  }
+
+  /// The scene for the entry, by name, in place of the bundled one. It's sent the same variables.
+  pub fn scene(mut self, name: &'static str) -> Self {
+    self.scene = name;
+    self
   }
 
   /// Draws the entry at `z` among everything on the display, which wants to be above the points. 0 unless this says
@@ -43,24 +52,24 @@ impl DmdInitialsEntrySystem {
   }
 }
 
-impl Default for DmdInitialsEntrySystem {
+impl Default for InitialsEntrySystem {
   fn default() -> Self {
     Self::new()
   }
 }
 
-impl System for DmdInitialsEntrySystem {
+impl System for InitialsEntrySystem {
   fn description() -> Option<&'static str> {
-    Some("Shows a player's initials on the DMD as they enter them for the leaderboards")
+    Some("Shows a player's initials as they enter them for the leaderboards")
   }
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
-    self.scene = open_scene(&ctx.resources, INITIALS_ENTRY_SCENE, ENTRY_SENDS, self.z)
+    self.player = open_scene(&ctx.resources, self.scene, ENTRY_SENDS, self.z)
       .map(|scene| ScenePlayer::new(PlayableScene::new(scene)));
   }
 
   fn on_tick(&mut self, delta: Duration, ctx: &SystemContext) {
-    let Some(scene) = &mut self.scene else {
+    let Some(scene) = &mut self.player else {
       return;
     };
     let entry = ctx
@@ -197,7 +206,7 @@ mod tests {
 
   #[test]
   fn the_bundled_scene_fits_what_is_sent() {
-    let resources = crate::dmd::bundle();
+    let resources = crate::scenes::bundle();
     assert_eq!(
       ENTRY_SENDS.check(&Scene::open(&resources, INITIALS_ENTRY_SCENE).unwrap()),
       []
@@ -208,8 +217,11 @@ mod tests {
   fn the_entry_is_shown_while_initials_are_being_taken() {
     let mut context = TestContext::default();
     context.insert_system(SceneSystem::new());
-    context.set_resources(crate::dmd::bundle());
-    let path = std::env::temp_dir().join(format!("frontbox-dmd-entry-{}.toml", std::process::id()));
+    context.set_resources(crate::scenes::bundle());
+    let path = std::env::temp_dir().join(format!(
+      "frontbox-initials-entry-{}.toml",
+      std::process::id()
+    ));
     let _ = std::fs::remove_file(&path);
     let mut leaderboards = LeaderboardsSystem::new(&path)
       .final_scores(&SCORES)
@@ -231,14 +243,14 @@ mod tests {
     let entry = leaderboards.entry().unwrap().clone();
     context.insert_system(leaderboards);
 
-    let mut dmd = DmdInitialsEntrySystem::new();
-    dmd.on_spawn(&context.sys_ctx());
-    dmd.on_tick(Duration::ZERO, &context.sys_ctx());
-    assert!(dmd.scene.as_ref().unwrap().is_started());
-    assert_eq!(*text(&dmd.sent, "player"), Value::from("Player 1"));
-    assert_eq!(*text(&dmd.sent, "letter_1"), Value::from("A"));
-    assert_eq!(*text(&dmd.sent, "letter_1_current"), Value::Bool(true));
-    assert_eq!(*text(&dmd.sent, "letter_2"), Value::from(""));
+    let mut shown = InitialsEntrySystem::new();
+    shown.on_spawn(&context.sys_ctx());
+    shown.on_tick(Duration::ZERO, &context.sys_ctx());
+    assert!(shown.player.as_ref().unwrap().is_started());
+    assert_eq!(*text(&shown.sent, "player"), Value::from("Player 1"));
+    assert_eq!(*text(&shown.sent, "letter_1"), Value::from("A"));
+    assert_eq!(*text(&shown.sent, "letter_1_current"), Value::Bool(true));
+    assert_eq!(*text(&shown.sent, "letter_2"), Value::from(""));
 
     // what they made is named one after another
     let title = |after| text(&entry_variables(&entry, after), "title").clone();

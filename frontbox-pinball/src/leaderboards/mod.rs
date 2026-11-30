@@ -42,7 +42,7 @@
 //!     .initials_entry(LEFT_FLIPPER.q(), RIGHT_FLIPPER.q(), START_BUTTON.q()),
 //! );
 //! app.routine::<GameEnding>(routine![LeaderboardsSystem]);
-//! app.system(DmdInitialsEntrySystem::new());
+//! app.system(InitialsEntrySystem::new());
 //! ```
 //!
 //! ### During a Game
@@ -82,7 +82,7 @@
 //! replaces it.
 //!
 //! What's being entered is an [`InitialsEntry`], which is the same whatever the machine shows it on. A system for the
-//! machine's display reads it from [`LeaderboardsSystem::entry`] and draws it: `DmdInitialsEntrySystem` for a DMD.
+//! machine's display reads it from [`LeaderboardsSystem::entry`] and draws it: `InitialsEntrySystem`, with a scene.
 //! Initials can be entered with nothing drawing them.
 //!
 //! A game that takes initials some other way leaves out `initials_entry`, and does it itself:
@@ -101,10 +101,12 @@
 //! value to rank above it; on a tie the older entry stays ahead.
 
 mod initials_entry;
+mod initials_entry_system;
 mod leaderboard;
 mod leaderboards_system;
 
 pub use initials_entry::*;
+pub use initials_entry_system::*;
 pub use leaderboard::*;
 pub use leaderboards_system::*;
 

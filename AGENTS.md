@@ -51,16 +51,19 @@ parent's id for `get_in`. Keep a child private when only its parent should use i
 ### A system with something to show draws nothing itself
 
 A system that has something to show a player (a menu, initials being entered) does the work and takes the buttons,
-and publishes what's going on. A second system, for one sort of display, reads that and draws it. A machine with a
-different display swaps the second system and keeps everything else.
+and publishes what's going on. A second system reads that and draws it. A machine with a different display swaps the
+second system's scenes, or the second system, and keeps everything else.
 
-- The working system is named for what it does (`MachineCoordinator`, `LeaderboardsSystem`), and never mentions a
-  display.
+- The working system is named for what it does (`MachineCoordinator`, `LeaderboardsSystem`, `OperatorMenuSystem`),
+  and never mentions a display.
 - It publishes a state (`ActivityMenu`), or has a method that returns what to show (`LeaderboardsSystem::entry`).
 - It takes its own input, with the switches named by a builder (`menu_switches`, `initials_entry`). A held button or
   a combo is a `SwitchCombo` it owns (`menu_opens_when_held`), not a second system the app has to add.
-- The drawing system is named for the display (`DmdActivityMenuSystem`, `DmdInitialsEntrySystem`). It reads no
-  switches and changes nothing.
+- The drawing system reads no switches and changes nothing. It draws by playing scenes, which name the display they
+  draw on, so it isn't tied to one: it's named for what it shows (`ActivityMenuSystem`, `InitialsEntrySystem`), comes
+  with bundled scenes, and has a builder for each scene's name so a game can name its own (`page_scene`).
+- Only a drawing system that lays things out for one display in code (a row height in pixels, how many rows fit) is
+  named for that display, and lives in the display crate (`DmdMenuSystem`).
 - A scene for a moment (the menu opening) is an optional builder on the working system, taking a scene that
   completes (`menu_opened_scene`).
 

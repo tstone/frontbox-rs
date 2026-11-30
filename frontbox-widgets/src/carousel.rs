@@ -24,27 +24,27 @@ const FACES: f32 = 4.0;
 /// How bright a page is edge-on, as it turns away from the front
 const EDGE_ON_BRIGHTNESS: f32 = 0.2;
 
-/// Pages on the faces of a prism on the DMD, one shown at a time in a frame with an arrow at each edge. Turning to
+/// Pages on the faces of a prism on a display, one shown at a time in a frame with an arrow at each edge. Turning to
 /// another page rotates the one shown off to one side and the new one round from the other, as if the prism turned,
 /// with the arrow on the side it came from pressed. Each page is a scene of its own, which plays on through the turn.
 ///
-/// The frame is `frontbox/128x32/carousel.scene`, or any scene with a layer named `Page`. Pages are drawn where that
-/// layer is, among the frame's other layers in its place, each at [`DmdCarousel::page_size`]. A layer named
-/// `Left Pressed` is shown while a page turns in from the left, and `Right Pressed` from the right, and the turn takes
-/// one cycle of the frame, both timed from the start of the turn. The frame's `arrows` variable is set by
-/// [`DmdCarousel::show_arrows`].
+/// The frame is `frontbox/128x32/carousel.scene`, or any scene with a layer named `Page`, on whichever display it
+/// names. Pages are drawn where that layer is, among the frame's other layers in its place, each at
+/// [`Carousel::page_size`]. A layer named `Left Pressed` is shown while a page turns in from the left, and
+/// `Right Pressed` from the right, and the turn takes one cycle of the frame, both timed from the start of the turn.
+/// The frame's `arrows` variable is set by [`Carousel::show_arrows`].
 ///
 /// It isn't a system: the system that draws the screen owns one, and shows it with the system's own context. It opens
 /// each scene the first time it's shown.
 ///
 /// ```rust,ignore
-/// let mut carousel = DmdCarousel::new().z(3);
+/// let mut carousel = Carousel::new().z(3);
 /// carousel.show(CarouselPage::new("dmd/modes/first.scene"), ctx);
 /// // the right flipper: the next page comes round from the right
 /// carousel.turn_to(CarouselPage::new("dmd/modes/second.scene").variable("color", Rgba::red()), Side::Right, ctx);
 /// ```
 #[derive(Debug, Clone)]
-pub struct DmdCarousel {
+pub struct Carousel {
   frame_name: String,
   z: i8,
   page_size: (u32, u32),
@@ -57,7 +57,7 @@ pub struct DmdCarousel {
   shown: Option<Shown>,
 }
 
-impl DmdCarousel {
+impl Carousel {
   pub fn new() -> Self {
     Self {
       frame_name: CAROUSEL_SCENE.into(),
@@ -333,13 +333,13 @@ impl DmdCarousel {
   }
 }
 
-impl Default for DmdCarousel {
+impl Default for Carousel {
   fn default() -> Self {
     Self::new()
   }
 }
 
-/// A page of a [`DmdCarousel`]: a scene, and the variables it's shown with
+/// A page of a [`Carousel`]: a scene, and the variables it's shown with
 #[derive(Debug, Clone, PartialEq)]
 pub struct CarouselPage {
   scene: String,
@@ -485,7 +485,7 @@ mod tests {
   }
 
   /// The DMD as the carousel has it `time` seconds into what it's playing
-  fn drawn(carousel: &DmdCarousel, context: &TestContext, time: f32) -> RgbaImage {
+  fn drawn(carousel: &Carousel, context: &TestContext, time: f32) -> RgbaImage {
     let id = carousel.shown.as_ref().unwrap().id;
     let ctx = context.sys_ctx();
     let scene = ctx
@@ -500,7 +500,7 @@ mod tests {
     [r, g, b]
   }
 
-  fn layer_names(carousel: &DmdCarousel, context: &TestContext) -> Vec<String> {
+  fn layer_names(carousel: &Carousel, context: &TestContext) -> Vec<String> {
     let id = carousel.shown.as_ref().unwrap().id;
     let ctx = context.sys_ctx();
     ctx
@@ -513,7 +513,7 @@ mod tests {
       .unwrap()
   }
 
-  fn seek(carousel: &DmdCarousel, context: &TestContext, seconds: f32) {
+  fn seek(carousel: &Carousel, context: &TestContext, seconds: f32) {
     let id = carousel.shown.as_ref().unwrap().id;
     let ctx = context.sys_ctx();
     ctx.systems.with::<SceneSystem, _>(|scenes| {
@@ -527,7 +527,7 @@ mod tests {
   #[test]
   fn a_page_is_drawn_between_the_arrows() {
     let context = context();
-    let mut carousel = DmdCarousel::new();
+    let mut carousel = Carousel::new();
     carousel.show(CarouselPage::new(RED), &context.sys_ctx());
 
     let image = drawn(&carousel, &context, 0.0);
@@ -545,7 +545,7 @@ mod tests {
   #[test]
   fn showing_another_page_replaces_the_one_up() {
     let context = context();
-    let mut carousel = DmdCarousel::new();
+    let mut carousel = Carousel::new();
     carousel.show(CarouselPage::new(RED), &context.sys_ctx());
     let first = carousel.shown.as_ref().unwrap().id;
     carousel.show(CarouselPage::new(BLUE), &context.sys_ctx());
@@ -562,7 +562,7 @@ mod tests {
   #[test]
   fn turning_from_the_right_takes_the_page_up_off_to_the_left() {
     let context = context();
-    let mut carousel = DmdCarousel::new();
+    let mut carousel = Carousel::new();
     carousel.show(CarouselPage::new(RED), &context.sys_ctx());
     carousel.turn_to(CarouselPage::new(BLUE), Side::Right, &context.sys_ctx());
 
@@ -585,7 +585,7 @@ mod tests {
   #[test]
   fn turning_from_the_left_takes_the_page_up_off_to_the_right() {
     let context = context();
-    let mut carousel = DmdCarousel::new();
+    let mut carousel = Carousel::new();
     carousel.show(CarouselPage::new(RED), &context.sys_ctx());
     carousel.turn_to(CarouselPage::new(BLUE), Side::Left, &context.sys_ctx());
 
@@ -599,7 +599,7 @@ mod tests {
   #[test]
   fn only_the_arrow_on_the_side_the_page_comes_from_is_pressed() {
     let context = context();
-    let mut carousel = DmdCarousel::new();
+    let mut carousel = Carousel::new();
     carousel.show(CarouselPage::new(RED), &context.sys_ctx());
     let names = layer_names(&carousel, &context);
     assert!(
@@ -617,7 +617,7 @@ mod tests {
   #[test]
   fn turning_with_nothing_up_shows_the_page() {
     let context = context();
-    let mut carousel = DmdCarousel::new();
+    let mut carousel = Carousel::new();
     carousel.turn_to(CarouselPage::new(BLUE), Side::Right, &context.sys_ctx());
 
     let names = layer_names(&carousel, &context);
@@ -628,7 +628,7 @@ mod tests {
   #[test]
   fn the_page_going_off_plays_on_from_where_it_was() {
     let context = context();
-    let mut carousel = DmdCarousel::new();
+    let mut carousel = Carousel::new();
     carousel.show(CarouselPage::new(CHANGING), &context.sys_ctx());
     assert_eq!(pixel(&drawn(&carousel, &context, 0.5), 64, 16), [255, 0, 0]);
 
@@ -642,13 +642,13 @@ mod tests {
   #[test]
   fn a_page_turned_to_plays_as_it_turns_unless_it_waits() {
     let context = context();
-    let mut carousel = DmdCarousel::new();
+    let mut carousel = Carousel::new();
     carousel.show(CarouselPage::new(RED), &context.sys_ctx());
     carousel.turn_to(CarouselPage::new(CHANGING), Side::Right, &context.sys_ctx());
     // a second in, plus the turn
     assert_eq!(pixel(&drawn(&carousel, &context, 1.0), 64, 16), [0, 0, 255]);
 
-    let mut waiting = DmdCarousel::new().pages_start_once_turned();
+    let mut waiting = Carousel::new().pages_start_once_turned();
     waiting.show(CarouselPage::new(RED), &context.sys_ctx());
     waiting.turn_to(CarouselPage::new(CHANGING), Side::Right, &context.sys_ctx());
     assert_eq!(pixel(&drawn(&waiting, &context, 1.0), 64, 16), [255, 0, 0]);
@@ -658,7 +658,7 @@ mod tests {
   #[test]
   fn each_page_has_its_own_variables() {
     let context = context();
-    let mut carousel = DmdCarousel::new();
+    let mut carousel = Carousel::new();
     let painted = |color: Rgba<u8>| CarouselPage::new(PAINTED).variable("color", color);
     carousel.show(painted(Rgba([0, 255, 0, 255])), &context.sys_ctx());
     assert_eq!(pixel(&drawn(&carousel, &context, 0.0), 64, 16), [0, 255, 0]);
@@ -678,7 +678,7 @@ mod tests {
   #[test]
   fn the_arrows_can_be_left_off() {
     let context = context();
-    let mut carousel = DmdCarousel::new();
+    let mut carousel = Carousel::new();
     carousel.show_arrows(false);
     carousel.show(CarouselPage::new(RED), &context.sys_ctx());
     assert_eq!(pixel(&drawn(&carousel, &context, 0.0), 3, 16), [0, 0, 0]);
@@ -687,7 +687,7 @@ mod tests {
   #[test]
   fn clearing_takes_it_off() {
     let context = context();
-    let mut carousel = DmdCarousel::new();
+    let mut carousel = Carousel::new();
     carousel.show(CarouselPage::new(RED), &context.sys_ctx());
     let id = carousel.shown.as_ref().unwrap().id;
     carousel.clear(&context.sys_ctx());
@@ -703,7 +703,7 @@ mod tests {
   #[test]
   fn a_missing_page_shows_nothing() {
     let context = context();
-    let mut carousel = DmdCarousel::new();
+    let mut carousel = Carousel::new();
     carousel.show(CarouselPage::new("pages/missing.scene"), &context.sys_ctx());
     assert!(!carousel.is_shown());
   }

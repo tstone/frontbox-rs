@@ -26,7 +26,7 @@ mod tests {
 
   #[test]
   fn each_moment_frontbox_comes_with_can_be_played() {
-    let resources = crate::dmd::bundle();
+    let resources = crate::scenes::bundle();
     for name in [
       crate::MENU_OPENED_SCENE,
       crate::ACTIVITY_CHOSEN_SCENE,

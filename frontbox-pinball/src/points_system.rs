@@ -1,7 +1,7 @@
 use frontbox_core::prelude::*;
 use frontbox_display::prelude::*;
 
-use crate::dmd::open_scene;
+use crate::scenes::open_scene;
 use crate::{GameManagerExt, GamePhase, GameSession, ScoreExt};
 
 const POINTS_SCENE: &str = "frontbox/128x32/points.scene";
@@ -9,15 +9,19 @@ const TRANSITION_SCENE: &str = "frontbox/128x32/player_transition.scene";
 /// Players the points scene has a score for
 const PLAYERS: u8 = 4;
 
-/// Shows the game's points on the DMD while a game is running: `frontbox/128x32/points.scene`, with each player's score,
-/// the current player, and their ball. When the turn passes to another player, `frontbox/128x32/player_transition.scene`
-/// plays once beneath it, centered on that player's score. A game replaces either by putting its own file under the same
-/// name in its content folder.
+/// Shows the game's points while a game is running: `frontbox/128x32/points.scene` unless
+/// [`points_scene`](Self::points_scene) names another, with each player's score, the current player, and their ball.
+/// When the turn passes to another player, `frontbox/128x32/player_transition.scene` (or
+/// [`transition_scene`](Self::transition_scene)) plays once beneath it, centered on that player's score. The scenes name
+/// the displays they're drawn on. A game replaces either by putting its own file under the same name in its content
+/// folder, or by naming another scene.
 ///
 /// ```rust,ignore
-/// app.system(DmdPointsSystem::new());
+/// app.system(PointsSystem::new());
 /// ```
-pub struct DmdPointsSystem {
+pub struct PointsSystem {
+  points_scene: &'static str,
+  transition_scene: &'static str,
   z: i8,
   points: Option<ScenePlayer>,
   transition: Option<ScenePlayer>,
@@ -27,15 +31,30 @@ pub struct DmdPointsSystem {
   player: Option<u8>,
 }
 
-impl DmdPointsSystem {
+impl PointsSystem {
   pub fn new() -> Self {
     Self {
+      points_scene: POINTS_SCENE,
+      transition_scene: TRANSITION_SCENE,
       z: 0,
       points: None,
       transition: None,
       sent: Vec::new(),
       player: None,
     }
+  }
+
+  /// The scene for the points, by name, in place of the bundled one. It's sent the same variables.
+  pub fn points_scene(mut self, name: &'static str) -> Self {
+    self.points_scene = name;
+    self
+  }
+
+  /// The scene played when the turn passes to another player, by name, in place of the bundled one. It's sent the same
+  /// variables.
+  pub fn transition_scene(mut self, name: &'static str) -> Self {
+    self.transition_scene = name;
+    self
   }
 
   /// Draws the points at `z` among everything on the display, and the transition just beneath them. 0 unless this says
@@ -46,15 +65,15 @@ impl DmdPointsSystem {
   }
 }
 
-impl Default for DmdPointsSystem {
+impl Default for PointsSystem {
   fn default() -> Self {
     Self::new()
   }
 }
 
-impl System for DmdPointsSystem {
+impl System for PointsSystem {
   fn description() -> Option<&'static str> {
-    Some("Shows each player's score and ball on the DMD during a game")
+    Some("Shows each player's score and ball during a game")
   }
 
   fn is_active(&self, ctx: &SystemContext) -> bool {
@@ -66,8 +85,12 @@ impl System for DmdPointsSystem {
       open_scene(&ctx.resources, name, sends, z)
         .map(|scene| ScenePlayer::new(PlayableScene::new(scene)))
     };
-    self.points = open(POINTS_SCENE, POINTS_SENDS, self.z);
-    self.transition = open(TRANSITION_SCENE, TRANSITION_SENDS, self.z.saturating_sub(1));
+    self.points = open(self.points_scene, POINTS_SENDS, self.z);
+    self.transition = open(
+      self.transition_scene,
+      TRANSITION_SENDS,
+      self.z.saturating_sub(1),
+    );
   }
 
   /// A new game starts with no transition, and its points all sent afresh
@@ -304,7 +327,7 @@ mod tests {
 
   #[test]
   fn the_bundled_scenes_fit_what_is_sent() {
-    let resources = crate::dmd::bundle();
+    let resources = crate::scenes::bundle();
     for (name, sends) in [
       (POINTS_SCENE, POINTS_SENDS),
       (TRANSITION_SCENE, TRANSITION_SENDS),

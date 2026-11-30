@@ -24,15 +24,14 @@
 //!    the operator, and are run with `select`. It opens with nothing running, from a held button
 //!    (`menu_opens_when_held`) or `ctx.open_activity_menu()`, and no player can be added while it's open. The
 //!    coordinator moves the highlight and takes the choice, with the buttons named by `menu_switches`, and publishes
-//!    [`ActivityMenu`]. It takes the buttons but draws nothing: a system for the machine's display shows the state
-//!    (`DmdActivityMenuSystem` for a DMD).
+//!    [`ActivityMenu`]. It takes the buttons but draws nothing: another system shows the state (`ActivityMenuSystem`).
 //! 8. **Notices endings.** A game is over when `GamePhase` goes back to `None`. Anything else is over when its
 //!    system says so (`ctx.end_activity()`), which only the system that registered it can do.
 //!
 //! # Who reads the state
 //! - Attract mode (`AttractSystem`) stays off while anything runs.
 //! - Entertainment or a utility is active while `MachineActivity::is_running` names it.
-//! - A menu display (`DmdActivityMenuSystem`) reads [`ActivityMenu`].
+//! - The menu's scenes (`ActivityMenuSystem`) read [`ActivityMenu`].
 //! - `CreditsSystem` reads `PlayerEntry`, and adds a player with `ctx.add_player()`.
 //! - A game manager is started by the call in 4, and reads which of its game types is selected as the game starts:
 //!   `CompetitiveGame` deals the players into the teams that game type names.
@@ -57,9 +56,11 @@
 //! ```
 
 mod activity_ext;
+mod activity_menu_system;
 mod machine_coordinator;
 
 pub use activity_ext::*;
+pub use activity_menu_system::*;
 pub use machine_coordinator::*;
 
 use std::collections::BTreeMap;

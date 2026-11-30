@@ -133,8 +133,9 @@
 //! ### Menus
 //!
 //! A [`MenuSection`] describes the operator menu: which configs are listed, how they're grouped, and the actions and
-//! screens alongside them. It's only a description, so one menu can be shown on any display. Each display decides how
-//! to lay it out, move through it, and change values (`DmdMenuSystem` in `frontbox-display` shows it on a DMD).
+//! screens alongside them. It's only a description, so one menu can be shown on any display. `OperatorMenuSystem` in
+//! `frontbox-display` takes the menu buttons, moves through it, and changes values, and a system for each display lays
+//! it out and draws it (`DmdMenuSystem` for a DMD).
 //!
 //! A driver's configs are listed with `configs()`. A static config is added with `display()`.
 //!

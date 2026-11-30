@@ -1,7 +1,7 @@
 use frontbox_core::prelude::*;
 use frontbox_display::prelude::*;
 
-use crate::dmd::open_scene;
+use crate::scenes::open_scene;
 use crate::{
   GameEnding, GamePhase, LeaderboardsSystem, MachineActivity, PlayerEntry, TEAM_TITLE_PREFIX,
 };
@@ -81,7 +81,7 @@ impl AttractSystem {
     self.leaderboard_scene = name;
     self
   }
- 
+
   /// The scene for `AttractScreen::PressStart`, by name, in place of the bundled one
   pub fn press_start_scene(mut self, name: &'static str) -> Self {
     self.press_start_scene = name;
@@ -377,7 +377,7 @@ mod tests {
   fn context(scenes: &[(&str, String)]) -> TestContext {
     let mut context = TestContext::default();
     context.insert_system(SceneSystem::new());
-    let mut resources = crate::dmd::bundle();
+    let mut resources = crate::scenes::bundle();
     for (name, source) in scenes {
       resources.add::<frontbox_scene::Scenes>(*name, source.clone());
     }
@@ -608,7 +608,7 @@ mod tests {
 
   #[test]
   fn the_bundled_scenes_fit_what_is_sent_and_complete() {
-    let resources = crate::dmd::bundle();
+    let resources = crate::scenes::bundle();
     let last_score = Scene::open(&resources, LAST_SCORE_SCENE).unwrap();
     let leaderboard = Scene::open(&resources, LEADERBOARD_SCENE).unwrap();
     let press_start = Scene::open(&resources, PRESS_START_SCENE).unwrap();
