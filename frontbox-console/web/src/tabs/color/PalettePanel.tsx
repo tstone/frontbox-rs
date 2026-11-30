@@ -16,7 +16,11 @@ import {
 } from '../../state/palettes'
 import type { DisplayView } from '../../types/generated/DisplayView'
 import type { PaletteInfo } from '../../types/generated/PaletteInfo'
+import { ConfigControl } from '../config/ConfigTab'
 import './PalettePanel.css'
+
+/** `FORCE_PALETTE`'s key, in `frontbox-scene/src/forced_palette.rs` */
+const FORCE_PALETTE = 'force_palette'
 
 type View = { id: string; label: string; hint: string }
 
@@ -273,6 +277,19 @@ export default function PalettePanel() {
           The scene editor’s color picker offers the game’s palette, <span class="mono">{game()}</span> in its content folder.
           A game without one gets the named colors. Scenes keep the colors themselves, so changing the palette doesn’t
           change them. Any color can still be picked off the palette, and the picker marks those that are.
+        </p>
+        <Show when={machine.configs[FORCE_PALETTE]}>
+          {(config) => (
+            <div class="palette-row">
+              <span>Force on the machine</span>
+              <ConfigControl config={config()} />
+            </div>
+          )}
+        </Show>
+        <p class="hint">
+          Forcing it shows every color the machine sends as the nearest on the game’s palette: scenes, colors set in code,
+          images, and fades, before each output’s correction. Scenes aren’t changed. While it’s on, other palettes shown on
+          the machine, and the tuning patterns, are forced onto the game’s too.
         </p>
       </section>
 

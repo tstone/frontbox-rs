@@ -5,7 +5,7 @@ use frontbox_core::prelude::*;
 use frontbox_gfx::layout::Grid;
 use frontbox_gfx::prelude::*;
 use frontbox_gfx::scene::{Sample, Surface};
-use frontbox_scene::{DisplayLayer, DrawStep, Playback, SceneSystem};
+use frontbox_scene::{DisplayLayer, DrawStep, FORCE_PALETTE, ForcedPalette, Playback, SceneSystem};
 use image::Rgb;
 
 use crate::display_manager::{DeviceFrame, DisplayManager};
@@ -13,7 +13,8 @@ use crate::{DeviceOutput, DisplayDefinition, DisplayMirror, DisplaySize};
 
 /// Draws the `Display` layers of the scenes the [`SceneSystem`] is playing, on the displays added to it. Each display
 /// shows the layers that name it, by `z` and then in the order their playbacks started, and is sent a frame only when
-/// it changes.
+/// it changes. While [`FORCE_PALETTE`] forces the game's palette on displays, each pixel is
+/// sent as the palette's nearest color.
 ///
 /// ```rust,ignore
 /// app.system(DisplaySystem::new().display(DisplayDefinition::new("Dmd", Pin2Dmd::new(128, 32, PanelType::Rgb))));
@@ -22,6 +23,8 @@ pub struct DisplaySystem {
   displays: Vec<Display>,
   /// Displays that scenes have layers for but weren't added, so each is only warned about once
   unknown: HashSet<String>,
+  /// The game's palette, while [`FORCE_PALETTE`] forces it on displays
+  forced: ForcedPalette,
 }
 
 impl DisplaySystem {
@@ -29,6 +32,7 @@ impl DisplaySystem {
     Self {
       displays: Vec::new(),
       unknown: HashSet::new(),
+      forced: ForcedPalette::new(),
     }
   }
 
@@ -131,8 +135,15 @@ impl System for DisplaySystem {
       return;
     };
     let layers = self.layers(&scenes);
+    let forced = ctx.config.get(&FORCE_PALETTE).displays();
+    self.forced.refresh(forced, &ctx.resources);
     for (display, layers) in self.displays.iter_mut().zip(layers) {
-      let frame = display.draw(&layers);
+      let mut frame = display.draw(&layers);
+      if let Some(snap) = self.forced.snap() {
+        frame
+          .iter_mut()
+          .for_each(|Rgb(color)| *color = snap.snap(*color));
+      }
       let output = display.output(ctx);
       display.show(frame, output);
     }

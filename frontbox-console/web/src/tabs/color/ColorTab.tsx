@@ -192,7 +192,7 @@ function Tuning() {
   return (
     <div class="color-tab">
       <div class="color-main">
-        <details class="how-to" open>
+        <details class="how-to">
           <summary>How to tune</summary>
           <p>
             Tune each output so colors look on the machine the way they do on this screen. Press Show on machine, then work

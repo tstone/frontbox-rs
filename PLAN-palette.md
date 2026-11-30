@@ -108,6 +108,8 @@ palette, keeps a color's alpha when an entry is picked, and marks a color that i
 
 ## Phase 3: closer matching, if phase 1 wasn't enough
 
+Skipped for now: phase 1's tuning already goes further than can be told apart by eye.
+
 Gamma and gains make grays and whites match. Saturated colors can still differ, because each output's red, green,
 and blue are different colors of light.
 
@@ -136,18 +138,22 @@ when a palette changes, and a second way in for scenes built in code.
 
 ## Phase 5: limited-palette output
 
-This is the TODO item "DMD: limited-palette `DisplayDevice` for classic mono DMDs (4 or 16 shades)", used for a retro
-look as well as for a game's palette.
+Built ahead of phase 4, to see how a game feels on a palette before any scene is changed. It's also the TODO item
+"DMD: limited-palette `DisplayDevice` for classic mono DMDs (4 or 16 shades)", for a retro look.
 
-- An optional stage on an output snaps each final pixel or LED value to the nearest palette color (OKLab). It keeps
-  everything on palette, including gradients, `ColorAdjust` results, blends, and images.
-- It snaps before the output's correction, and to entries the output can tell apart.
+`FORCE_PALETTE` (`frontbox-scene/src/forced_palette.rs`, the Force Palette config: Off, Displays, Lights, or Both)
+snaps each final pixel and RGB LED color to the nearest entry of the game's palette in OKLab, before the output's
+correction. So everything is on the palette: scenes, colors set in code, gradients, blends, and images. The
+`DisplaySystem` snaps frames, mirrors included, and the `LayeredLightManager` snaps RGB lights; driver lights and
+single-channel LEDs show a brightness and are left alone. Each keeps a table of every 24-bit color's nearest entry,
+filled as colors come up, and reads `palette.hex` again at most once a second. The Palette section has the setting.
+
+- Snapping to entries an output can tell apart, as the DMD twins show.
 - A mono DMD is a 4 or 16 entry palette of one hue, snapped by brightness alone.
-- Rendering cost is small: 128×32 is 4096 pixels, and a lookup table makes the nearest-color search almost free.
-- The cost is in how it looks:
+- Colors set with `ctx.lights.set` outside the light manager aren't snapped.
+- The cost is in how it looks, which is what to judge on the machine:
   - Fades become steps. Dithering makes that usable on the DMD, but dithering to a palette isn't phase 1's: each
     pixel alternates between the two nearest entries rather than rounding one channel.
   - Smoothed edges pick up other colors. The pixels between white text and a black background snap to whatever entry
     is nearest, which can be a tinted one. Text and shapes may need to be drawn with hard edges under snapping.
   - On lights, snapping hue but keeping brightness may be needed, or no snapping at all.
-- Opt-in for each output.
