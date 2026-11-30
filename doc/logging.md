@@ -53,7 +53,6 @@ A filter matches every target that starts with it, so `frontbox::ball_management
 | `frontbox::switches` | Switch opens and closes, unknown switches, switch combos, switches not in their initial state at boot |
 | `frontbox::machine` | Losing and reconnecting to the machine, hardware that doesn't match the configuration, malformed data |
 | `frontbox::machine::boot` | Opening ports, resetting boards, configuring drivers |
-| `frontbox::machine::color_table` | TEMPORARY: how much the color table saves on the EXP bus, every 10 seconds |
 | `frontbox::machine::serial` | Every frame sent and received, lost ports, unclaimed responses |
 | `frontbox::machine::vm` | Commands sent to the virtual machine |
 | `frontbox::watchdog` | Enabling, disabling and pinging the watchdog |
