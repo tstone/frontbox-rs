@@ -2603,6 +2603,18 @@ label.scene-button:hover {
   outline-offset: 1px;
 }
 
+/* a color the game's palette doesn't have: a dashed border on its swatch, and a line in the picker */
+.scene-color [data-part='trigger'].off-palette {
+  border-style: dashed;
+  border-color: var(--muted);
+}
+
+.scene-color-off-palette {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
 /* ---- the timeline ---- */
 
 .scene-timeline {

@@ -37,6 +37,7 @@
 mod behind;
 mod moment;
 mod nested;
+mod palette;
 mod playable_scene;
 mod playback;
 mod resources;
@@ -51,6 +52,7 @@ mod test_folder;
 
 pub use behind::*;
 pub use moment::*;
+pub use palette::*;
 pub use playable_scene::*;
 pub use playback::*;
 pub use resources::*;

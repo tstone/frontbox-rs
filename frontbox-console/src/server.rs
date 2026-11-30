@@ -6,8 +6,12 @@ use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::get;
 use frontbox_core::prelude::{Found, Resource, ResourceError, Resources};
+use frontbox_display::bundled_palettes::DEFAULT_PALETTE;
 use frontbox_gfx::scene::{GeneratorFrame, GeneratorSetting, ImageGenerator, ShapeGenerator};
-use frontbox_scene::{Fonts, ImageGenerators, Images, Scenes, ShapeGenerators, Sounds};
+use frontbox_scene::{
+  Fonts, GAME_PALETTE, ImageGenerators, Images, Palettes, Scenes, ShapeGenerators, Sounds,
+  palette_file,
+};
 use rust_embed::RustEmbed;
 use std::collections::HashSet;
 use std::net::SocketAddr;
@@ -16,7 +20,7 @@ use tokio::sync::broadcast::error::RecvError;
 use crate::console_hub::{ConsoleHub, Subscription};
 use crate::protocol::{
   ClientMessage, FontInfo, GeneratorHandleInfo, GeneratorSettingInfo, ImageGeneratorInfo,
-  ImageInfo, SceneSource, ShapeGeneratorInfo,
+  ImageInfo, PaletteInfo, PaletteList, SceneSource, ShapeGeneratorInfo,
 };
 use crate::scene_render::scene_file;
 
@@ -54,6 +58,11 @@ pub(crate) async fn serve(hub: ConsoleHub, addr: SocketAddr) {
         .post(add_content_scene)
         .put(save_content_scene)
         .delete(delete_content_scene),
+    )
+    .route("/content/palettes", get(content_palettes))
+    .route(
+      "/content/palettes/{*name}",
+      axum::routing::put(save_content_palette).delete(delete_content_palette),
     )
     .fallback(static_handler)
     .with_state(hub);
@@ -509,6 +518,84 @@ async fn write_scene(
     Ok(Err(err)) => resources_failure(err),
     Err(err) => {
       log::error!(target: "frontbox::console", "Writing a scene stopped: {err}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
+/// Every palette, with its colors: the game's, those in the content folder, and those the app's code added
+async fn content_palettes(State(hub): State<ConsoleHub>) -> Response {
+  let resources = hub.resources();
+  let palettes = move || {
+    let info = |name: String| match resources.get::<Palettes>(&name) {
+      Ok(colors) => PaletteInfo {
+        colors: palette_file(&colors).lines().map(String::from).collect(),
+        name,
+        error: None,
+      },
+      Err(err) => PaletteInfo {
+        name,
+        colors: Vec::new(),
+        error: Some(err.to_string()),
+      },
+    };
+    PaletteList {
+      game: GAME_PALETTE.into(),
+      suggested: DEFAULT_PALETTE.into(),
+      palettes: resources
+        .names::<Palettes>()
+        .into_iter()
+        .map(info)
+        .collect(),
+    }
+  };
+  match tokio::task::spawn_blocking(palettes).await {
+    Ok(palettes) => Json(palettes).into_response(),
+    Err(err) => {
+      log::error!(target: "frontbox::console", "Scanning the content folder stopped: {err}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
+/// Saves a palette to the content folder, replacing any by that name. The body is a `.hex` file, which has to read.
+/// It's written one `rrggbb` a line, as Lospec's are. The reply to a failure is text for showing to whoever saved it.
+async fn save_content_palette(
+  Path(name): Path<String>,
+  State(hub): State<ConsoleHub>,
+  bytes: Bytes,
+) -> Response {
+  let resources = hub.resources();
+  let save = move || {
+    resources.path::<Palettes>(&name)?;
+    let colors = Palettes::load(&name, bytes.to_vec()).map_err(|error| ResourceError::Load {
+      resource: Palettes::NAME,
+      name: name.clone(),
+      error,
+    })?;
+    resources.save::<Palettes>(&name, palette_file(&colors).as_bytes())
+  };
+  match tokio::task::spawn_blocking(save).await {
+    Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+    Ok(Err(err)) => resources_failure(err),
+    Err(err) => {
+      log::error!(target: "frontbox::console", "Saving a palette stopped: {err}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
+/// Removes a palette from the content folder. The reply to a failure is text for showing to whoever deleted it.
+async fn delete_content_palette(
+  Path(name): Path<String>,
+  State(hub): State<ConsoleHub>,
+) -> Response {
+  let resources = hub.resources();
+  match tokio::task::spawn_blocking(move || resources.delete::<Palettes>(&name)).await {
+    Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+    Ok(Err(err)) => resources_failure(err),
+    Err(err) => {
+      log::error!(target: "frontbox::console", "Deleting a palette stopped: {err}");
       StatusCode::INTERNAL_SERVER_ERROR.into_response()
     }
   }

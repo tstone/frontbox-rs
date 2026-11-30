@@ -1,10 +1,10 @@
 use frontbox_core::prelude::*;
-use frontbox_scene::{Fonts, Scenes, Sounds};
+use frontbox_scene::{Fonts, Palettes, Scenes, Sounds};
 
-use crate::{bundled_fonts, bundled_scenes, bundled_sounds};
+use crate::{bundled_fonts, bundled_palettes, bundled_scenes, bundled_sounds};
 
-/// Adds the fonts, sounds, and scenes this crate comes with to an app's resources. An app that uses any of them calls
-/// this once while it's built:
+/// Adds the fonts, sounds, scenes, and palettes this crate comes with to an app's resources. An app that uses any of
+/// them calls this once while it's built:
 ///
 /// - The pixel fonts, as `frontbox/fonts/<name>.ttf`
 /// - The sounds for buttons and menus, as `frontbox/sounds/<name>.mp3` ([`bundled_sounds`](crate::bundled_sounds)).
@@ -13,6 +13,8 @@ use crate::{bundled_fonts, bundled_scenes, bundled_sounds};
 ///   in, as `frontbox/<size>/...`
 /// - The scenes frontbox-pinball plays at a moment (the activity menu opening), as `frontbox/moments/...`. Each only
 ///   plays a sound, so they suit any display.
+/// - Palettes to start from, as `frontbox/palettes/<name>.hex` ([`bundled_palettes`](crate::bundled_palettes)). The
+///   scene editor lists them with the game's own.
 ///
 /// ```rust
 /// # use frontbox_core::prelude::*;
@@ -31,6 +33,10 @@ pub fn add_bundle(resources: &mut Resources) {
   }
   for (name, source) in bundled_scenes::scenes() {
     resources.add::<Scenes>(name, source.into());
+  }
+  for (name, file) in bundled_palettes::palettes() {
+    let colors = Palettes::load(name, file.into()).expect("a bundled palette reads");
+    resources.add::<Palettes>(name, colors);
   }
 }
 

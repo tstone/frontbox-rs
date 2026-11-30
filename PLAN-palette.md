@@ -82,56 +82,25 @@ helps spot drift between sessions, not absolute values.
 No changes to how anything renders. Goal: see Lospec palettes on the real hardware and find out whether one shared
 palette works.
 
-### The palette file
+One palette covers everything: the DMD and the lights. A palette is a `.hex` file (one `rrggbb` a line, as Lospec
+offers them) and a `Palettes` resource (`frontbox-scene/src/palette.rs`). Any number of colors works. The game's is
+`palette.hex` at the root of its content folder; without one, the picker shows the named colors. frontbox comes with
+three 32-color palettes from Lospec (`frontbox/palettes/`): jehkoba32, the one suggested, since its saturated colors
+suit LEDs; overworld-32; and nanner-32, which is mostly pastels that LEDs wash out.
 
-- A palette is a `.hex` file in the content folder: one color per line, `rrggbb`, no `#`. It's kept exactly in that
-  format so it can be pasted, diffed, edited by hand, and opened in other tools.
-- It's a file-backed `Resource` (`EXTENSIONS = ["hex"]`), found like any other file in the content folder, such as
-  `palettes/jehkoba64.hex`.
-- The game's palette is the one it names. With no palette named, it's the named colors.
-- The lights can name a different one. LEDs can't show dark colors (a dark brown is a dim orange, black is off), so
-  theirs is likely a copy with those lines removed.
+The console's Palette tab lists them, tries one by its Lospec name without saving it, makes one the game's, adds one
+from a pasted or loaded `.hex`, marks entries the DMD shows the same after its correction, and shows a palette on the
+machine: DMD swatches, the DMD with one entry
+against the rest, the lights one entry at a time with the DMD filled with it, and each LED strip with the palette
+along it. The scene editor's color picker offers the game's palette, keeps a color's alpha when an entry is picked,
+and marks a color that isn't an entry.
 
-### Import
-
-- **Paste or load a `.hex`.** Lospec offers each palette as a `.hex` download, so this covers it. The console
-  writes it with `Resources::save`, as it does scenes.
-- **By Lospec name** (`jehkoba64`) waits until pasting is found tedious. The fetch would be on the console's server
-  to avoid CORS, which means an HTTP client and TLS in the game's binary, and a machine that's online. The name goes
-  into a URL and a filename, so it's limited to `a-z`, `0-9`, and `-`.
+- The console reads the palettes when the Palette tab or the scene editor opens. A file changed by hand shows after
+  that, not as it changes.
+- A palette tried by name is fetched by the browser from Lospec's `.json`, which allows a fetch from any page (its
+  `.hex` doesn't), so the machine needn't be online. Lospec could change that at any time.
 - Other Lospec formats (PNG, PAL, ASE, Paint.net TXT, GPL) wait until they're needed.
-- Import warns of entries the DMD can't tell apart: ones that come out the same after its correction.
-
-### Picker
-
-- The console gets the palette from the app while it runs: an endpoint for the game's palettes, and a message when
-  a file changes. `NAMED_COLORS` is generated at build time, and stays as what's shown with no palette.
-- `ColorField` (`frontbox-console/web/src/tabs/scenes/SceneFields.tsx`) shows the palette instead of `NAMED_COLORS`:
-  the lights' palette for a layer on lights, if there is one.
-- Picking an entry writes its red, green, and blue, and keeps the alpha the color had.
-- The picker marks a color that isn't an entry.
-- A way out to a free color stays.
-- Swatches can be sorted for display (by hue or lightness) without changing the file.
-
-### Preview
-
-The editor builds a scene and sends it with `ConsoleHub::show_on_machine`. `EditorPreviewSystem` already takes the
-machine over to show it, so the machine side needs nothing new.
-
-- **DMD swatches:** the whole palette side by side.
-- **DMD, one entry against the rest:** the entry picked in the editor as the background, with every other entry as a
-  swatch on it. On a DMD what matters is how colors look next to each other, and a palette has no order to take
-  neighbors from. Stepping through the entries covers every pair.
-- **Lights, one entry at a time:** every light on the same entry, stepping through the palette, with the DMD filled
-  with it too. This is how a color looks through the insert plastics, and whether it matches the display. A rainbow
-  across the playfield mixes position with color and says less.
-- **Lights, strip:** the palette along a `Surface::Sequence`, for LED strips.
-
-### Questions for phase 2
-
-- Does one palette work for both the DMD and the lights, or do the lights need their own?
-- Which palette sizes work in practice? Lospec palettes run from 5 colors to 64 and more.
-- Where do the Lospec name and author go? A `.hex` holds only colors, and the file's name covers the palette's.
+- What phase 2 is for: whether one palette works on both the DMD and the lights, and which size suits them.
 
 ## Phase 3: closer matching, if phase 1 wasn't enough
 

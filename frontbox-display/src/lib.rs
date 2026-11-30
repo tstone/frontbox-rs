@@ -1,5 +1,6 @@
 mod bundle;
 mod bundled_fonts;
+pub mod bundled_palettes;
 mod bundled_scenes;
 pub mod bundled_sounds;
 mod display_definition;

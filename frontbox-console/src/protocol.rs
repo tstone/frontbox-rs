@@ -534,3 +534,23 @@ pub struct SceneSize {
   /// Points down a display the machine doesn't have, and the height of a light layer on a plane it doesn't have
   pub height: usize,
 }
+
+/// The palettes an editor can offer: the game's own, those in its content folder, and those frontbox comes with
+#[derive(Clone, serde::Serialize, TS)]
+pub struct PaletteList {
+  /// The name of the game's palette, which is among `palettes` once it has one
+  pub game: String,
+  /// The palette to suggest to a game without one
+  pub suggested: String,
+  pub palettes: Vec<PaletteInfo>,
+}
+
+/// One palette, by its name in the content folder
+#[derive(Clone, serde::Serialize, TS)]
+pub struct PaletteInfo {
+  pub name: String,
+  /// Its colors as `rrggbb`, in the file's order. Empty for one that couldn't be read.
+  pub colors: Vec<String>,
+  /// Why its file couldn't be read
+  pub error: Option<String>,
+}

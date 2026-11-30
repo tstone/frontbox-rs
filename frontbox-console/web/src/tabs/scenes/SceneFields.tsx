@@ -9,7 +9,7 @@ import { createContext, createMemo, createSignal, For, Index, Match, onCleanup, 
 import ScenePortal, { layerColorClass, type LayerColor } from './ScenePortal'
 import { AudioLines, AudioWaveform, ChartSpline, Dices, Eye, EyeOff, Footprints, Orbit, Pin, Pipette, Plus, SlidersHorizontal, Variable, X } from '../../components/icons'
 import type { Color } from '../../types/generated/Color'
-import { NAMED_COLORS } from '../../types/generated/namedColors'
+import { gamePalette, pickerSwatches, toHex, type Rgb } from '../../state/palettes'
 import type { Prop } from '../../types/generated/Prop'
 import type { RenderedShape } from '../../types/generated/RenderedShape'
 import type { Layer } from '../../types/generated/Layer'
@@ -466,6 +466,14 @@ export function ColorField(props: { label: string; lens: Lens<Color>; class?: st
     return parseColor(`rgba(${r}, ${g}, ${b}, ${a / 255})`)
   }
 
+  const alphaHex = () => props.lens.get()[3].toString(16).padStart(2, '0')
+  /** Whether the game has a palette and this color isn't one of its entries */
+  const offPalette = () => {
+    const palette = gamePalette()
+    const hex = toHex(props.lens.get().slice(0, 3) as Rgb)
+    return palette !== null && !palette.includes(hex)
+  }
+
   const channelSlider = (channel: 'hue' | 'alpha') => (
     <ColorPicker.ChannelSlider channel={channel}>
       <ColorPicker.ChannelSliderTrack />
@@ -484,7 +492,11 @@ export function ColorField(props: { label: string; lens: Lens<Color>; class?: st
       }}
     >
       <ColorPicker.Control>
-        <ColorPicker.Trigger aria-label={props.label}>
+        <ColorPicker.Trigger
+          aria-label={props.label}
+          classList={{ 'off-palette': offPalette() }}
+          title={offPalette() ? 'Not on the game’s palette' : undefined}
+        >
           <ColorPicker.ValueSwatch />
         </ColorPicker.Trigger>
       </ColorPicker.Control>
@@ -506,10 +518,14 @@ export function ColorField(props: { label: string; lens: Lens<Color>; class?: st
                 </ColorPicker.EyeDropperTrigger>
               </Show>
             </div>
+            <Show when={offPalette()}>
+              <p class="scene-color-off-palette">Not on the game’s palette</p>
+            </Show>
             <ColorPicker.SwatchGroup>
-              <For each={NAMED_COLORS}>
+              <For each={pickerSwatches()}>
                 {({ name, hex }) => (
-                  <ColorPicker.SwatchTrigger value={hex} title={name} aria-label={name}>
+                  // picking one keeps the alpha the color had
+                  <ColorPicker.SwatchTrigger value={hex + alphaHex()} title={name} aria-label={name}>
                     <ColorPicker.Swatch value={hex} />
                   </ColorPicker.SwatchTrigger>
                 )}
