@@ -40,14 +40,10 @@ impl DisplayManager {
   pub fn run(mut self) {
     loop {
       let received = match self.connection {
-        Connection::Connected => match self.device.rewrite_after().filter(|_| self.frame.is_some())
-        {
-          Some(wait) => self.frames.recv_timeout(wait),
-          None => self
-            .frames
-            .recv()
-            .map_err(|_| RecvTimeoutError::Disconnected),
-        },
+        Connection::Connected => self
+          .frames
+          .recv()
+          .map_err(|_| RecvTimeoutError::Disconnected),
         Connection::Waiting { retry_at, .. } => self
           .frames
           .recv_timeout(retry_at.saturating_duration_since(Instant::now())),
@@ -57,11 +53,7 @@ impl DisplayManager {
           self.frame = Some(self.frames.try_iter().last().unwrap_or(frame));
           self.unwritten = true;
         }
-        // while connected, the device asked for the frame again
-        Err(RecvTimeoutError::Timeout) => {
-          self.unwritten |=
-            matches!(self.connection, Connection::Connected) && self.frame.is_some();
-        }
+        Err(RecvTimeoutError::Timeout) => {}
         Err(RecvTimeoutError::Disconnected) => break,
       }
 

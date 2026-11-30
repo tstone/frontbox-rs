@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use frontbox_core::prelude::{
   ColorCorrection, ColorCorrectionValues, ConfigDefinition, ConfigDomainValue,
 };
@@ -30,12 +28,6 @@ pub trait DisplayDevice: Send + 'static {
   /// Write a frame, row-major from the top left, as `output` says. An error means the device is lost, and it's opened
   /// again.
   fn write(&mut self, frame: &[Rgb<u8>], output: &DeviceOutput) -> Result<(), String>;
-
-  /// How long after a write to write the same frame again, for a device that sends it differently each time (such as
-  /// dithering that changes from frame to frame). `None`, the default, writes a frame once. Asked after each write.
-  fn rewrite_after(&self) -> Option<Duration> {
-    None
-  }
 }
 
 /// How a device sends a frame

@@ -39,17 +39,15 @@ inserts.
 
 ### `Pin2Dmd` gamma
 
-The table is now built from the correction, at 6 bits per channel. At 2.2, inputs below about 40 still round to 0
-or 1, because 6 bits has too few levels at the dark end.
+The table is built from the correction, at 6 bits per channel. On the 128 × 32 panel, gamma 2.2 with a linear segment
+of about 30% keeps the bottom gray steps apart; 6 bits can't separate shades closer than that.
 
-Two ways to show the levels between, both settings to try on the panel:
-
-- **`DMD Dithering`:** a 4 × 4 pattern, 4 frames, or both, sent every 6 ms while it changes by frame. Keep the one
-  the panel shows without shimmer or flicker, and remove the rest.
-- **`DMD Format` set to Raw:** 8 bits a channel, as libdmdutil sends (`0x52` header). It's untried here. If it works,
-  check whether the firmware applies its own gamma on top (compare at a gamma of 1.00), and whether the dark steps
-  still run together. If it doesn't work, remove it.
-- The PIN2DMD's own brightness, set with its tool and saved on its SD card, is stacked on the DMD's level.
+- **`DMD Dithering`** is Off or a 4 × 4 pattern, as an opt-in for smoother dark gradients. Dithering over frames
+  flickered and was removed.
+- **`DMD Format` set to Raw** (8 bits a channel, as libdmdutil sends with a `0x52` header) shows garbage on this
+  panel's firmware. It's kept for trying other firmware (the XL), and left out of the Color tab.
+- Dim the DMD with the PIN2DMD's own brightness (set with its tool, saved on its SD card), not its Level, which leaves
+  fewer of its 64 levels in use.
 
 ### The named colors
 

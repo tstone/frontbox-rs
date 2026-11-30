@@ -11,7 +11,7 @@ pub static LIGHTS_CORRECTION: LazyLock<ColorCorrection> =
 pub static COLOR_CORRECTION: LazyLock<Config<bool>> = LazyLock::new(|| {
   Config::new(
     "Color Correction",
-    "Whether lights and displays are corrected to show colors as they look in a browser. Off is for comparing.",
+    "Corrects lights and displays to show colors as they look on screen. Off is for comparing, and it's back on each time the machine starts.",
     true,
     Toggle,
   )
@@ -159,7 +159,7 @@ impl ColorCorrection {
   fn gamma_config(keys: &Keys, gamma: f32) -> Config<Hundredths> {
     Config::new(
       "Gamma",
-      "Higher darkens the midtones. Set so a row of gray steps looks evenly spaced.",
+      "Higher darkens the middle shades. Set it so the gray steps look evenly spaced. FAST LEDs apply their own, so theirs is usually best at 1.00.",
       Hundredths::from_f32(gamma.clamp(1.0, 3.5)),
       HundredthsRange {
         min: 100,
@@ -173,7 +173,7 @@ impl ColorCorrection {
   fn linear_segment_config(keys: &Keys, below: f32) -> Config<Percent> {
     Config::new(
       "Linear Segment",
-      "Inputs below this share of full go out in a straight line from black, not on the gamma curve, so dark colors stay apart. 0% is the gamma curve all the way.",
+      "Keeps the darkest shades apart. Raise it if the dark gray steps run together. 0% turns it off.",
       Percent::from_ratio(below),
       PercentRange,
     )
@@ -183,7 +183,7 @@ impl ColorCorrection {
   fn minimum_config(keys: &Keys, minimum: f32) -> Config<Percent> {
     Config::new(
       "Minimum",
-      "The least a color above black is sent at, for LEDs that show nothing below some value. Black stays off.",
+      "The least anything above black is sent at. Raise it if lights stay dark on the first gray steps. Black stays off.",
       Percent::from_ratio(minimum),
       PercentRange,
     )
@@ -194,7 +194,7 @@ impl ColorCorrection {
     let gain = |index: usize, label: &'static str| {
       Config::new(
         label,
-        "Lower the strongest channels until white is neutral",
+        "Lower the gain of the color white leans toward, until white has no tint",
         Percent::from_ratio(gains[index]),
         PercentRange,
       )
@@ -210,7 +210,7 @@ impl ColorCorrection {
   fn level_config(keys: &Keys, level: f32) -> Config<Percent> {
     Config::new(
       "Level",
-      "Overall brightness",
+      "Overall brightness. On a DMD, keep it at 100% and dim the panel with its own setting, so it keeps all its shades.",
       Percent::from_ratio(level),
       PercentRange,
     )

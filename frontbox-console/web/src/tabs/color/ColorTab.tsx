@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js'
+import { setConfigInt, stepConfig } from '../../state/configControl'
 import { machine, sendToMachine } from '../../state/console'
 import { machinePreviewAvailable, machinePreviewRunning, setMachinePreview, showOnMachine } from '../../state/machinePreview'
 import type { ConfigView } from '../../types/generated/ConfigView'
@@ -10,8 +11,11 @@ import './ColorTab.css'
 
 /** `COLOR_CORRECTION` in `frontbox-core/src/hardware/color_correction.rs` */
 const CORRECTION_TOGGLE = 'color_correction'
-/** `DMD_FORMAT` and `DMD_DITHERING` in `frontbox-dmd/src/pin2dmd.rs`, listed with the DMD's correction */
-const DMD_SETTINGS = ['dmd_format', 'dmd_dithering']
+/**
+ * `DMD_DITHERING` in `frontbox-dmd/src/pin2dmd.rs`, listed with the DMD's correction. `DMD_FORMAT` is left to the
+ * Config tab: its raw format is for trying firmware, not for tuning.
+ */
+const DMD_SETTINGS = ['dmd_dithering']
 /** The order a correction's configs are listed in, by label */
 const CORRECTION_ORDER = ['Gamma', 'Linear Segment', 'Minimum', 'Red Gain', 'Green Gain', 'Blue Gain', 'Level']
 
@@ -39,8 +43,9 @@ const PATTERNS: Pattern[] = [
     swatches: Array.from({ length: 16 }, (_, i) => gray(Math.round((i * 255) / 15))),
     columns: 16,
     hint: [
-      'For gamma. The steps should look evenly spaced from black to white, as they do here.',
-      'If the light steps bunch together and the middle looks washed out, raise gamma. If the dark steps run together into black, lower it.',
+      'The steps should look evenly spaced from black to white, as they do here.',
+      'If the bright steps bunch together and the middle looks washed out, raise Gamma. If the dark steps run together, raise Linear Segment. If lights stay dark on the first steps, raise Minimum.',
+      'FAST LEDs apply a gamma of their own, so the lights’ Gamma is usually best at 1.00.',
     ],
   },
   {
@@ -49,8 +54,8 @@ const PATTERNS: Pattern[] = [
     swatches: Array.from({ length: 16 }, (_, i) => gray(i * 4)),
     columns: 16,
     hint: [
-      'The dark end, 0 to 60. The first is black, and each after it should be a little brighter than the one before.',
-      'Steps that look the same are levels the output can’t tell apart. On the DMD, try dithering or the raw format, and note which shows them without shimmer or flicker.',
+      'The darkest shades, close together. Each step should be a little brighter than the one before.',
+      'A DMD can only tell a few of these apart. If smooth dark gradients matter more to you than a fine texture up close, turn on DMD Dithering.',
     ],
   },
   {
@@ -59,9 +64,8 @@ const PATTERNS: Pattern[] = [
     swatches: [gray(255), gray(188), gray(128), gray(64)],
     columns: 4,
     hint: [
-      'For the gains. White should have no tint, and be the same white on the DMD and the lights. Lower the gain of the color it leans toward.',
-      'If white is neutral but the grays are tinted, note which color: one gamma for all three channels isn’t enough.',
-      'Then set each output’s level for how it’s used, and check white again: colors match at one brightness, not all of them.',
+      'White should have no tint, and look the same on the DMD and the lights. Lower the gain of the color it leans toward.',
+      'Then set each output’s Level for how bright you want it, and check white again: colors match at one brightness, not all of them.',
     ],
   },
   {
@@ -79,7 +83,7 @@ const PATTERNS: Pattern[] = [
     ],
     columns: 8,
     hint: [
-      'What gamma and gains leave. Note which colors differ most between the DMD, the lights, and this screen.',
+      'These should look close to the screen and to each other. Some difference is expected: each output’s red, green, and blue are different lights.',
     ],
   },
   {
@@ -121,12 +125,30 @@ export default function ColorTab() {
   return (
     <div class="color-tab">
       <div class="color-main">
+        <details class="how-to" open>
+          <summary>How to tune</summary>
+          <p>
+            Tune each output so colors look on the machine the way they do on this screen. Press Show on machine, then work
+            through the patterns in order, since each builds on the one before:
+          </p>
+          <ol>
+            <li>Gray steps: Gamma, then Linear Segment and Minimum for the darkest steps.</li>
+            <li>White and grays: the gains, then each output’s Level.</li>
+            <li>The colors, to check what’s left.</li>
+          </ol>
+          <p>
+            Hold Compare to see the difference correction makes. Settings save on the machine as they change. Lights that
+            look different from the rest (another make of LED, or behind a different plastic) can be given a correction of
+            their own in the game’s code, and it shows up here with its own settings.
+          </p>
+        </details>
+
         {/* what's reached for while standing at the machine, kept in view on a phone */}
         <div class="color-controls">
           <div class="color-toolbar">
             <Show
               when={machinePreviewAvailable()}
-              fallback={<p class="hint">Showing patterns on the machine needs an EditorPreviewSystem in the app.</p>}
+              fallback={<p class="hint">This build can’t show patterns on the machine: it has no EditorPreviewSystem.</p>}
             >
               <button
                 type="button"
@@ -313,12 +335,15 @@ function SettingsGroup(props: { name: string; keys: string[] }) {
           {(key) => (
             <Show when={machine.configs[key]}>
               {(config) => (
-                <li class="config-row" title={config().desc}>
+                <li class="config-row">
                   <div class="about">
                     <span class="label">{config().label}</span>
+                    <Show when={config().desc}>
+                      <p class="desc">{config().desc}</p>
+                    </Show>
                   </div>
                   <div class="control">
-                    <ConfigControl config={config()} />
+                    <SettingControl config={config()} />
                   </div>
                 </li>
               )}
@@ -327,6 +352,59 @@ function SettingsGroup(props: { name: string; keys: string[] }) {
         </For>
       </ol>
     </section>
+  )
+}
+
+/**
+ * A correction's numbers as they're read: a gamma of 2.20 and a gain of 75%, where they're stored as 220 and 75 since
+ * configs are whole numbers. Other settings take the Config tab's controls.
+ */
+function SettingControl(props: { config: ConfigView }) {
+  const type = () => props.config.type_name
+  return (
+    <Show
+      when={type().endsWith('::Hundredths') || type().endsWith('::Percent')}
+      fallback={<ConfigControl config={props.config} />}
+    >
+      <ScaledControl config={props.config} hundredths={type().endsWith('::Hundredths')} />
+    </Show>
+  )
+}
+
+/** A stepper for an int config shown in hundredths (2.20) or as a percentage (75%) */
+function ScaledControl(props: { config: ConfigView; hundredths: boolean }) {
+  const current = () => ('Int' in props.config.value ? props.config.value.Int : 0)
+  const range = () =>
+    typeof props.config.domain === 'object' && 'Int' in props.config.domain
+      ? props.config.domain.Int
+      : { min: 0, max: 0, step: 1 }
+  const shown = () => (props.hundredths ? (current() / 100).toFixed(2) : String(current()))
+
+  return (
+    <div class="stepper">
+      <button type="button" aria-label="Decrease" disabled={current() <= range().min} onClick={() => stepConfig(props.config, -1)}>
+        −
+      </button>
+      <input
+        class="mono"
+        type="text"
+        inputmode="decimal"
+        aria-label={props.config.label}
+        value={shown()}
+        // fires on Enter or leaving the field, not on every keystroke
+        onChange={(e) => {
+          const typed = Number(e.currentTarget.value.replace('%', '').trim())
+          if (e.currentTarget.value.trim() !== '' && Number.isFinite(typed)) {
+            setConfigInt(props.config, props.hundredths ? typed * 100 : typed)
+          }
+          e.currentTarget.value = shown()
+        }}
+      />
+      <button type="button" aria-label="Increase" disabled={current() >= range().max} onClick={() => stepConfig(props.config, 1)}>
+        +
+      </button>
+      <span class="unit">{props.hundredths ? '' : '%'}</span>
+    </div>
   )
 }
 

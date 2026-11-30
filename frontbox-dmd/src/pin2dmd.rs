@@ -16,8 +16,6 @@ const PRODUCT_ID: u16 = 0xE457;
 const WRITE_TIMEOUT: Duration = Duration::from_millis(100);
 /// Each channel is sent in 6 bits in `Pin2DmdFormat::SixBit`
 const MAX_LEVEL: u8 = 63;
-/// How often a frame is sent again while dithering changes from frame to frame
-const DITHER_REWRITE: Duration = Duration::from_millis(6);
 
 /// The default correction a `Pin2Dmd` takes unless its `DisplayDefinition` is given another
 pub static DMD_CORRECTION: LazyLock<ColorCorrection> =
@@ -36,7 +34,7 @@ pub static DMD_FORMAT: LazyLock<Config<Pin2DmdFormat>> = LazyLock::new(|| {
 pub static DMD_DITHERING: LazyLock<Config<Pin2DmdDithering>> = LazyLock::new(|| {
   Config::new(
     "DMD Dithering",
-    "Shows the levels between 6-bit ones by mixing the two nearest",
+    "Shows shades between the panel's levels by mixing neighboring pixels in a fine pattern: smoother dark gradients, with a texture visible up close",
     Pin2DmdDithering::Off,
     Choices(&DITHERING_NAMES),
   )
@@ -65,8 +63,6 @@ pub struct Pin2Dmd {
   /// As of the last write
   dithering: Pin2DmdDithering,
   format: Pin2DmdFormat,
-  /// Counts writes, for dithering that changes from frame to frame
-  writes: usize,
 }
 
 impl Pin2Dmd {
@@ -83,7 +79,6 @@ impl Pin2Dmd {
       levels_for,
       dithering: Pin2DmdDithering::Off,
       format: Pin2DmdFormat::SixBit,
-      writes: 0,
     }
   }
 
@@ -99,9 +94,7 @@ impl Pin2Dmd {
   fn six_bit(&self, pixels: &[Rgb<u8>], index: usize) -> [u8; 3] {
     let Rgb([r, g, b]) = pixels[index];
     let width = self.size.width as usize;
-    let threshold = self
-      .dithering
-      .threshold(index % width, index / width, self.writes);
+    let threshold = self.dithering.threshold(index % width, index / width);
     let level = |channel: usize, value: u8| {
       ((self.levels[channel][value as usize] + threshold) >> 4).min(MAX_LEVEL as u16) as u8
     };
@@ -220,7 +213,6 @@ impl DisplayDevice for Pin2Dmd {
       ));
     }
     self.follow(output);
-    self.writes = self.writes.wrapping_add(1);
     let buf = match self.format {
       Pin2DmdFormat::SixBit => self.pack_six_bit(frame),
       Pin2DmdFormat::Raw => self.pack_raw(frame),
@@ -230,11 +222,6 @@ impl DisplayDevice for Pin2Dmd {
       .write_bulk(0x01, &buf, WRITE_TIMEOUT)
       .map_err(|e| e.to_string())?;
     Ok(())
-  }
-
-  fn rewrite_after(&self) -> Option<Duration> {
-    (self.format == Pin2DmdFormat::SixBit && self.dithering.changes_each_frame())
-      .then_some(DITHER_REWRITE)
   }
 }
 
@@ -270,34 +257,20 @@ pub enum Pin2DmdDithering {
   Off,
   /// Neighboring pixels round differently, in a fixed 4 x 4 pattern
   Pattern,
-  /// Every pixel rounds differently from frame to frame, over 4 frames
-  Frames,
-  /// The pattern, moved each frame
-  PatternAndFrames,
 }
 
-const DITHERING_NAMES: [&str; 4] = ["Off", "Pattern", "Frames", "Pattern and frames"];
+const DITHERING_NAMES: [&str; 2] = ["Off", "Pattern"];
 
 /// The order a 4 x 4 pattern's pixels round up in, so each step up adds one spread out from the others (Bayer)
 const PATTERN: [[u16; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
-/// The same over 4 frames
-const FRAMES: [u16; 4] = [0, 8, 4, 12];
 
 impl Pin2DmdDithering {
-  /// What's added to a level in sixteenths before it's rounded down, at pixel (`x`, `y`) on the `write`th frame
-  fn threshold(self, x: usize, y: usize, write: usize) -> u16 {
-    let pattern = PATTERN[y % 4][x % 4];
-    let frame = FRAMES[write % 4];
+  /// What's added to a level in sixteenths before it's rounded down, at pixel (`x`, `y`)
+  fn threshold(self, x: usize, y: usize) -> u16 {
     match self {
       Self::Off => 8,
-      Self::Pattern => pattern,
-      Self::Frames => frame + 2,
-      Self::PatternAndFrames => (pattern + frame) % 16,
+      Self::Pattern => PATTERN[y % 4][x % 4],
     }
-  }
-
-  fn changes_each_frame(self) -> bool {
-    matches!(self, Self::Frames | Self::PatternAndFrames)
   }
 }
 
@@ -309,8 +282,6 @@ impl ConfigType for Pin2DmdDithering {
   fn from_value(value: ConfigDomainValue) -> Self {
     match value {
       ConfigDomainValue::Choice(1) => Self::Pattern,
-      ConfigDomainValue::Choice(2) => Self::Frames,
-      ConfigDomainValue::Choice(3) => Self::PatternAndFrames,
       _ => Self::Off,
     }
   }
@@ -381,18 +352,6 @@ mod tests {
     assert_eq!(levels.iter().filter(|level| **level == 32).count(), 10);
     assert_eq!(reds(&dmd, 255), vec![63; 16]);
     assert_eq!(reds(&dmd, 0), vec![0; 16]);
-  }
-
-  #[test]
-  fn frames_change_only_while_dithering_changes_each_frame() {
-    let mut dmd = display(Pin2DmdDithering::Frames, ColorCorrectionValues::NONE);
-    assert!(dmd.rewrite_after().is_some());
-    let first = reds(&dmd, 128);
-    dmd.writes += 1;
-    assert_ne!(first, reds(&dmd, 128));
-
-    let dmd = display(Pin2DmdDithering::Pattern, ColorCorrectionValues::NONE);
-    assert!(dmd.rewrite_after().is_none());
   }
 
   #[test]
