@@ -2,7 +2,7 @@ use std::cell::RefMut;
 
 use frontbox_core::prelude::*;
 
-use crate::{GameEndReason, GameManager, MachineCoordinator};
+use crate::{ExtraBallAward, GameEndReason, GameManager, MachineCoordinator};
 
 pub trait GameManagerExt {
   /// The running game manager, for calls not covered below. `None` if it isn't running, or is in use.
@@ -16,8 +16,9 @@ pub trait GameManagerExt {
   /// The current player tilts. See `GameManager::tilt`.
   fn tilt(&self);
 
-  /// Give the current player an extra ball. See `GameManager::grant_extra_ball`.
-  fn grant_extra_ball(&self) -> bool;
+  /// Give the current player an extra ball, or points in its place past the limit. See
+  /// `GameManager::grant_extra_ball`.
+  fn grant_extra_ball(&self) -> ExtraBallAward;
   /// Extra balls the current player has and hasn't used
   fn extra_balls(&self) -> u8;
 }
@@ -50,9 +51,10 @@ impl<'a> GameManagerExt for SystemContext<'a> {
     });
   }
 
-  fn grant_extra_ball(&self) -> bool {
+  fn grant_extra_ball(&self) -> ExtraBallAward {
     let ctx = self;
-    with_game_manager(self, |manager| manager.grant_extra_ball(ctx.into())).unwrap_or(false)
+    with_game_manager(self, |manager| manager.grant_extra_ball(ctx.into()))
+      .unwrap_or(ExtraBallAward::Nothing)
   }
 
   fn extra_balls(&self) -> u8 {

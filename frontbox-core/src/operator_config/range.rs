@@ -66,6 +66,23 @@ impl Ranges {
       step: 1,
     }
   }
+
+  pub fn u32(from: u32, to: u32) -> Range<u32> {
+    Range {
+      min: from,
+      max: to,
+      step: 1,
+    }
+  }
+}
+
+impl<T> Range<T> {
+  /// How much one press in the menu changes the value, 1 unless set. For large values such as points
+  /// (`Ranges::u32(0, 50_000_000).step(500_000)`).
+  pub fn step(mut self, step: T) -> Self {
+    self.step = step;
+    self
+  }
 }
 
 /// The domain of a [`Power`] config, a choice of eighths. See [`Ranges::full_power`].

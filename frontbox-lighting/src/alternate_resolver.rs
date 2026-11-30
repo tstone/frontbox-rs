@@ -157,8 +157,20 @@ mod tests {
     let mut resolver = AlternateResolver::new();
     let low = [(id(1), Rgba::red()), (id(2), Rgba::blue())];
     let high = [
-      (DeclarationIdentifier { system_id: 3, z_index: 1 }, Rgba::green()),
-      (DeclarationIdentifier { system_id: 4, z_index: 1 }, Rgba::white()),
+      (
+        DeclarationIdentifier {
+          system_id: 3,
+          z_index: 1,
+        },
+        Rgba::green(),
+      ),
+      (
+        DeclarationIdentifier {
+          system_id: 4,
+          z_index: 1,
+        },
+        Rgba::white(),
+      ),
     ];
     resolver.resolve(&light(), 0, &low);
     resolver.resolve(&light(), 1, &high);

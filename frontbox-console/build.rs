@@ -96,12 +96,7 @@ fn main() {
   // editor still check.
   let built = node
     .command(&web)
-    .args([
-      VITE,
-      "build",
-      "--logLevel",
-      "warn",
-    ])
+    .args([VITE, "build", "--logLevel", "warn"])
     .output();
   // A failed Vite build still writes index.html. Removing it keeps the build stale, so the next cargo build tries
   // again rather than embedding the broken app.

@@ -37,7 +37,7 @@ pub static BALL_SAVE_TIME: LazyLock<Config<Duration>> = LazyLock::new(|| {
 pub static MAX_EXTRA_BALLS: LazyLock<Config<u8>> = LazyLock::new(|| {
   Config::new(
     "Max Extra Balls",
-    "How many extra balls a player can be granted per game (0 for none)",
+    "How many extra balls a player can be granted per game (0 for none). Past it, the game may give points instead",
     5,
     Ranges::u8(0, 10),
   )

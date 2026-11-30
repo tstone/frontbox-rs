@@ -1,6 +1,6 @@
 use frontbox_core::prelude::*;
 
-use crate::{GameEndReason, GameSession};
+use crate::{ExtraBallAward, GameEndReason, GameSession};
 
 /// The game manager runs the game: its players, who is up, and extra balls. `CompetitiveGame` is the standard one.
 /// It spawns a `TurnSystem` to run each turn and a `ScoreSystem` to keep the scores, as its children. The
@@ -45,6 +45,7 @@ pub trait GameManager: SpawnableSystem {
   /// started, no such player, or no player systems.
   fn player_group(&self, player: u8) -> Option<u64>;
 
-  /// Give the current player an extra ball to be used after the current turn ends
-  fn grant_extra_ball(&mut self, ctx: &ServiceContext) -> bool;
+  /// Give the current player an extra ball to be used after the current turn ends, or points in its place once they're
+  /// at the `MAX_EXTRA_BALLS` limit
+  fn grant_extra_ball(&mut self, ctx: &ServiceContext) -> ExtraBallAward;
 }

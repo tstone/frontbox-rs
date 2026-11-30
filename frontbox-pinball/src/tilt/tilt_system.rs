@@ -138,7 +138,7 @@ mod tests {
   use std::sync::atomic::{AtomicU8, Ordering};
 
   use super::*;
-  use crate::{GameEndReason, GameManager, GameSession, TurnStartReason};
+  use crate::{ExtraBallAward, GameEndReason, GameManager, GameSession, TurnStartReason};
 
   const BOB: &str = "tilt_bob";
   const SETTLE: Duration = Duration::from_secs(1);
@@ -255,8 +255,8 @@ mod tests {
     fn session(&self) -> Option<&GameSession> {
       None
     }
-    fn grant_extra_ball(&mut self, _ctx: &ServiceContext) -> bool {
-      false
+    fn grant_extra_ball(&mut self, _ctx: &ServiceContext) -> ExtraBallAward {
+      ExtraBallAward::Nothing
     }
   }
 

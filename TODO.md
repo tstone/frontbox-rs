@@ -1,13 +1,12 @@
 - ShotSystem which is a generalized system to handle emitting an event on shot hit (re-roll delay/dedupe, multi-entrance, optional hit scene)
 - Generalized systems: lane (single/multi-entrance), StartupEject (takes pairs of SwitchQ/DriverQ and fires drivers who have an active switch)
+- Menu: decide what opening the coin door does to a game in progress, and whether the menu buttons do anything else during a game.
 - Menu: switch test mode
 - Menu: fire a coil from its settings' edit screen
 - Menu: global volume, SFX volume, music volume, callout volume all as menu options
 - FreePlay becomes the "you passed this score threshold and earn a game"/knocker hit
-- Config: No extra balls/points instead
 - RandSystem (interface) that manages seed per game.
 - Config overrides that last for the duration of a game (e.g. tournament mode)
-- Menu: decide what opening the coin door does to a game in progress, and whether the menu buttons do anything else during a game.
 - Menu: editing a setting saves on every press, with no way back. Restore a setting's default from its edit screen, and repeat inc/dec while the button is held.
 - Menu: metrics show on the DMD menu
 - Operator metrics can be reset (e.g. when a coil is replaced) lifetime vs current
@@ -27,7 +26,6 @@
 - Alphanumeric/NeoSeg support
 - With track names known from jukebox, could we scroll them on the display whenever it changes (probably game specific)
 - Menu: show the `MenuSection` tree in other places. The console's config view can list the whole tree at once, and an alphanumeric display needs its own drawing system reading `OperatorMenuSystem::view`, as `DmdMenuSystem` does.
-- DMD: fit text: a text region with a list of fonts/sizes, picking the largest that fits.
 - DMD: snap eased positions to whole pixels (`Transform::Snap(step)` or a display setting); the menu selection slide shimmers.
 - DMD: anchoring or scaling so a single scene works on displays of different resolutions
 - DMD: bundled framework scenes for sizes other than 128 x 32.

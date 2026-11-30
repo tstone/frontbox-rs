@@ -112,8 +112,10 @@
 //! `BallDraining` participants too, and the app picks their order.
 //!
 //! Extra balls are kept by the game manager, per player. Any system grants one with `ctx.grant_extra_ball()`
-//! (`GameManagerExt`), up to the `MAX_EXTRA_BALLS` operator config's limit per game; it returns false when the
-//! limit is reached, so the caller can award something else.
+//! (`GameManagerExt`), up to the `MAX_EXTRA_BALLS` operator config's limit per game. Past the limit, the game manager
+//! gives points in its place if the game named a config for them (`CompetitiveGame::extra_ball_points`), so a limit
+//! of 0 gives points instead of extra balls. It returns an `ExtraBallAward` saying which the player got, for the
+//! caller to show.
 //!
 //! A multiball is a mode asking ball management for more balls, usually with a ball save request alongside. It knows
 //! it's over from `RoutineCompleted<BallDraining>`: a drain completing with `RoutineCompletion::AllSteps` wasn't saved,

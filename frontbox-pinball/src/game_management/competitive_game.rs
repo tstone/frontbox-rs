@@ -71,6 +71,8 @@ pub struct CompetitiveGame {
   ball_in_play_switches: SwitchQ,
   /// The game types this runs, registered to the coordinator
   game_types: Vec<GameType>,
+  /// The points given in place of an extra ball past the limit. `None` gives nothing.
+  extra_ball_points: Option<&'static Config<u32>>,
   session: Option<GameSession>,
   /// The id of each team's `Group`, a child of this system, by team index
   team_groups: Vec<u64>,
@@ -101,6 +103,7 @@ impl CompetitiveGame {
       max_players,
       ball_in_play_switches,
       game_types: vec![GameType::new(STANDARD_GAME_TYPE)],
+      extra_ball_points: None,
       session: None,
       team_groups: Vec::new(),
       player_groups: Vec::new(),
@@ -136,6 +139,28 @@ impl CompetitiveGame {
   /// ```
   pub fn game_types(mut self, game_types: impl IntoIterator<Item = impl Into<GameType>>) -> Self {
     self.game_types = game_types.into_iter().map(Into::into).collect();
+    self
+  }
+
+  /// Points given in place of an extra ball once the player is at the `MAX_EXTRA_BALLS` limit, so a `MAX_EXTRA_BALLS`
+  /// of 0 gives points instead of extra balls. The game declares the config, since what an extra ball is worth
+  /// depends on its scoring, and adds it to its menu. Without one, nothing is given past the limit.
+  ///
+  /// ```rust,ignore
+  /// pub static EXTRA_BALL_POINTS: LazyLock<Config<u32>> = LazyLock::new(|| {
+  ///   Config::new(
+  ///     "Extra Ball Points",
+  ///     "Points given in place of an extra ball past the Max Extra Balls limit (0 for none)",
+  ///     10_000_000,
+  ///     Ranges::u32(0, 50_000_000).step(500_000),
+  ///   )
+  ///   .key("extra_ball_points")
+  /// });
+  ///
+  /// CompetitiveGame::new(4, team_systems, switches).extra_ball_points(&EXTRA_BALL_POINTS)
+  /// ```
+  pub fn extra_ball_points(mut self, points: &'static Config<u32>) -> Self {
+    self.extra_ball_points = Some(points);
     self
   }
 
@@ -522,27 +547,42 @@ impl GameManager for CompetitiveGame {
 
   fn team_layout(&self, game_type: &str) -> Option<Vec<u8>> {
     let layout = self.game_type(game_type)?.layout();
-    Some((0..self.max_players).map(|player| layout.team_of(player)).collect())
+    Some(
+      (0..self.max_players)
+        .map(|player| layout.team_of(player))
+        .collect(),
+    )
   }
 
   fn player_group(&self, player: u8) -> Option<u64> {
     self.player_groups.get(player as usize).copied().flatten()
   }
 
-  fn grant_extra_ball(&mut self, ctx: &ServiceContext) -> bool {
+  fn grant_extra_ball(&mut self, ctx: &ServiceContext) -> ExtraBallAward {
     if self.game_phase != GamePhase::Active {
       log::warn!(target: "frontbox::game_manager", "An extra ball can only be granted during play, ignored");
-      return false;
+      return ExtraBallAward::Nothing;
     }
     let Some(session) = &mut self.session else {
-      return false;
+      return ExtraBallAward::Nothing;
     };
 
     let player = session.current_player();
     let max = ctx.config.get(&configs::MAX_EXTRA_BALLS);
     if session.extra_balls_granted(player) >= max {
-      log::info!(target: "frontbox::game_manager", "Extra ball limit of {} reached, not granted", max);
-      return false;
+      let points = self
+        .extra_ball_points
+        .map_or(0, |config| ctx.config.get(config) as u64);
+      if points == 0 {
+        log::info!(target: "frontbox::game_manager", "Extra ball limit of {} reached, not granted", max);
+        return ExtraBallAward::Nothing;
+      }
+      log::info!(target: "frontbox::game_manager", "Extra ball limit of {} reached, {} points instead", max, points);
+      let ctx = &ctx.for_system(self.handle);
+      ctx
+        .systems
+        .with::<ScoreSystem, _>(|score| score.add_points(points, ctx.into()));
+      return ExtraBallAward::Points(points);
     }
 
     session.grant_extra_ball(player);
@@ -551,7 +591,7 @@ impl GameManager for CompetitiveGame {
     ctx
       .for_system(self.handle)
       .emit(ExtraBallGranted { player, count });
-    true
+    ExtraBallAward::ExtraBall
   }
 }
 
@@ -761,7 +801,10 @@ mod tests {
   #[test]
   fn an_extra_ball_starts_another_turn_for_the_same_player() {
     let mut f = Fixture::playing(1);
-    assert!(f.game.grant_extra_ball(&f.ctx.svc_ctx()));
+    assert_eq!(
+      f.game.grant_extra_ball(&f.ctx.svc_ctx()),
+      ExtraBallAward::ExtraBall
+    );
     f.play_out_turn();
 
     assert_eq!(
@@ -867,7 +910,10 @@ mod tests {
     ));
     assert_eq!(f.turn_endings(), vec![TurnEndReason::Drained]);
 
-    assert!(f.game.grant_extra_ball(&f.ctx.svc_ctx()));
+    assert_eq!(
+      f.game.grant_extra_ball(&f.ctx.svc_ctx()),
+      ExtraBallAward::ExtraBall
+    );
     f.play_out_turn();
     assert!(f.game_endings().is_empty());
     assert_eq!(f.game.session().unwrap().extra_balls(0), 0);
@@ -877,22 +923,84 @@ mod tests {
   fn extra_balls_are_limited_per_game() {
     let mut f = Fixture::playing(3);
     f.ctx.svc_ctx().config.set(&configs::MAX_EXTRA_BALLS, 1);
-    assert!(f.game.grant_extra_ball(&f.ctx.svc_ctx()));
-    assert!(!f.game.grant_extra_ball(&f.ctx.svc_ctx()));
+    assert_eq!(
+      f.game.grant_extra_ball(&f.ctx.svc_ctx()),
+      ExtraBallAward::ExtraBall
+    );
+    assert_eq!(
+      f.game.grant_extra_ball(&f.ctx.svc_ctx()),
+      ExtraBallAward::Nothing
+    );
     assert_eq!(f.game.session().unwrap().extra_balls(0), 1);
 
     f.play_out_turn();
     f.serve();
-    assert!(
-      !f.game.grant_extra_ball(&f.ctx.svc_ctx()),
+    assert_eq!(
+      f.game.grant_extra_ball(&f.ctx.svc_ctx()),
+      ExtraBallAward::Nothing,
       "using one doesn't make room for another"
     );
+  }
+
+  static EXTRA_BALL_POINTS: std::sync::LazyLock<Config<u32>> = std::sync::LazyLock::new(|| {
+    Config::new("Extra Ball Points", "", 1_000, Ranges::u32(0, 10_000))
+      .key("test_extra_ball_points")
+  });
+
+  #[test]
+  fn points_are_given_in_place_of_an_extra_ball_past_the_limit() {
+    let mut f = Fixture::playing(3);
+    f.game = f.game.extra_ball_points(&EXTRA_BALL_POINTS);
+    f.ctx.svc_ctx().config.set(&configs::MAX_EXTRA_BALLS, 1);
+    assert_eq!(
+      f.game.grant_extra_ball(&f.ctx.svc_ctx()),
+      ExtraBallAward::ExtraBall
+    );
+    assert_eq!(f.score(), 0);
+
+    assert_eq!(
+      f.game.grant_extra_ball(&f.ctx.svc_ctx()),
+      ExtraBallAward::Points(1_000)
+    );
+    assert_eq!(f.score(), 1_000);
+    assert_eq!(f.game.session().unwrap().extra_balls(0), 1);
+  }
+
+  #[test]
+  fn a_limit_of_zero_gives_points_instead_of_extra_balls() {
+    let mut f = Fixture::playing(1);
+    f.game = f.game.extra_ball_points(&EXTRA_BALL_POINTS);
+    f.ctx.svc_ctx().config.set(&configs::MAX_EXTRA_BALLS, 0);
+    assert_eq!(
+      f.game.grant_extra_ball(&f.ctx.svc_ctx()),
+      ExtraBallAward::Points(1_000)
+    );
+    assert_eq!(f.score(), 1_000);
+
+    f.play_out_turn();
+    assert_eq!(f.game_endings().len(), 1, "no extra ball to play");
+  }
+
+  #[test]
+  fn no_points_are_given_when_set_to_zero() {
+    let mut f = Fixture::playing(1);
+    f.game = f.game.extra_ball_points(&EXTRA_BALL_POINTS);
+    f.ctx.svc_ctx().config.set(&configs::MAX_EXTRA_BALLS, 0);
+    f.ctx.svc_ctx().config.set(&*EXTRA_BALL_POINTS, 0);
+    assert_eq!(
+      f.game.grant_extra_ball(&f.ctx.svc_ctx()),
+      ExtraBallAward::Nothing
+    );
+    assert_eq!(f.score(), 0);
   }
 
   #[test]
   fn extra_balls_cannot_be_granted_before_the_first_turn() {
     let mut f = Fixture::starting(1, 3);
-    assert!(!f.game.grant_extra_ball(&f.ctx.svc_ctx()));
+    assert_eq!(
+      f.game.grant_extra_ball(&f.ctx.svc_ctx()),
+      ExtraBallAward::Nothing
+    );
   }
 
   #[test]

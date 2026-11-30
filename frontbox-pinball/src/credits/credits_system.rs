@@ -257,7 +257,7 @@ const LAMP_Z: i8 = 0;
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::{GameEndReason, GameManager, GameSession};
+  use crate::{ExtraBallAward, GameEndReason, GameManager, GameSession};
 
   const START: &str = "start";
 
@@ -289,8 +289,8 @@ mod tests {
     fn session(&self) -> Option<&GameSession> {
       None
     }
-    fn grant_extra_ball(&mut self, _ctx: &ServiceContext) -> bool {
-      false
+    fn grant_extra_ball(&mut self, _ctx: &ServiceContext) -> ExtraBallAward {
+      ExtraBallAward::Nothing
     }
   }
 

@@ -237,6 +237,17 @@ pub struct PointsAdded {
   pub total_points: u64,
 }
 
+/// What the player got when an extra ball was granted (`GameManagerExt::grant_extra_ball`)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtraBallAward {
+  /// An extra ball, to be used after the current turn ends
+  ExtraBall,
+  /// Points instead, as the player is at the `MAX_EXTRA_BALLS` limit. The number is before the team's multiplier.
+  Points(u64),
+  /// Nothing: no game in play, or the player is at the limit and the game gives no points in its place
+  Nothing,
+}
+
 /// Emitted when the current player is granted an extra ball
 #[derive(serde::Serialize, Event)]
 pub struct ExtraBallGranted {
