@@ -217,6 +217,18 @@
   background: var(--ok);
 }
 
+.hardware-list [data-part='item'].fault .state {
+  color: var(--danger);
+}
+
+.hardware-list [data-part='item'].fault .state .dot {
+  background: var(--danger);
+}
+
+.machine-sidebar-tab .badge {
+  margin-left: 0.375rem;
+}
+
 /* ---- expanded details ---- */
 
 .hardware-detail {
@@ -260,6 +272,25 @@
 .hardware-detail .pin-list li.unassigned {
   color: var(--muted);
   opacity: 0.6;
+}
+
+.hardware-detail .power-outputs {
+  border-collapse: collapse;
+}
+
+.hardware-detail .power-outputs th,
+.hardware-detail .power-outputs td {
+  padding: 0.125rem 1rem 0.125rem 0;
+  font-weight: normal;
+  text-align: left;
+}
+
+.hardware-detail .power-outputs td.mono {
+  text-align: right;
+}
+
+.hardware-detail .power-outputs tr.blown {
+  color: var(--danger);
 }
 
 /* ---- positioning ---- */

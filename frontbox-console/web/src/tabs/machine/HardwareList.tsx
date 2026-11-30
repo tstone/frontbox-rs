@@ -119,7 +119,7 @@ function HardwareItem(props: { row: HardwareRow }) {
   return (
     <Accordion.Item
       value={row.key}
-      classList={{ active: row.active() }}
+      classList={{ active: row.active(), fault: row.fault?.() ?? false }}
       onMouseEnter={() => setHighlighted(row.key)}
       onMouseLeave={() => setHighlighted(null)}
     >

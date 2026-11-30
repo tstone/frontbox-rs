@@ -784,6 +784,7 @@ impl HeldByClient {
         skip,
         length,
       } => self.hub.play_sound(sound, volume, skip, length),
+      ClientMessage::ReadPowerFilters => self.hub.read_power_filters(),
       ClientMessage::ClearMachinePreview => self.hub.clear_machine_preview(),
       ClientMessage::TryPalette { colors } => {
         self.trying_palette = colors.is_some();

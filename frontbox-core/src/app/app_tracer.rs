@@ -270,7 +270,15 @@ pub enum TracerControlEvent {
     skip: f32,
     length: Option<f32>,
   },
+  /// Read every power filter board now, rather than at its next reading. Sent on to systems as
+  /// [`PowerFilterReadRequested`].
+  ReadPowerFilters,
 }
+
+/// A tracer asked for every power filter board to be read now. `PowerFilterSystem` reads them, and starts reading any
+/// that had stopped answering again.
+#[derive(Debug, Clone, serde::Serialize, Event)]
+pub struct PowerFilterReadRequested;
 
 /// A tracer asked for a sound from the content folder to be played, at `volume` (1.0 is as recorded), from `skip` seconds
 /// in, and cut off after `length` seconds if given. `SoundSystem` plays it.

@@ -23,6 +23,8 @@ pub struct ExpBoard {
   pub hardware_led_port_count: Option<u8>,
   pub led_ports: HashMap<u8, LedPort>,
   pub model: FastExpansionBoardModels,
+  /// The breakout a power filter board is wired to, if any
+  pub power_filter: Option<u8>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -32,6 +34,17 @@ pub struct ResolvedExpansionBoard {
   pub breakout: Option<u8>,
   pub led_ports: Vec<ResolvedLedPort>,
   pub model: FastExpansionBoardModels,
+  /// The breakout a power filter board is wired to, if any
+  pub power_filter: Option<u8>,
+}
+
+impl ResolvedExpansionBoard {
+  /// Where its power filter board is, if it has one
+  pub fn power_filter_address(&self) -> Option<ExpAddress> {
+    self
+      .power_filter
+      .map(|breakout| ExpAddress::new(self.address, Some(breakout)))
+  }
 }
 
 impl ExpBoard {
@@ -47,7 +60,28 @@ impl ExpBoard {
       hardware_led_port_count: led_port_count,
       led_ports: HashMap::new(),
       model,
+      power_filter: None,
     }
+  }
+
+  /// Wire a FAST Smart Power Filter Board (FP-PWR-0007) to one of the board's breakouts, numbered as on the PCB. On
+  /// the Neuron it's the cable from the filter board's "Neuron Monitoring" connector. The framework reads it every 10
+  /// seconds; see `PowerFilterSystem`.
+  pub fn wire_power_filter(mut self, breakout: u8) -> Self {
+    if breakout == 0 {
+      panic!(
+        "A power filter board goes on a breakout of board {:X}, numbered from 1 as on the PCB",
+        self.address
+      );
+    }
+    if let Some(wired) = self.power_filter {
+      panic!(
+        "Board {:X} already has a power filter board on breakout {}",
+        self.address, wired
+      );
+    }
+    self.power_filter = Some(breakout);
+    self
   }
 
   pub fn neuron() -> Self {

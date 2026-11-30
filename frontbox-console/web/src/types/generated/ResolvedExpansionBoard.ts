@@ -2,4 +2,8 @@
 import type { FastExpansionBoardModels } from "./FastExpansionBoardModels";
 import type { ResolvedLedPort } from "./ResolvedLedPort";
 
-export type ResolvedExpansionBoard = { address: number, breakout: number | null, led_ports: Array<ResolvedLedPort>, model: FastExpansionBoardModels, };
+export type ResolvedExpansionBoard = { address: number, breakout: number | null, led_ports: Array<ResolvedLedPort>, model: FastExpansionBoardModels, 
+/**
+ * The breakout a power filter board is wired to, if any
+ */
+power_filter: number | null, };
