@@ -135,6 +135,11 @@
 //! the ball there (`hold`, `release`). `S` is a marker type naming the scoop, so a machine has one system per scoop,
 //! each with its own `ScoopBallEntered<S>` and `ScoopEjected<S>`.
 //!
+//! ## Shots
+//! `ShotSystem<S>` (at the root) emits `ShotHit<S>` each time the ball makes one shot during a turn. `S` is a marker type
+//! naming the shot, as with scoops. It can ignore a ball crossing the switch twice for one shot (`dedupe_time`), and a
+//! ball coming through the shot from behind (`back_entrance_switch`).
+//!
 //! ## Attract Mode
 //! `AttractSystem` (at the root) plays a list of screens while nothing is running, one after another, each until its
 //! scene completes. A screen is one scene, so it can draw on the displays and play on the lights together. Besides the
@@ -165,6 +170,7 @@ mod moment_scene;
 mod points_system;
 mod scenes;
 mod scoop;
+mod shot;
 pub mod tags;
 mod tilt;
 
@@ -179,4 +185,5 @@ pub use game_management::*;
 pub use leaderboards::*;
 pub use points_system::*;
 pub use scoop::*;
+pub use shot::*;
 pub use tilt::*;

@@ -1,18 +1,19 @@
-- ShotSystem which is a generalized system to handle emitting an event on shot hit (re-roll delay/dedupe, multi-entrance, optional hit scene)
-- Generalized systems: lane (single/multi-entrance), StartupEject (takes pairs of SwitchQ/DriverQ and fires drivers who have an active switch)
+- Console: macros: recordable + re-playable switch/coil sequences (can also reference other macros)
 - Menu: decide what opening the coin door does to a game in progress, and whether the menu buttons do anything else during a game.
 - Menu: switch test mode
 - Menu: fire a coil from its settings' edit screen
 - Menu: global volume, SFX volume, music volume, callout volume all as menu options
+
 - FreePlay becomes the "you passed this score threshold and earn a game"/knocker hit
+- MatchSystem that plays a scene, with a builder for its name (as `AttractSystem` has). Its bundled scene (`frontbox/128x32/match.scene`) reads `match`, and `player_1` to `player_4` (each score's last two digits); the numbers cycling before the match lands are keyframes in the scene.
 - RandSystem (interface) that manages seed per game.
 - Config overrides that last for the duration of a game (e.g. tournament mode)
 - Menu: editing a setting saves on every press, with no way back. Restore a setting's default from its edit screen, and repeat inc/dec while the button is held.
 - Menu: metrics show on the DMD menu
 - Operator metrics can be reset (e.g. when a coil is replaced) lifetime vs current
+- Metrics view needs charts and other cool stuff in the web console
 - Revisit SwitchCombo system. Holding a button should be a thing, and why is there 'quit_game_combo"
 - Revisit machine coordinator: What should happen when the door opens. Does coordintaor have a sense of "game paused"? Does it not jump straight into a menu?
-- MatchSystem that plays a scene, with a builder for its name (as `AttractSystem` has). Its bundled scene (`frontbox/128x32/match.scene`) reads `match`, and `player_1` to `player_4` (each score's last two digits); the numbers cycling before the match lands are keyframes in the scene.
 - Menu: implement remaining menu sounds
 - General purpose Jukebox that both handles music in-game and plays tracks as an entertainment activity (or music tracks are resources)
 - Scene transitions (cut, cross-fade, wipe, push) between two playbacks. A `Scene` fill draws one scene inside another, so a transition is a scene with two of them.
@@ -24,8 +25,12 @@
 - Motor and servo support: new MotorDefinition w/ FAST protocol + Machine support for motor commands
 - Low-voltage drivers over the EXP bus, on a FAST FP-LUM-0709: one LED channel as a PWM output for things that aren't lights (motors, relays, etc.), owned by a system and kept out of light management so scenes can't turn them on. Core's boot check should count these as using a channel too, so a light and an output can't share one.
 - Alphanumeric/NeoSeg support
+- Scenes support firing coils and moving motors/servos
 - With track names known from jukebox, could we scroll them on the display whenever it changes (probably game specific)
 - Menu: show the `MenuSection` tree in other places. The console's config view can list the whole tree at once, and an alphanumeric display needs its own drawing system reading `OperatorMenuSystem::view`, as `DmdMenuSystem` does.
+- Color tab in the console is ugly and needs improvement
+- Scene editor: file selection is 2 column and has recents or something on the right. Expand/collapse all.
+- Scenes: Feels like there needs to be game-wide variables (global)
 - DMD: snap eased positions to whole pixels (`Transform::Snap(step)` or a display setting); the menu selection slide shimmers.
 - DMD: anchoring or scaling so a single scene works on displays of different resolutions
 - DMD: bundled framework scenes for sizes other than 128 x 32.
@@ -39,9 +44,11 @@
 - DMD speed: skip a layer for samples outside its region's transformed bounds; build DMD graphs from the pixel grid instead of O(n²) `Graph::build`.
 - Sound: schedule scene sound starts a tick ahead on the audio clock, for starts finer than a tick.
 - DMD: limited-palette `DisplayDevice` for classic mono DMDs (4 or 16 shades).
-- Console: macros: recordable + re-playable switch/coil sequences (can also reference other macros)
 - Sound: apply-able effects (warble, reverb, glitch)
 - Docs: there seems to be a layering emerging: setup hardware + verify that works; setup systems for hardware (Scoop) and shots (ShotSystem); build modes on top of that
+- Setup guide/script/tool
+- Carousel can scroll vertically as well
+- Re-evaluate transforms. There may be too many that aren't really needed
+- See what clippy says
 - Docs: have a Claude skill that's ready to go for people (how can this not duplicate docs?). Last, so it describes the API after the renames and cleanups above.
 - Console: event sourcing/replay - dump per game (serialize to JSON) - record timestamp as well. Needs: RandSystem, so a replayed game is deterministic.
-- Lighting: evaluate if declaring named colors with FAST and reference by ID is worth it

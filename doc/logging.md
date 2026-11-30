@@ -69,6 +69,7 @@ A filter matches every target that starts with it, so `frontbox::ball_management
 | `frontbox::ball_save` | Ball save starting, ending, and saving drains |
 | `frontbox::tilt` | Tilt warnings, tilts and slam tilts |
 | `frontbox::scoop` | Scoop captures and ejects |
+| `frontbox::shot` | Shot hits, and switch closures not counted as one (outside a turn, a repeat, a ball from behind) |
 | `frontbox::coin_door` | Coin door open and close |
 | `frontbox::cradle` | The player starting and ending a cradle |
 | `frontbox::coordinator` | Activities registered, selected, started and ended, the menu opened and closed, and waiting for balls to come home after one |
