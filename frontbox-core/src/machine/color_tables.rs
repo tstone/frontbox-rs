@@ -9,39 +9,36 @@ use crate::prelude::*;
 /// it's sent to each kind of RGB light on the board. Entries are in a fixed order, by kind of light then color, so when
 /// a correction changes only the entries' colors do. An LED set to an entry changes with it, without being sent again.
 ///
-/// It's unknown whether a board's breakouts share its table, so each breakout with RGB lights is sent the board's.
+/// A board has one table, shared by its breakouts.
 #[derive(Default)]
 pub(crate) struct ColorTables {
   colors: Vec<Rgb>,
+  /// By board address
   boards: HashMap<u8, BoardTable>,
 }
 
 impl ColorTables {
-  /// Fill the tables with `colors`, in place of any before. Returns the entries to send.
+  /// Fill the tables with `colors`, in place of any before. Returns the entries to send, by board address.
   pub fn use_colors(
     &mut self,
     colors: Vec<Rgb>,
     lights: &LightLookup,
     config: &ConfigCollection,
-  ) -> Vec<(ExpAddress, u8, Rgb)> {
+  ) -> Vec<(u8, u8, Rgb)> {
     self.colors = colors;
     self.refresh(lights, config)
   }
 
-  /// Work out each entry's color again, as corrections may have changed. Returns the entries whose color changed.
-  pub fn refresh(
-    &mut self,
-    lights: &LightLookup,
-    config: &ConfigCollection,
-  ) -> Vec<(ExpAddress, u8, Rgb)> {
+  /// Work out each entry's color again, as corrections may have changed. Returns the entries whose color changed, by
+  /// board address.
+  pub fn refresh(&mut self, lights: &LightLookup, config: &ConfigCollection) -> Vec<(u8, u8, Rgb)> {
     if self.colors.is_empty() {
       return Vec::new();
     }
     let corrections = lights.resolve_corrections(config);
     let mut changed = Vec::new();
-    for (board_address, board) in lights.rgb_outputs_by_board() {
-      let entries: Vec<Rgb> = board
-        .outputs
+    for (board_address, outputs) in lights.rgb_outputs_by_board() {
+      let entries: Vec<Rgb> = outputs
         .iter()
         .flat_map(|output| {
           self
@@ -51,11 +48,11 @@ impl ColorTables {
         })
         .take(TABLE_SIZE)
         .collect();
-      if board.outputs.len() * self.colors.len() > TABLE_SIZE {
+      if outputs.len() * self.colors.len() > TABLE_SIZE {
         log::warn!(
           target: "frontbox::machine",
           "Board {board_address:X} has {} kinds of RGB light, which with {} colors don't fit in its color table of {TABLE_SIZE}. Some are left out.",
-          board.outputs.len(),
+          outputs.len(),
           self.colors.len(),
         );
       }
@@ -63,9 +60,7 @@ impl ColorTables {
       let prior = self.boards.get(&board_address).map(|table| &table.entries);
       for (entry, color) in entries.iter().enumerate() {
         if prior.and_then(|prior| prior.get(entry)) != Some(color) {
-          for address in &board.addresses {
-            changed.push((*address, entry as u8, *color));
-          }
+          changed.push((board_address, entry as u8, *color));
         }
       }
 
@@ -73,41 +68,31 @@ impl ColorTables {
       for (entry, color) in entries.iter().enumerate() {
         by_color.entry(*color).or_insert(entry as u8);
       }
-      self.boards.insert(
-        board_address,
-        BoardTable {
-          addresses: board.addresses,
-          entries,
-          by_color,
-        },
-      );
+      self
+        .boards
+        .insert(board_address, BoardTable { entries, by_color });
     }
     changed
   }
 
-  /// Every entry, to send again after the boards reset
-  pub fn entries(&self) -> Vec<(ExpAddress, u8, Rgb)> {
+  /// Every entry, by board address, to send again after the boards reset
+  pub fn entries(&self) -> Vec<(u8, u8, Rgb)> {
     self
       .boards
-      .values()
-      .flat_map(|table| {
-        table.addresses.iter().flat_map(|address| {
-          table
-            .entries
-            .iter()
-            .enumerate()
-            .map(|(entry, color)| (*address, entry as u8, *color))
-        })
+      .iter()
+      .flat_map(|(board_address, table)| {
+        table
+          .entries
+          .iter()
+          .enumerate()
+          .map(|(entry, color)| (*board_address, entry as u8, *color))
       })
       .collect()
   }
 
-  /// The entry with `color`, as it's sent, in the table at `address`
+  /// The entry with `color`, as it's sent, in the table of the board `address` is on
   pub fn entry(&self, address: ExpAddress, color: Rgb) -> Option<u8> {
     let table = self.boards.get(&address.board_address)?;
-    if !table.addresses.contains(&address) {
-      return None;
-    }
     table.by_color.get(&color).copied()
   }
 }
@@ -117,8 +102,6 @@ const TABLE_SIZE: usize = 256;
 
 /// A board's color table
 struct BoardTable {
-  /// The breakouts it's sent to: those with RGB lights
-  addresses: Vec<ExpAddress>,
   /// Each entry's color, as sent
   entries: Vec<Rgb>,
   /// The first entry with each color
@@ -303,9 +286,12 @@ mod tests {
     s.disconnect_machine();
 
     s.reconnect_machine();
-    assert_eq!(s.hardware().color_table_entry(plain.exp, 0), Some(RED));
     assert_eq!(
-      s.hardware().color_table_entry(plain.exp, 3),
+      s.hardware().color_table_entry(plain.exp.board_address, 0),
+      Some(RED)
+    );
+    assert_eq!(
+      s.hardware().color_table_entry(plain.exp.board_address, 3),
       Some(Rgb::new(128, 255, 255))
     );
   }

@@ -383,9 +383,9 @@ impl MachineSystem {
     self.send_color_table_entries(changed);
   }
 
-  fn send_color_table_entries(&self, entries: Vec<(ExpAddress, u8, Rgb)>) {
-    for (address, entry, color) in entries {
-      self.dispatch_exp(SetColorTableCommand::new(address, entry, color));
+  fn send_color_table_entries(&self, entries: Vec<(u8, u8, Rgb)>) {
+    for (board_address, entry, color) in entries {
+      self.dispatch_exp(SetColorTableCommand::new(board_address, entry, color));
     }
   }
 

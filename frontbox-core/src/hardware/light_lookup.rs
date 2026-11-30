@@ -240,20 +240,17 @@ impl LightLookup {
 
   /// Each board, by its address, with the ways its RGB lights' colors are sent: one of each, in the order of the LEDs
   /// first sent that way. Single-channel lights are left out, as an address they share shows a mix of brightnesses.
-  pub(crate) fn rgb_outputs_by_board(&self) -> BTreeMap<u8, BoardOutputs> {
-    let mut boards: BTreeMap<u8, BoardOutputs> = BTreeMap::new();
+  pub(crate) fn rgb_outputs_by_board(&self) -> BTreeMap<u8, Vec<LedOutput>> {
+    let mut boards: BTreeMap<u8, Vec<LedOutput>> = BTreeMap::new();
     let rgb = self
       .outputs
       .iter()
       .filter(|(_, output)| output.is_rgb())
       .sorted_by_key(|(key, _)| **key);
     for ((address, _), output) in rgb {
-      let board = boards.entry(address.board_address).or_default();
-      if !board.addresses.contains(address) {
-        board.addresses.push(*address);
-      }
-      if !board.outputs.contains(output) {
-        board.outputs.push(*output);
+      let outputs = boards.entry(address.board_address).or_default();
+      if !outputs.contains(output) {
+        outputs.push(*output);
       }
     }
     boards
@@ -401,13 +398,6 @@ impl LedOutput {
   fn is_rgb(&self) -> bool {
     self.channels.iter().all(|channel| channel.gain)
   }
-}
-
-/// A board's breakouts with RGB lights, and the ways their colors are sent. See [`LightLookup::rgb_outputs_by_board`].
-#[derive(Debug, Default)]
-pub(crate) struct BoardOutputs {
-  pub addresses: Vec<ExpAddress>,
-  pub outputs: Vec<LedOutput>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -27,8 +27,9 @@ pub struct VirtualHardware {
   driver_ids: HashMap<&'static str, usize>,
   triggers: DriverTriggers,
   watchdog_enabled: bool,
-  /// The color table entries set on each board (RT). A board starts with FAST's standard palette, which isn't modelled.
-  color_tables: HashMap<ExpAddress, HashMap<u8, Rgb>>,
+  /// The color table entries set on each board (RT), by board address, as its breakouts share one. A board starts with
+  /// FAST's standard palette, which isn't modelled.
+  color_tables: HashMap<u8, HashMap<u8, Rgb>>,
   /// What each LED was last set to by RD, RC, or RB, by its board's breakout and index
   leds: HashMap<(ExpAddress, u8), VirtualLed>,
   /// The color each breakout's LEDs were set to by RA, which names no LEDs, for those not set since
@@ -115,8 +116,8 @@ impl VirtualHardware {
   }
 
   /// The color an entry of a board's color table was set to, or `None` if it hasn't been set since the board came up
-  pub fn color_table_entry(&self, address: ExpAddress, entry: u8) -> Option<Rgb> {
-    self.color_tables.get(&address)?.get(&entry).copied()
+  pub fn color_table_entry(&self, board_address: u8, entry: u8) -> Option<Rgb> {
+    self.color_tables.get(&board_address)?.get(&entry).copied()
   }
 
   /// What the LED at `index` on a board's breakout was last set to, or `None` if it hasn't been since the board came up
@@ -133,7 +134,7 @@ impl VirtualHardware {
   pub fn led_color(&self, address: ExpAddress, index: u8) -> Option<Rgb> {
     match self.led(address, index)? {
       VirtualLed::Color(color) => Some(color),
-      VirtualLed::Entry(entry) => self.color_table_entry(address, entry),
+      VirtualLed::Entry(entry) => self.color_table_entry(address.board_address, entry),
     }
   }
 
@@ -215,7 +216,7 @@ impl VirtualHardware {
     if let Some(set) = command.downcast_ref::<SetColorTableCommand>() {
       self
         .color_tables
-        .entry(set.address())
+        .entry(set.board_address())
         .or_default()
         .insert(set.entry(), set.color());
     } else if let Some(set) = command.downcast_ref::<SetLedsBinaryCommand>() {
