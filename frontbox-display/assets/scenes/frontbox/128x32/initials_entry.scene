@@ -25,7 +25,7 @@ Scene(
       layer: (
         name: "Player",
         fill: (
-          base: Solid(Fixed(255, 230, 120, 255)),
+          base: Solid(Fixed(247, 201, 62, 255)),
         ),
         region: (
           transform: [
@@ -101,7 +101,7 @@ Scene(
         name: "Letter 1 cursor",
         visible: Variable("letter_1_current"),
         fill: (
-          base: Solid(Fixed(255, 230, 120, 255)),
+          base: Solid(Fixed(247, 201, 62, 255)),
         ),
         region: (
           transform: [
@@ -145,7 +145,7 @@ Scene(
         name: "Letter 2 cursor",
         visible: Variable("letter_2_current"),
         fill: (
-          base: Solid(Fixed(255, 230, 120, 255)),
+          base: Solid(Fixed(247, 201, 62, 255)),
         ),
         region: (
           transform: [
@@ -189,7 +189,7 @@ Scene(
         name: "Letter 3 cursor",
         visible: Variable("letter_3_current"),
         fill: (
-          base: Solid(Fixed(255, 230, 120, 255)),
+          base: Solid(Fixed(247, 201, 62, 255)),
         ),
         region: (
           transform: [

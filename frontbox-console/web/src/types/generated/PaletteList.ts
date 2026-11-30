@@ -2,7 +2,7 @@
 import type { PaletteInfo } from "./PaletteInfo";
 
 /**
- * The palettes an editor can offer: the game's own, those in its content folder, and those frontbox comes with
+ * The palettes an editor can offer: the game's, and the others in its content folder
  */
 export type PaletteList = { 
 /**
@@ -10,6 +10,6 @@ export type PaletteList = {
  */
 game: string, 
 /**
- * The palette to suggest to a game without one
+ * Whether the game's palette is one its code added, such as the one frontbox comes with, rather than its file
  */
-suggested: string, palettes: Array<PaletteInfo>, };
+game_from_code: boolean, palettes: Array<PaletteInfo>, };

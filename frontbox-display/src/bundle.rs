@@ -1,7 +1,7 @@
 use frontbox_core::prelude::*;
-use frontbox_scene::{Fonts, Palettes, Scenes, Sounds};
+use frontbox_scene::{Fonts, GAME_PALETTE, Palettes, Scenes, Sounds};
 
-use crate::{bundled_fonts, bundled_palettes, bundled_scenes, bundled_sounds};
+use crate::{bundled_fonts, bundled_scenes, bundled_sounds};
 
 /// Adds the fonts, sounds, scenes, and palettes this crate comes with to an app's resources. An app that uses any of
 /// them calls this once while it's built:
@@ -13,8 +13,8 @@ use crate::{bundled_fonts, bundled_palettes, bundled_scenes, bundled_sounds};
 ///   in, as `frontbox/<size>/...`
 /// - The scenes frontbox-pinball plays at a moment (the activity menu opening), as `frontbox/moments/...`. Each only
 ///   plays a sound, so they suit any display.
-/// - Palettes to start from, as `frontbox/palettes/<name>.hex` ([`bundled_palettes`](crate::bundled_palettes)). The
-///   scene editor lists them with the game's own.
+/// - The game's palette, `palette.hex`, as Jehkoba32 by Jehkoba (from Lospec): saturated colors all around the hue
+///   circle, which suit LEDs, with a ramp of dark blues for the DMD. A game's own `palette.hex` replaces it.
 ///
 /// ```rust
 /// # use frontbox_core::prelude::*;
@@ -34,11 +34,13 @@ pub fn add_bundle(resources: &mut Resources) {
   for (name, source) in bundled_scenes::scenes() {
     resources.add::<Scenes>(name, source.into());
   }
-  for (name, file) in bundled_palettes::palettes() {
-    let colors = Palettes::load(name, file.into()).expect("a bundled palette reads");
-    resources.add::<Palettes>(name, colors);
-  }
+  let palette =
+    Palettes::load(GAME_PALETTE, DEFAULT_PALETTE.into()).expect("the default palette reads");
+  resources.add::<Palettes>(GAME_PALETTE, palette);
 }
+
+/// The game's palette until its content folder has its own
+const DEFAULT_PALETTE: &str = include_str!("../assets/palettes/jehkoba32.hex");
 
 /// What to add to an error about scene `name` that couldn't be opened, for one that [`add_bundle`] would have added
 pub fn bundle_hint(name: &str) -> &'static str {

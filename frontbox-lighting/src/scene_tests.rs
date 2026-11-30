@@ -171,7 +171,7 @@ fn gradient_runs_along_the_lights() {
     played(&context, &addresses, scene),
     vec![
       Some(Rgba::red()),
-      Some(Rgba([127, 0, 128, 255])),
+      Some(Rgba([114, 86, 155, 255])),
       Some(Rgba::blue())
     ]
   );
@@ -323,7 +323,7 @@ fn colors_come_from_where_lights_are_not_their_order() {
     vec![
       Some(Rgba::blue()),
       Some(Rgba::red()),
-      Some(Rgba([127, 0, 128, 255]))
+      Some(Rgba([114, 86, 155, 255]))
     ]
   );
 }
@@ -541,7 +541,7 @@ fn each_layer_is_measured_against_its_own_plane() {
   ]);
   assert_eq!(
     played(&context, &addresses, scene),
-    vec![Some(Rgba([127, 0, 128, 255])), Some(Rgba::blue())]
+    vec![Some(Rgba([114, 86, 155, 255])), Some(Rgba::blue())]
   );
 }
 

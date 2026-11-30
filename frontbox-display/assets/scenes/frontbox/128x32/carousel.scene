@@ -24,7 +24,7 @@ Scene(
       layer: (
         name: "Page",
         fill: (
-          base: Solid(Fixed(40, 40, 40, 255)),
+          base: Solid(Fixed(28, 40, 77, 255)),
         ),
         region: (
           transform: [
@@ -43,7 +43,7 @@ Scene(
         name: "Left Arrow",
         visible: Variable("arrows"),
         fill: (
-          base: Solid(Fixed(120, 120, 120, 255)),
+          base: Solid(Fixed(77, 122, 153, 255)),
         ),
         region: (
           transform: [
@@ -65,7 +65,7 @@ Scene(
         name: "Right Arrow",
         visible: Variable("arrows"),
         fill: (
-          base: Solid(Fixed(120, 120, 120, 255)),
+          base: Solid(Fixed(77, 122, 153, 255)),
         ),
         region: (
           transform: [

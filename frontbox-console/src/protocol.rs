@@ -535,13 +535,13 @@ pub struct SceneSize {
   pub height: usize,
 }
 
-/// The palettes an editor can offer: the game's own, those in its content folder, and those frontbox comes with
+/// The palettes an editor can offer: the game's, and the others in its content folder
 #[derive(Clone, serde::Serialize, TS)]
 pub struct PaletteList {
   /// The name of the game's palette, which is among `palettes` once it has one
   pub game: String,
-  /// The palette to suggest to a game without one
-  pub suggested: String,
+  /// Whether the game's palette is one its code added, such as the one frontbox comes with, rather than its file
+  pub game_from_code: bool,
   pub palettes: Vec<PaletteInfo>,
 }
 

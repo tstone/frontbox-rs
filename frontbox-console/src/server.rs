@@ -6,7 +6,6 @@ use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::get;
 use frontbox_core::prelude::{Found, Resource, ResourceError, Resources};
-use frontbox_display::bundled_palettes::DEFAULT_PALETTE;
 use frontbox_gfx::scene::{GeneratorFrame, GeneratorSetting, ImageGenerator, ShapeGenerator};
 use frontbox_scene::{
   Fonts, GAME_PALETTE, ImageGenerators, Images, Palettes, Scenes, ShapeGenerators, Sounds,
@@ -548,7 +547,10 @@ async fn content_palettes(State(hub): State<ConsoleHub>) -> Response {
     };
     PaletteList {
       game: GAME_PALETTE.into(),
-      suggested: DEFAULT_PALETTE.into(),
+      game_from_code: matches!(
+        resources.find::<Palettes>(GAME_PALETTE),
+        Ok(Found::Added(_))
+      ),
       palettes: resources
         .names::<Palettes>()
         .into_iter()

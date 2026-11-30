@@ -31,7 +31,7 @@ export function gamePalette(): string[] | null {
   return game && game.colors.length > 0 ? game.colors.map((hex) => `#${hex}`) : null
 }
 
-/** What a color picker offers: the game's palette, or the named colors for a game without one */
+/** What a color picker offers: the game's palette, or the named colors for an app without one (one without frontbox_display's bundle) */
 export function pickerSwatches(): { name: string; hex: string }[] {
   return gamePalette()?.map((hex) => ({ name: hex, hex })) ?? NAMED_COLORS.map(({ name, hex }) => ({ name, hex }))
 }

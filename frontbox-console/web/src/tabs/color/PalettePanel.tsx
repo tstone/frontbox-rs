@@ -49,8 +49,10 @@ export default function PalettePanel() {
   const game = () => palettes()?.game ?? ''
   const hasGamePalette = () => palettes()?.palettes.some((palette) => palette.name === game() && !palette.error) ?? false
   const all = () => [...tried(), ...(palettes()?.palettes ?? [])]
-  /** The palette shown: the one chosen, or else the game's, or else the one suggested */
-  const selectedName = () => chosen() ?? (hasGamePalette() ? game() : (palettes()?.suggested ?? ''))
+  /** The game's palette is the one frontbox comes with, as it has no palette.hex of its own */
+  const gameFromCode = () => palettes()?.game_from_code ?? false
+  /** The palette shown: the one chosen, or else the game's */
+  const selectedName = () => chosen() ?? game()
   const selected = createMemo(() => all().find((palette) => palette.name === selectedName()))
   const trying = () => selectedName().startsWith(LOSPEC)
   const colors = createMemo(() => (selected()?.colors ?? []).map(fromHex))
@@ -103,7 +105,7 @@ export default function PalettePanel() {
     })
   const removeFromGame = () =>
     attempt(async () => {
-      if (!confirm('Remove the game’s palette? The color picker goes back to the named colors.')) return
+      if (!confirm('Remove the game’s palette.hex? It goes back to the default palette.')) return
       await deletePalette(game())
       setChosen(null)
     })
@@ -125,7 +127,7 @@ export default function PalettePanel() {
             value={selectedName()}
             onChange={(e) => choose(e.currentTarget.value)}
           >
-            <For each={all()}>{(palette) => <option value={palette.name}>{paletteLabel(palette, game())}</option>}</For>
+            <For each={all()}>{(palette) => <option value={palette.name}>{paletteLabel(palette, game(), gameFromCode())}</option>}</For>
           </select>
           <span class="muted">
             {colors().length} colors
@@ -141,9 +143,9 @@ export default function PalettePanel() {
               Use for this game
             </button>
           </Show>
-          <Show when={selectedName() === game() && hasGamePalette()}>
+          <Show when={selectedName() === game() && hasGamePalette() && !gameFromCode()}>
             <button type="button" onClick={removeFromGame}>
-              Remove the game’s palette
+              Go back to the default
             </button>
           </Show>
         </div>
@@ -234,8 +236,10 @@ export default function PalettePanel() {
       <section class="palette-section">
         <h3 class="pane-title">The game’s palette</h3>
         <p class="hint">
-          <span class="mono">{game()}</span>, which the scene editor’s color picker offers. Without one, it offers the named
-          colors.
+          What the scene editor’s color picker offers.{' '}
+          {gameFromCode()
+            ? 'The game has no palette.hex, so it’s the default, Jehkoba32.'
+            : 'From the game’s palette.hex.'}
         </p>
         <Show when={machine.configs[FORCE_PALETTE]}>
           {(config) => (
@@ -405,12 +409,11 @@ function AddPalette(props: {
   )
 }
 
-function paletteLabel(palette: PaletteInfo, game: string): string {
-  if (palette.name === game) return `This game’s palette (${palette.colors.length})`
+function paletteLabel(palette: PaletteInfo, game: string, gameFromCode: boolean): string {
   const count = palette.colors.length
+  if (palette.name === game) return gameFromCode ? `This game’s palette: ${palette.title ?? 'the default'} (${count})` : `This game’s palette (${count})`
   if (palette.name.startsWith(LOSPEC)) return `${palette.title ?? palette.name.slice(LOSPEC.length)} (${count}, from Lospec, not saved)`
   const name = palette.name.replace(/\.hex$/, '')
-  if (name.startsWith('frontbox/palettes/')) return `${palette.title ?? name.slice('frontbox/palettes/'.length)} (${count}, comes with frontbox)`
   return palette.title ? `${palette.title} (${count}, ${name})` : `${name} (${count})`
 }
 

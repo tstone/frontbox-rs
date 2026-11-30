@@ -18,7 +18,7 @@ Scene(
       layer: (
         name: "Bar",
         fill: (
-          base: Solid(Fixed(39, 40, 34, 255)),
+          base: Solid(Fixed(28, 40, 77, 255)),
         ),
         region: (
           transform: [
@@ -36,7 +36,7 @@ Scene(
       layer: (
         name: "Label",
         fill: (
-          base: Solid(Fixed(217, 217, 217, 255)),
+          base: Solid(Fixed(163, 204, 217, 255)),
         ),
         region: (
           transform: [
@@ -62,7 +62,7 @@ Scene(
       layer: (
         name: "Question",
         fill: (
-          base: Solid(Fixed(255, 255, 77, 255)),
+          base: Solid(Fixed(247, 201, 62, 255)),
         ),
         region: (
           transform: [
@@ -87,7 +87,7 @@ Scene(
       layer: (
         name: "Buttons",
         fill: (
-          base: Solid(Fixed(240, 250, 255, 255)),
+          base: Solid(Fixed(255, 255, 255, 255)),
         ),
         region: (
           transform: [
