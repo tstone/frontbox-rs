@@ -29,6 +29,8 @@ pub struct MachineSystem {
   color_tables: ColorTables,
   /// Running time not yet counted toward `MINUTES_ON`
   uncounted: Duration,
+  /// TEMPORARY: what the color table saves on the EXP bus, logged every `ColorTableStats::EVERY`
+  color_table_stats: ColorTableStats,
   /// Cleared once the machine reports it lost its connection to the hardware
   connected: bool,
 }
@@ -46,6 +48,7 @@ impl MachineSystem {
       triggers: DriverTriggers::default(),
       color_tables: ColorTables::default(),
       uncounted: Duration::ZERO,
+      color_table_stats: ColorTableStats::default(),
       connected: true,
     }
   }
@@ -301,7 +304,7 @@ impl MachineSystem {
 
   /// Set the color of each LED, already in its channel order. LEDs whose color is in their board's color table are set
   /// to its entry in one command (RC), and the rest by color in another (RD).
-  pub(crate) fn set_leds(&self, address: ExpAddress, led_states: Vec<(u8, Rgb)>) {
+  pub(crate) fn set_leds(&mut self, address: ExpAddress, led_states: Vec<(u8, Rgb)>) {
     if cfg!(debug_assertions) {
       self
         .app_sender
@@ -313,6 +316,12 @@ impl MachineSystem {
         .ok();
     }
 
+    // TEMPORARY: measuring the color table, see `ColorTableStats`
+    self.color_table_stats.without_table_bytes +=
+      SetLedsBinaryCommand::new(address, led_states.clone())
+        .to_bytes()
+        .len();
+
     let mut from_table = Vec::new();
     let mut by_color = Vec::new();
     for (index, color) in led_states {
@@ -322,10 +331,16 @@ impl MachineSystem {
       }
     }
     if !from_table.is_empty() {
-      self.dispatch_exp(SetLedsFromTableBinaryCommand::new(address, from_table));
+      let command = SetLedsFromTableBinaryCommand::new(address, from_table.clone());
+      self.color_table_stats.by_entry += from_table.len();
+      self.color_table_stats.sent_bytes += command.to_bytes().len();
+      self.dispatch_exp(command);
     }
     if !by_color.is_empty() {
-      self.dispatch_exp(SetLedsBinaryCommand::new(address, by_color));
+      let command = SetLedsBinaryCommand::new(address, by_color.clone());
+      self.color_table_stats.by_color += by_color.len();
+      self.color_table_stats.sent_bytes += command.to_bytes().len();
+      self.dispatch_exp(command);
     }
   }
 
@@ -458,6 +473,7 @@ impl System for MachineSystem {
       self.uncounted -= MINUTE;
       ctx.metrics.inc(&MINUTES_ON);
     }
+    self.color_table_stats.tick(delta);
   }
 
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
@@ -497,6 +513,44 @@ impl System for MachineSystem {
         })
         .ok();
     }
+  }
+}
+
+/// TEMPORARY, for measuring the color table on the machine; revert before merging. The LEDs `set_leds` sent by table
+/// entry (RC) and by color (RD), and the bytes that took next to the bytes the same LEDs cost as RD alone.
+#[derive(Default)]
+struct ColorTableStats {
+  by_entry: usize,
+  by_color: usize,
+  sent_bytes: usize,
+  without_table_bytes: usize,
+  elapsed: Duration,
+}
+
+impl ColorTableStats {
+  /// How often it's logged
+  const EVERY: Duration = Duration::from_secs(10);
+
+  /// Count time passing, and log and start over every `EVERY` if any LEDs were sent
+  fn tick(&mut self, delta: Duration) {
+    self.elapsed += delta;
+    if self.elapsed < Self::EVERY {
+      return;
+    }
+    let leds = self.by_entry + self.by_color;
+    if leds > 0 {
+      let seconds = self.elapsed.as_secs_f64();
+      log::info!(
+        target: "frontbox::machine::color_table",
+        "🎨 {leds} LEDs in {seconds:.1}s, {:.0}% by entry. {} bytes ({:.0}/s), {} without the table: {:.0}% saved",
+        100.0 * self.by_entry as f64 / leds as f64,
+        self.sent_bytes,
+        self.sent_bytes as f64 / seconds,
+        self.without_table_bytes,
+        100.0 * (1.0 - self.sent_bytes as f64 / self.without_table_bytes as f64),
+      );
+    }
+    *self = Self::default();
   }
 }
 
