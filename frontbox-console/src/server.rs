@@ -8,11 +8,12 @@ use axum::routing::get;
 use frontbox_core::prelude::{Found, Resource, ResourceError, Resources};
 use frontbox_gfx::scene::{GeneratorFrame, GeneratorSetting, ImageGenerator, ShapeGenerator};
 use frontbox_scene::{
-  Fonts, GAME_PALETTE, ImageGenerators, Images, Palettes, Scenes, ShapeGenerators, Sounds,
+  Fonts, GAME_PALETTE, ImageGenerators, Images, Palette, Palettes, Scenes, ShapeGenerators, Sounds,
 };
 use rust_embed::RustEmbed;
 use std::collections::HashSet;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::console_hub::{ConsoleHub, Subscription};
@@ -84,7 +85,7 @@ async fn ws_handler(ws: WebSocketUpgrade, State(hub): State<ConsoleHub>) -> Resp
 
 async fn client_session(mut socket: WebSocket, hub: ConsoleHub) {
   // outlives resyncs; dropped when the session ends for any reason
-  let mut held = HeldSwitches::new(hub.clone());
+  let mut held = HeldByClient::new(hub.clone());
   // a clip takes a while, and the session carries on in the meantime rather than waiting on it
   let (clip_sender, mut clips) = tokio::sync::mpsc::channel(1);
   'resync: loop {
@@ -655,18 +656,20 @@ async fn static_handler(uri: Uri) -> Response {
   }
 }
 
-/// Switches a client has set away from their initial state (open for a switch with none). When its session ends
-/// they're put back, so a closed tab can't leave a switch held in the game.
-struct HeldSwitches {
+/// Switches a client has set away from their initial state (open for a switch with none), and whether it's trying a
+/// palette. When its session ends they're put back, so a closed tab can't leave a switch held or a palette forced.
+struct HeldByClient {
   hub: ConsoleHub,
   held: HashSet<usize>,
+  trying_palette: bool,
 }
 
-impl HeldSwitches {
+impl HeldByClient {
   fn new(hub: ConsoleHub) -> Self {
     Self {
       hub,
       held: HashSet::new(),
+      trying_palette: false,
     }
   }
 
@@ -690,6 +693,10 @@ impl HeldSwitches {
         length,
       } => self.hub.play_sound(sound, volume, skip, length),
       ClientMessage::ClearMachinePreview => self.hub.clear_machine_preview(),
+      ClientMessage::TryPalette { colors } => {
+        self.trying_palette = colors.is_some();
+        try_hex_palette(colors);
+      }
       // replied to by the session, which has the socket
       ClientMessage::QueryMetrics
       | ClientMessage::ShowOnMachine { .. }
@@ -699,12 +706,33 @@ impl HeldSwitches {
   }
 }
 
-impl Drop for HeldSwitches {
+impl Drop for HeldByClient {
   fn drop(&mut self) {
     for switch_id in self.held.drain() {
       self
         .hub
         .set_switch(switch_id, self.hub.initially_closed(switch_id));
+    }
+    if self.trying_palette {
+      frontbox_scene::try_palette(None);
+    }
+  }
+}
+
+/// Forces `colors`, each `rrggbb`, in place of the game's palette, or the game's again with none
+fn try_hex_palette(colors: Option<Vec<String>>) {
+  let palette = colors
+    .map(|colors| {
+      Palette::parse(&colors.join(
+        "
+",
+      ))
+    })
+    .transpose();
+  match palette {
+    Ok(palette) => frontbox_scene::try_palette(palette.map(Arc::new)),
+    Err(error) => {
+      log::warn!(target: "frontbox::palette", "🎨 The palette tried can't be forced: {error}")
     }
   }
 }

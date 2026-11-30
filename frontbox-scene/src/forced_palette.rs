@@ -1,6 +1,7 @@
 //! Forcing the game's palette onto the machine: each color sent is changed to the nearest color on the palette
 
-use std::sync::{Arc, LazyLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use frontbox_core::prelude::*;
@@ -18,6 +19,13 @@ pub static FORCE_PALETTE: LazyLock<Config<ForcePalette>> = LazyLock::new(|| {
   )
   .key("force_palette")
 });
+
+/// Forces `palette` in place of the game's, or the game's again with `None`, without changing any file. The console's
+/// Palette tab uses it for the palette being looked at. Outputs take it up as they're next drawn.
+pub fn try_palette(palette: Option<Arc<Palette>>) {
+  *TRIED.lock().unwrap() = palette;
+  TRIED_CHANGES.fetch_add(1, Ordering::Relaxed);
+}
 
 /// The outputs the game's palette is forced on. See [`FORCE_PALETTE`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +77,8 @@ pub struct ForcedPalette {
   read_at: Option<Instant>,
   /// Why the file didn't read last time, so it's logged once rather than every second
   failure: Option<String>,
+  /// `TRIED_CHANGES` when it was last read, so a palette being tried shows at once
+  tried_changes: u64,
 }
 
 impl ForcedPalette {
@@ -84,11 +94,16 @@ impl ForcedPalette {
       self.failure = None;
       return self.snap.take().is_some();
     }
-    if self.read_at.is_some_and(|at| at.elapsed() < READ_EVERY) {
+    let tried_changes = TRIED_CHANGES.load(Ordering::Relaxed);
+    if self.tried_changes == tried_changes
+      && self.read_at.is_some_and(|at| at.elapsed() < READ_EVERY)
+    {
       return false;
     }
     self.read_at = Some(Instant::now());
-    let palette = match resources.get::<Palettes>(GAME_PALETTE) {
+    self.tried_changes = tried_changes;
+    let tried = TRIED.lock().unwrap().clone();
+    let palette = match tried.map_or_else(|| resources.get::<Palettes>(GAME_PALETTE), Ok) {
       Ok(palette) => {
         self.failure = None;
         Some(palette)
@@ -186,6 +201,11 @@ impl PaletteSnap {
 
 const READ_EVERY: Duration = Duration::from_secs(1);
 
+/// The palette forced in place of the game's. See [`try_palette`].
+static TRIED: Mutex<Option<Arc<Palette>>> = Mutex::new(None);
+/// Counts each [`try_palette`]
+static TRIED_CHANGES: AtomicU64 = AtomicU64::new(0);
+
 const BLACK: [u8; 3] = [0, 0, 0];
 const WHITE: [u8; 3] = [255, 255, 255];
 
@@ -275,6 +295,13 @@ mod tests {
     assert_eq!(forced.snap().unwrap().snap([200, 0, 10]), [255, 0, 0]);
     forced.read_at = None;
     assert!(!forced.refresh(true, &resources), "the same palette");
+
+    try_palette(Some(Arc::new(Palette::parse("00ff00\n").unwrap())));
+    assert!(forced.refresh(true, &resources), "one being tried, at once");
+    assert_eq!(forced.snap().unwrap().snap([10, 200, 10]), [0, 255, 0]);
+    try_palette(None);
+    assert!(forced.refresh(true, &resources), "the game's again");
+    assert_eq!(forced.snap().unwrap().snap([200, 0, 10]), [255, 0, 0]);
 
     assert!(forced.refresh(false, &resources));
     assert!(forced.snap().is_none());

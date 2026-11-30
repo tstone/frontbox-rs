@@ -493,6 +493,9 @@ pub enum ClientMessage {
   },
   /// Take the scene shown with `ShowOnMachine` off the machine
   ClearMachinePreview,
+  /// Force these colors, each `rrggbb`, in place of the game's palette while `FORCE_PALETTE` is on, or the game's
+  /// palette again with none. Nothing is saved.
+  TryPalette { colors: Option<Vec<String>> },
   /// Play a sound from the content folder on the machine, as a scene preview reaches the start of one of its sounds. Nothing plays if
   /// the app has no sound system.
   PlaySound {

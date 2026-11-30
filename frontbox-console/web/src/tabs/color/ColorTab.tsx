@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js'
+import { createEffect, createMemo, createSignal, For, Show } from 'solid-js'
 import { setConfigInt, stepConfig } from '../../state/configControl'
 import { machine, sendToMachine } from '../../state/console'
 import { machinePreviewAvailable, machinePreviewRunning, setMachinePreview, showOnMachine } from '../../state/machinePreview'
@@ -8,6 +8,7 @@ import { NAMED_COLORS } from '../../types/generated/namedColors'
 import { ConfigControl } from '../config/ConfigTab'
 import '../config/ConfigTab.css'
 import './ColorTab.css'
+import { HoldButton } from './HoldButton'
 import PalettePanel from './PalettePanel'
 
 /** `COLOR_CORRECTION` in `frontbox-core/src/hardware/color_correction.rs` */
@@ -328,46 +329,18 @@ function Tuning() {
 
 /** Turns every correction off while held, for comparing with and without. The machine turns them back on at boot. */
 function CompareButton() {
-  const [held, setHeld] = createSignal(false)
   const available = () => CORRECTION_TOGGLE in machine.configs
-  const set = (on: boolean) => {
-    if (!available()) return
-    sendToMachine({ type: 'SetConfig', key: CORRECTION_TOGGLE, value: { Bool: on } })
-  }
-  const press = () => {
-    if (held()) return
-    setHeld(true)
-    set(false)
-  }
-  const release = () => {
-    if (!held()) return
-    setHeld(false)
-    set(true)
-  }
-  onCleanup(release)
+  const set = (on: boolean) => sendToMachine({ type: 'SetConfig', key: CORRECTION_TOGGLE, value: { Bool: on } })
 
   return (
-    <button
-      type="button"
-      class="compare"
-      classList={{ active: held() }}
+    <HoldButton
       disabled={!available()}
       title="Hold to see every output uncorrected"
-      onPointerDown={(e) => {
-        // a finger that drifts off the button while held doesn't let go of it
-        e.currentTarget.setPointerCapture(e.pointerId)
-        press()
-      }}
-      onPointerUp={release}
-      onPointerCancel={release}
-      onLostPointerCapture={release}
-      // a long press on a phone would otherwise open a menu
-      onContextMenu={(e) => e.preventDefault()}
-      onKeyDown={(e) => e.key === ' ' && !e.repeat && press()}
-      onKeyUp={(e) => e.key === ' ' && release()}
+      onPress={() => set(false)}
+      onRelease={() => set(true)}
     >
-      {held() ? 'Uncorrected' : 'Hold to compare'}
-    </button>
+      {(held) => (held ? 'Uncorrected' : 'Hold to compare')}
+    </HoldButton>
   )
 }
 

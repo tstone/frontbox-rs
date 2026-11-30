@@ -1,5 +1,5 @@
-import { createEffect, createMemo, createSignal, For, onMount, Show } from 'solid-js'
-import { machine } from '../../state/console'
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
+import { machine, sendToMachine } from '../../state/console'
 import { machinePreviewAvailable, machinePreviewRunning, setMachinePreview, showOnMachine } from '../../state/machinePreview'
 import {
   deletePalette,
@@ -16,7 +16,9 @@ import {
 } from '../../state/palettes'
 import type { DisplayView } from '../../types/generated/DisplayView'
 import type { PaletteInfo } from '../../types/generated/PaletteInfo'
+import type { ConfigDomainValue } from '../../types/generated/ConfigDomainValue'
 import { ConfigControl } from '../config/ConfigTab'
+import { HoldButton } from './HoldButton'
 import './PalettePanel.css'
 
 /** `FORCE_PALETTE`'s key, in `frontbox-scene/src/forced_palette.rs` */
@@ -109,6 +111,13 @@ export default function PalettePanel() {
       await deletePalette(game())
       setChosen(null)
     })
+
+  // the machine forces the palette shown, while it isn't the game's
+  const tryingOnMachine = createMemo(() =>
+    machine.connection === 'connected' && selected() && selectedName() !== game() && !selected()?.error ? selected()!.colors : null,
+  )
+  createEffect(() => sendToMachine({ type: 'TryPalette', colors: tryingOnMachine() }))
+  onCleanup(() => sendToMachine({ type: 'TryPalette', colors: null }))
 
   createEffect(() => {
     const lit = current()
@@ -246,14 +255,40 @@ export default function PalettePanel() {
             <div class="palette-row">
               <span>Force on the machine</span>
               <ConfigControl config={config()} />
+              <CompareButton />
             </div>
           )}
         </Show>
-        <p class="hint">Forcing shows every color as its nearest on the game’s palette, without changing scenes.</p>
+        <p class="hint">
+          Forcing shows every color as its nearest on the palette shown here, without changing scenes. Away from this tab,
+          it’s the game’s.
+        </p>
       </section>
 
       <AddPalette onAdded={choose} onFailed={setFailure} onTry={tryLospec} />
     </div>
+  )
+}
+
+/** Shows colors as they are while held, for comparing with the palette forced */
+function CompareButton() {
+  const off: ConfigDomainValue = { Choice: 0 }
+  const forced = () => machine.configs[FORCE_PALETTE]?.value
+  let before: ConfigDomainValue | undefined
+  const set = (value: ConfigDomainValue) => sendToMachine({ type: 'SetConfig', key: FORCE_PALETTE, value })
+
+  return (
+    <HoldButton
+      disabled={!forced() || ('Choice' in forced()! && forced()!.Choice === 0)}
+      title="Hold to see colors as they are, without the palette"
+      onPress={() => {
+        before = forced()
+        set(off)
+      }}
+      onRelease={() => before && set(before)}
+    >
+      {(held) => (held ? 'Not forced' : 'Hold to compare')}
+    </HoldButton>
   )
 }
 
