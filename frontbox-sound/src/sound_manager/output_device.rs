@@ -71,7 +71,7 @@ impl OutputDevice {
             Err(e) => reasons.push(format!("'{}': {}", name, e)),
           }
         }
-        Err(reasons.join("; "))
+        Err(join_reasons(reasons))
       }
     }
   }
@@ -92,6 +92,26 @@ fn open_manager(device: Option<cpal::Device>) -> Result<AudioManager, kira::back
     },
     ..Default::default()
   })
+}
+
+/// The reasons each device didn't open, in one line. A card listed many times usually fails the same way on each, so
+/// a reason repeated is given once with a count.
+fn join_reasons(reasons: Vec<String>) -> String {
+  let mut counted: Vec<(String, usize)> = Vec::new();
+  for reason in reasons {
+    match counted.iter_mut().find(|(seen, _)| *seen == reason) {
+      Some((_, count)) => *count += 1,
+      None => counted.push((reason, 1)),
+    }
+  }
+  counted
+    .into_iter()
+    .map(|(reason, count)| match count {
+      1 => reason,
+      _ => format!("{} (×{})", reason, count),
+    })
+    .collect::<Vec<_>>()
+    .join("; ")
 }
 
 fn device_name(device: &cpal::Device) -> String {

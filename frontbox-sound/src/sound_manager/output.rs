@@ -23,6 +23,8 @@ const CUT_FADE: Duration = Duration::from_millis(15);
 /// Kira hears from the audio driver every few milliseconds while the stream runs. This long without hearing from it means
 /// the stream has died, whether or not it reported an error.
 const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(1);
+/// How cpal describes ALSA's poll reporting an error on the stream
+const ALSA_POLL_ERROR: &str = "POLLERR";
 
 /// An open audio device, and everything on it. All of it goes when the device does.
 pub(super) struct Output {
@@ -75,6 +77,11 @@ impl Output {
         }
         StreamError::BufferUnderrun => {
           log::trace!(target: "frontbox::sound", "Audio buffer underrun")
+        }
+        // ALSA reports a device that's gone as POLLERR, and cpal keeps polling it rather than recovering, so the stream
+        // won't play again
+        StreamError::BackendSpecific { ref err } if err.description.contains(ALSA_POLL_ERROR) => {
+          return Err(error.to_string());
         }
         StreamError::BackendSpecific { .. } => {
           log::warn!(target: "frontbox::sound", "Audio stream error: {}", error)
