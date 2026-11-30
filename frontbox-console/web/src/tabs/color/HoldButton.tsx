@@ -1,8 +1,9 @@
 import { createSignal, onCleanup, type JSX } from 'solid-js'
+import './HoldButton.css'
 
 /**
  * A button that does something while it's held down, by pointer or the space bar, and undoes it when let go or
- * removed from the page
+ * removed from the page. It's as wide as its wider label, so it stays under the finger when the label changes.
  */
 export function HoldButton(props: {
   onPress: () => void
@@ -44,7 +45,12 @@ export function HoldButton(props: {
       onKeyDown={(e) => e.key === ' ' && !e.repeat && press()}
       onKeyUp={(e) => e.key === ' ' && release()}
     >
-      {props.children(held())}
+      <span class="hold-labels">
+        <span classList={{ hidden: held() }} aria-hidden={held()}>{props.children(false)}</span>
+        <span classList={{ hidden: !held() }} aria-hidden={!held()}>
+          {props.children(true)}
+        </span>
+      </span>
     </button>
   )
 }

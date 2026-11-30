@@ -953,7 +953,7 @@ mod tests {
       &mut alternate_resolver,
     );
 
-    assert_eq!(resolved_color, Rgba([114, 86, 154, 255]));
+    assert_eq!(resolved_color, Rgba([111, 69, 153, 255]));
   }
 
   #[test]

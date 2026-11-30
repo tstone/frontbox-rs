@@ -13,8 +13,8 @@ use crate::{bundled_fonts, bundled_scenes, bundled_sounds};
 ///   in, as `frontbox/<size>/...`
 /// - The scenes frontbox-pinball plays at a moment (the activity menu opening), as `frontbox/moments/...`. Each only
 ///   plays a sound, so they suit any display.
-/// - The game's palette, `palette.hex`, as Jehkoba32 by Jehkoba (from Lospec): saturated colors all around the hue
-///   circle, which suit LEDs, with a ramp of dark blues for the DMD. A game's own `palette.hex` replaces it.
+/// - The game's palette, `palette.hex`, as frontbox's own: saturated colors all around the hue circle for LEDs, a
+///   warm white for GI, and dark blues and grays for the DMD. A game's own `palette.hex` replaces it.
 ///
 /// ```rust
 /// # use frontbox_core::prelude::*;
@@ -40,7 +40,7 @@ pub fn add_bundle(resources: &mut Resources) {
 }
 
 /// The game's palette until its content folder has its own
-const DEFAULT_PALETTE: &str = include_str!("../assets/palettes/jehkoba32.hex");
+const DEFAULT_PALETTE: &str = include_str!("../assets/palettes/frontbox.hex");
 
 /// What to add to an error about scene `name` that couldn't be opened, for one that [`add_bundle`] would have added
 pub fn bundle_hint(name: &str) -> &'static str {

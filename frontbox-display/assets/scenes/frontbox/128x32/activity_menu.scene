@@ -14,10 +14,10 @@ Scene(
     "player_4_visible": Bool(true),
   },
   values: {
-    "team_1": Color(Fixed(242, 85, 101, 255)),
-    "team_2": Color(Fixed(11, 139, 230, 255)),
-    "team_3": Color(Fixed(103, 179, 27, 255)),
-    "team_4": Color(Fixed(247, 201, 62, 255)),
+    "team_1": Color(Fixed(254, 67, 93, 255)),
+    "team_2": Color(Fixed(0, 139, 232, 255)),
+    "team_3": Color(Fixed(100, 180, 0, 255)),
+    "team_4": Color(Fixed(252, 200, 0, 255)),
   },
   modulators: {
     "Modulator 1": (
@@ -73,7 +73,7 @@ Scene(
                 phase: Fixed(0.0),
               ),
               spread: Fixed(0.0),
-              color: Fixed(247, 201, 62, 255),
+              color: Fixed(252, 200, 0, 255),
             ),
           ],
         ),
@@ -85,7 +85,7 @@ Scene(
         name: "Description",
         visible: Variable("description_visible"),
         fill: (
-          base: Solid(Fixed(163, 204, 217, 255)),
+          base: Solid(Fixed(157, 205, 220, 255)),
         ),
         region: (
           transform: [

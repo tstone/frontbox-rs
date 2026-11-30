@@ -9,7 +9,7 @@ import { createContext, createMemo, createSignal, For, Index, Match, onCleanup, 
 import ScenePortal, { layerColorClass, type LayerColor } from './ScenePortal'
 import { AudioLines, AudioWaveform, ChartSpline, Dices, Eye, EyeOff, Footprints, Orbit, Pin, Pipette, Plus, SlidersHorizontal, Variable, X } from '../../components/icons'
 import type { Color } from '../../types/generated/Color'
-import { gamePalette, pickerSwatches, toHex, type Rgb } from '../../state/palettes'
+import { gamePalette, PALETTE_ORDERS, paletteOrder, pickerSwatches, setPaletteOrder, toHex, type Rgb } from '../../state/palettes'
 import type { Prop } from '../../types/generated/Prop'
 import type { RenderedShape } from '../../types/generated/RenderedShape'
 import type { Layer } from '../../types/generated/Layer'
@@ -453,7 +453,10 @@ function Vec2Field(props: { label: string; lens: Lens<Vec2>; ranges: Ranges }) {
   )
 }
 
-/** A swatch that opens the picker, which also takes a hex value */
+/**
+ * A swatch that opens the picker: the game's palette first, then sliders for hue, saturation, brightness, and opacity,
+ * and a hex value
+ */
 export function ColorField(props: { label: string; lens: Lens<Color>; class?: string }) {
   // what the picker last chose. The scene only keeps red, green, and blue, which lose the hue of a white, a black, or a
   // gray, so the picker keeps its own color for as long as the scene still agrees with it. Its format has to be one with
@@ -474,8 +477,8 @@ export function ColorField(props: { label: string; lens: Lens<Color>; class?: st
     return palette !== null && !palette.includes(hex)
   }
 
-  const channelSlider = (channel: 'hue' | 'alpha') => (
-    <ColorPicker.ChannelSlider channel={channel}>
+  const channelSlider = (channel: 'hue' | 'saturation' | 'brightness' | 'alpha', label: string) => (
+    <ColorPicker.ChannelSlider channel={channel} aria-label={`${props.label} ${label}`} title={label}>
       <ColorPicker.ChannelSliderTrack />
       <ColorPicker.ChannelSliderThumb />
     </ColorPicker.ChannelSlider>
@@ -503,24 +506,15 @@ export function ColorField(props: { label: string; lens: Lens<Color>; class?: st
       <ScenePortal>
         <ColorPicker.Positioner>
           <ColorPicker.Content class="scene-color-picker">
-            <ColorPicker.Area>
-              <ColorPicker.AreaBackground />
-              <ColorPicker.AreaThumb />
-            </ColorPicker.Area>
-            {channelSlider('hue')}
-            {channelSlider('alpha')}
-            <div class="scene-color-hex">
-              <ColorPicker.ChannelInput channel="hex" aria-label={`${props.label} as hex`} />
-              {/* takes a color from anywhere on screen, such as a pixel of an image in the preview, where the browser can */}
-              <Show when={'EyeDropper' in window}>
-                <ColorPicker.EyeDropperTrigger class="scene-icon-button scene-eyedropper" aria-label="Pick a color from the screen" title="Pick a color from the screen, such as from the preview">
-                  <Pipette aria-hidden="true" />
-                </ColorPicker.EyeDropperTrigger>
-              </Show>
+            <div class="scene-color-order" role="group" aria-label="Swatch order">
+              <For each={PALETTE_ORDERS}>
+                {(o) => (
+                  <button type="button" aria-pressed={paletteOrder() === o.id} onClick={() => setPaletteOrder(o.id)}>
+                    {o.short}
+                  </button>
+                )}
+              </For>
             </div>
-            <Show when={offPalette()}>
-              <p class="scene-color-off-palette">Not on the game’s palette</p>
-            </Show>
             <ColorPicker.SwatchGroup>
               <For each={pickerSwatches()}>
                 {({ name, hex }) => (
@@ -531,6 +525,22 @@ export function ColorField(props: { label: string; lens: Lens<Color>; class?: st
                 )}
               </For>
             </ColorPicker.SwatchGroup>
+            <Show when={offPalette()}>
+              <p class="scene-color-off-palette">Not on the game’s palette</p>
+            </Show>
+            {channelSlider('hue', 'Hue')}
+            {channelSlider('saturation', 'Saturation')}
+            {channelSlider('brightness', 'Brightness')}
+            {channelSlider('alpha', 'Opacity')}
+            <div class="scene-color-hex">
+              <ColorPicker.ChannelInput channel="hex" aria-label={`${props.label} as hex`} />
+              {/* takes a color from anywhere on screen, such as a pixel of an image in the preview, where the browser can */}
+              <Show when={'EyeDropper' in window}>
+                <ColorPicker.EyeDropperTrigger class="scene-icon-button scene-eyedropper" aria-label="Pick a color from the screen" title="Pick a color from the screen, such as from the preview">
+                  <Pipette aria-hidden="true" />
+                </ColorPicker.EyeDropperTrigger>
+              </Show>
+            </div>
           </ColorPicker.Content>
         </ColorPicker.Positioner>
       </ScenePortal>

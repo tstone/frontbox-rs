@@ -31,10 +31,79 @@ export function gamePalette(): string[] | null {
   return game && game.colors.length > 0 ? game.colors.map((hex) => `#${hex}`) : null
 }
 
-/** What a color picker offers: the game's palette, or the named colors for an app without one (one without frontbox_display's bundle) */
+/**
+ * What a color picker offers, in `paletteOrder`: the game's palette, or the named colors for an app without one (one
+ * without frontbox_display's bundle)
+ */
 export function pickerSwatches(): { name: string; hex: string }[] {
-  return gamePalette()?.map((hex) => ({ name: hex, hex })) ?? NAMED_COLORS.map(({ name, hex }) => ({ name, hex }))
+  const swatches = gamePalette()?.map((hex) => ({ name: hex, hex })) ?? NAMED_COLORS.map(({ name, hex }) => ({ name, hex }))
+  return ordered(swatches.map(({ hex }) => fromHex(hex)), paletteOrder()).map((at) => swatches[at])
 }
+
+export const PALETTE_ORDERS = [
+  { id: 'hue', label: 'By hue', short: 'Hue' },
+  { id: 'lightness', label: 'By brightness', short: 'Brightness' },
+  { id: 'file', label: 'File order', short: 'File' },
+] as const
+export type PaletteOrder = (typeof PALETTE_ORDERS)[number]['id']
+
+const ORDER_KEY = 'frontbox.paletteOrder'
+const [order, setOrder] = createSignal<PaletteOrder>(storedOrder())
+
+/** How palettes' colors are shown, in the Palette tab and the color picker. Kept in this browser. */
+export const paletteOrder = order
+
+export function setPaletteOrder(next: PaletteOrder) {
+  setOrder(next)
+  try {
+    localStorage.setItem(ORDER_KEY, next)
+  } catch {
+    // a browser that keeps nothing still sorts, until the page reloads
+  }
+}
+
+function storedOrder(): PaletteOrder {
+  try {
+    const stored = localStorage.getItem(ORDER_KEY)
+    return PALETTE_ORDERS.find((o) => o.id === stored)?.id ?? 'hue'
+  } catch {
+    return 'hue'
+  }
+}
+
+/** Indexes into `colors` in `order` */
+export function ordered(colors: Rgb[], order: PaletteOrder): number[] {
+  const indexes = colors.map((_, index) => index)
+  if (order === 'file') return indexes
+  const lch = colors.map(oklch)
+  if (order === 'lightness') return indexes.sort((a, b) => lch[a][0] - lch[b][0])
+  // grays first, darkest to lightest, then by hue
+  const gray = (at: number) => lch[at][1] < 0.03
+  return indexes.sort((a, b) => {
+    if (gray(a) !== gray(b)) return gray(a) ? -1 : 1
+    if (gray(a)) return lch[a][0] - lch[b][0]
+    return lch[a][2] - lch[b][2] || lch[a][0] - lch[b][0]
+  })
+}
+
+/** Lightness, chroma, and hue in degrees, in OKLCh */
+function oklch([r, g, b]: Rgb): [number, number, number] {
+  const linear = (value: number) => {
+    const v = value / 255
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  }
+  const [lr, lg, lb] = [linear(r), linear(g), linear(b)]
+  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb)
+  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb)
+  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb)
+  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s
+  const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s
+  const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
+  const hue = ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360
+  return [L, Math.hypot(A, B), hue]
+}
+
+
 
 /** A palette's colors, and who made it where its file says */
 export type Palette = { colors: Rgb[]; title: string | null; author: string | null }

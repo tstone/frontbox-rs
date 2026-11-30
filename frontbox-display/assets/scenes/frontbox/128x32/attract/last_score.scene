@@ -29,7 +29,7 @@ Scene(
               anchor: Fixed(0.0, 0.0),
             ),
           ],
-          base: Solid(Fixed(71, 204, 169, 255)),
+          base: Solid(Fixed(23, 207, 168, 255)),
         ),
         region: (
           transform: [

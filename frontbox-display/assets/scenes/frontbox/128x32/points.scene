@@ -18,8 +18,8 @@ Scene(
     "score_4": Int(0),
   },
   values: {
-    "current": Color(Fixed(247, 201, 62, 255)),
-    "waiting": Color(Fixed(116, 151, 166, 255)),
+    "current": Color(Fixed(252, 200, 0, 255)),
+    "waiting": Color(Fixed(111, 152, 169, 255)),
   },
   layers: [
     Display(
@@ -27,7 +27,7 @@ Scene(
       layer: (
         name: "Player",
         fill: (
-          base: Solid(Fixed(247, 201, 62, 255)),
+          base: Solid(Fixed(252, 200, 0, 255)),
         ),
         region: (
           transform: [
@@ -52,7 +52,7 @@ Scene(
       layer: (
         name: "Player number",
         fill: (
-          base: Solid(Fixed(247, 201, 62, 255)),
+          base: Solid(Fixed(252, 200, 0, 255)),
         ),
         region: (
           transform: [
@@ -77,7 +77,7 @@ Scene(
       layer: (
         name: "Ball",
         fill: (
-          base: Solid(Fixed(247, 201, 62, 255)),
+          base: Solid(Fixed(252, 200, 0, 255)),
         ),
         region: (
           transform: [
@@ -102,7 +102,7 @@ Scene(
       layer: (
         name: "Ball number",
         fill: (
-          base: Solid(Fixed(247, 201, 62, 255)),
+          base: Solid(Fixed(252, 200, 0, 255)),
         ),
         region: (
           transform: [
@@ -135,11 +135,11 @@ Scene(
             stops: [
               (
                 at: Fixed(0.0),
-                color: Fixed(11, 175, 230, 255),
+                color: Fixed(0, 175, 231, 255),
               ),
               (
                 at: Fixed(1.0),
-                color: Fixed(52, 52, 115, 255),
+                color: Fixed(51, 49, 123, 255),
               ),
             ],
             style: Linear,

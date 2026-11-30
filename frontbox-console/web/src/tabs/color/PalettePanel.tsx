@@ -5,13 +5,18 @@ import {
   deletePalette,
   dmdTwins,
   fromHex,
+  ordered,
+  PALETTE_ORDERS,
+  paletteOrder,
   palettes,
   palettesFailed,
   paletteCredit,
   parsePalette,
   refreshPalettes,
   savePalette,
+  setPaletteOrder,
   toHex,
+  type PaletteOrder,
   type Rgb,
 } from '../../state/palettes'
 import type { DisplayView } from '../../types/generated/DisplayView'
@@ -24,13 +29,6 @@ import './PalettePanel.css'
 /** `FORCE_PALETTE`'s key, in `frontbox-scene/src/forced_palette.rs` */
 const FORCE_PALETTE = 'force_palette'
 
-const ORDERS = [
-  { id: 'file', label: 'File order' },
-  { id: 'hue', label: 'By hue' },
-  { id: 'lightness', label: 'By lightness' },
-] as const
-type Order = (typeof ORDERS)[number]['id']
-
 /** Where a new palette goes in the content folder */
 const FOLDER = 'palettes/'
 
@@ -42,7 +40,6 @@ export default function PalettePanel() {
   onMount(refreshPalettes)
 
   const [chosen, setChosen] = createSignal<string | null>(null)
-  const [order, setOrder] = createSignal<Order>('file')
   const [step, setStep] = createSignal(0)
   const [failure, setFailure] = createSignal<string | null>(null)
   /** Palettes fetched from Lospec to try, which aren't saved anywhere until asked */
@@ -59,7 +56,7 @@ export default function PalettePanel() {
   const trying = () => selectedName().startsWith(LOSPEC)
   const colors = createMemo(() => (selected()?.colors ?? []).map(fromHex))
   /** Indexes into `colors`, in the order they're shown */
-  const shown = createMemo(() => ordered(colors(), order()))
+  const shown = createMemo(() => ordered(colors(), paletteOrder()))
   const current = () => {
     const at = shown()[Math.min(step(), shown().length - 1)]
     return at === undefined ? null : colors()[at]
@@ -174,8 +171,8 @@ export default function PalettePanel() {
               {machinePreviewRunning() ? 'On machine' : 'Show on machine'}
             </button>
           </Show>
-          <select aria-label="Order" value={order()} onChange={(e) => setOrder(e.currentTarget.value as Order)}>
-            <For each={ORDERS}>{(o) => <option value={o.id}>{o.label}</option>}</For>
+          <select aria-label="Order" value={paletteOrder()} onChange={(e) => setPaletteOrder(e.currentTarget.value as PaletteOrder)}>
+            <For each={PALETTE_ORDERS}>{(o) => <option value={o.id}>{o.label}</option>}</For>
           </select>
         </div>
 
@@ -247,7 +244,7 @@ export default function PalettePanel() {
         <p class="hint">
           What the scene editor’s color picker offers.{' '}
           {gameFromCode()
-            ? 'The game has no palette.hex, so it’s the default, Jehkoba32.'
+            ? 'The game has no palette.hex, so it’s frontbox’s default.'
             : 'From the game’s palette.hex.'}
         </p>
         <Show when={machine.configs[FORCE_PALETTE]}>
@@ -274,12 +271,16 @@ export default function PalettePanel() {
 function CompareButton() {
   const off: ConfigDomainValue = { Choice: 0 }
   const forced = () => machine.configs[FORCE_PALETTE]?.value
+  const isOff = () => {
+    const value = forced()
+    return !value || ('Choice' in value && value.Choice === 0)
+  }
   let before: ConfigDomainValue | undefined
   const set = (value: ConfigDomainValue) => sendToMachine({ type: 'SetConfig', key: FORCE_PALETTE, value })
 
   return (
     <HoldButton
-      disabled={!forced() || ('Choice' in forced()! && forced()!.Choice === 0)}
+      disabled={isOff()}
       title="Hold to see colors as they are, without the palette"
       onPress={() => {
         before = forced()
@@ -450,38 +451,6 @@ function paletteLabel(palette: PaletteInfo, game: string, gameFromCode: boolean)
   if (palette.name.startsWith(LOSPEC)) return `${palette.title ?? palette.name.slice(LOSPEC.length)} (${count}, from Lospec, not saved)`
   const name = palette.name.replace(/\.hex$/, '')
   return palette.title ? `${palette.title} (${count}, ${name})` : `${name} (${count})`
-}
-
-/** Indexes into `colors` in `order` */
-function ordered(colors: Rgb[], order: Order): number[] {
-  const indexes = colors.map((_, index) => index)
-  if (order === 'file') return indexes
-  const lch = colors.map(oklch)
-  if (order === 'lightness') return indexes.sort((a, b) => lch[a][0] - lch[b][0])
-  // grays first, darkest to lightest, then by hue
-  const gray = (at: number) => lch[at][1] < 0.03
-  return indexes.sort((a, b) => {
-    if (gray(a) !== gray(b)) return gray(a) ? -1 : 1
-    if (gray(a)) return lch[a][0] - lch[b][0]
-    return lch[a][2] - lch[b][2] || lch[a][0] - lch[b][0]
-  })
-}
-
-/** Lightness, chroma, and hue in degrees, in OKLCh */
-function oklch([r, g, b]: Rgb): [number, number, number] {
-  const linear = (value: number) => {
-    const v = value / 255
-    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
-  }
-  const [lr, lg, lb] = [linear(r), linear(g), linear(b)]
-  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb)
-  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb)
-  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb)
-  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s
-  const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s
-  const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
-  const hue = ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360
-  return [L, Math.hypot(A, B), hue]
 }
 
 const num = (value: number) => value.toFixed(3)

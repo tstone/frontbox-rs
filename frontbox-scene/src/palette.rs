@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use frontbox_core::prelude::*;
 
-/// The game's palette, at the root of its content folder. frontbox-display's bundle adds Jehkoba32 by this name, which
+/// The game's palette, at the root of its content folder. frontbox-display's bundle adds frontbox's own by this name, which
 /// a game's own file replaces. An app with neither has no palette, and the editor offers the named colors.
 pub const GAME_PALETTE: &str = "palette.hex";
 
