@@ -53,6 +53,7 @@
 //! ```
 
 mod callout;
+pub mod configs;
 mod sound_manager;
 mod sound_system;
 mod sound_system_ext;

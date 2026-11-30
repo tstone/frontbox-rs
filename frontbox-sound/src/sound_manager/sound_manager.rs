@@ -24,7 +24,7 @@ const TICK: Duration = Duration::from_millis(100);
 
 /// Plays the sounds [`SoundSystem`](crate::SoundSystem) asks for. It owns the connection to the audio device, opening
 /// it in the background, retrying with a growing wait until it can, and opening it again whenever it's lost. What the
-/// game has asked for (preloaded sounds, callout volume, the music) is kept here rather than on the connection, so it
+/// game has asked for (preloaded sounds, the volumes, the music) is kept here rather than on the connection, so it
 /// carries over to a new one.
 pub(crate) struct SoundManager {
   device: OutputDevice,
@@ -32,6 +32,8 @@ pub(crate) struct SoundManager {
   completed_tx: mpsc::UnboundedSender<CalloutCompleted>,
   sounds: HashMap<SoundKey, StaticSoundData>,
   callout_volume: f32,
+  /// Of everything, in decibels. `None` is silent.
+  volume: Option<f32>,
   /// The music asked for, so it can be picked up again on a new connection
   music: Option<MusicRequest>,
   // callouts can only play one at a time. If multiple are triggered in quick succession, they will be queued up and played one after another
@@ -51,6 +53,7 @@ impl SoundManager {
       completed_tx,
       sounds: HashMap::new(),
       callout_volume: 0.0,
+      volume: Some(0.0),
       music: None,
       callout_queue: CalloutQueue::default(),
       connection: Connection::Waiting {
@@ -93,6 +96,7 @@ impl SoundManager {
       }
       SoundManagerMessage::PlayCallout(request) => self.play_callout(request),
       SoundManagerMessage::SetCalloutVolume(db) => self.set_callout_volume(db),
+      SoundManagerMessage::SetVolume(db) => self.set_volume(db),
       SoundManagerMessage::PlayMusic(path, crossfade) => self.play_music(path, crossfade),
       SoundManagerMessage::StopMusic(crossfade) => self.stop_music(crossfade),
     }
@@ -168,7 +172,7 @@ impl SoundManager {
   }
 
   fn on_opened(&mut self, opened: Opened, failures: u32, now: Instant) {
-    let output = match Output::new(opened.manager, self.callout_volume, now) {
+    let output = match Output::new(opened.manager, self.volume, self.callout_volume, now) {
       Ok(output) => output,
       Err(_) => {
         self.retry_later(
@@ -346,6 +350,13 @@ impl SoundManager {
   fn flush_callouts(&mut self) {
     while let Some(request) = self.callout_queue.pop() {
       report(&self.completed_tx, request.key(), false);
+    }
+  }
+
+  fn set_volume(&mut self, db: Option<f32>) {
+    self.volume = db;
+    if let Connection::Connected(output) = &mut self.connection {
+      output.set_volume(db);
     }
   }
 

@@ -7,7 +7,10 @@
 - Menu: crates provide a root-level menu entry with everything for their area in it (power, coils, sound). It comes with a sensible default, and a game can build its own when it wants something custom, or when the entry needs hardware set up.
 - Menu: switch test mode
 - Menu: fire a coil from its settings' edit screen
-- Menu: global volume, SFX volume, music volume, callout volume all as menu options
+- Sound: SFX, music, and callout volumes as configs next to `configs::VOLUME`, for the menu.
+  - SFX play on kira's main track, so they need a sub-track of their own to have a volume.
+  - The music track's volume is used for ducking under callouts, so put it inside a music-volume track and keep ducking relative.
+  - Callouts: `set_callout_volume` (in code) becomes a config.
 - Power filter board: a power screen in the operator menu (the `PowerFilters` state). Waits on the coin door work and the menu entry pattern above.
   - Laid out for 128 x 32: two columns of three (`HV1 48.1  CAB 12.1`), with a blown output marked.
   - With more than one board, a screen picks one first. With one board, it opens straight into it.

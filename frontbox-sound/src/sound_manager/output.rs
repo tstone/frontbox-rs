@@ -45,9 +45,13 @@ pub(super) struct Output {
 impl Output {
   pub fn new(
     mut manager: AudioManager,
+    volume: Option<f32>,
     callout_volume: f32,
     now: Instant,
   ) -> Result<Self, ResourceLimitReached> {
+    manager
+      .main_track()
+      .set_volume(volume_decibels(volume), Tween::default());
     let music_track = manager.add_sub_track(TrackBuilder::default())?;
     let callout_track =
       manager.add_sub_track(TrackBuilder::default().volume(Decibels(callout_volume)))?;
@@ -215,6 +219,14 @@ impl Output {
     last
   }
 
+  /// How loud everything is, in decibels where 0 is as recorded. `None` is silent.
+  pub fn set_volume(&mut self, db: Option<f32>) {
+    self
+      .manager
+      .main_track()
+      .set_volume(volume_decibels(db), Tween::default());
+  }
+
   pub fn set_callout_volume(&mut self, db: f32) {
     self
       .callout_track
@@ -310,6 +322,10 @@ pub(super) struct ActiveCallout {
   pub key: &'static str,
   pub lead_in: Option<&'static str>,
   pub handle: StaticSoundHandle,
+}
+
+fn volume_decibels(db: Option<f32>) -> Decibels {
+  db.map_or(Decibels::SILENCE, Decibels)
 }
 
 /// A volume where 1.0 is as recorded, in decibels. Nothing is silence.
