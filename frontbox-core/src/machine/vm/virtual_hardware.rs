@@ -1,14 +1,14 @@
 use std::collections::HashMap;
 
-use fast_protocol::{DriverConfig, DriverTriggerControlMode, SwitchState};
+use fast_protocol::{DriverConfig, DriverTriggerControlMode, SetColorTableCommand, SwitchState};
 
 use crate::app::app_message::AppMessage;
 use crate::machine::driver_triggers::DriverTriggers;
 use crate::machine::{DriverTrigger, MachineMessage};
 use crate::prelude::*;
 
-/// The state of a virtual machine's hardware: its switches, how each driver is configured and triggered, and the
-/// watchdog. It's kept from the messages `MachineSystem` sends the machine, following the rules FAST hardware does, so
+/// The state of a virtual machine's hardware: its switches, how each driver is configured and triggered, the
+/// watchdog, and the EXP boards' color tables. It's kept from the messages `MachineSystem` sends the machine, following the rules FAST hardware does, so
 /// what it shows is what reached the hardware rather than what a system asked for.
 ///
 /// It has no channels or tasks. The virtual machine applies each message it receives and forwards the replies to the
@@ -22,6 +22,8 @@ pub struct VirtualHardware {
   driver_ids: HashMap<&'static str, usize>,
   triggers: DriverTriggers,
   watchdog_enabled: bool,
+  /// The color table entries set on each board (RT). A board starts with FAST's standard palette, which isn't modelled.
+  color_tables: HashMap<ExpAddress, HashMap<u8, Rgb>>,
   /// Cleared once the app's connection to the hardware is lost, after which nothing passes either way
   connected: bool,
 }
@@ -70,6 +72,7 @@ impl VirtualHardware {
         .collect(),
       triggers: DriverTriggers::default(),
       watchdog_enabled: false,
+      color_tables: HashMap::new(),
       connected: true,
     }
   }
@@ -98,6 +101,11 @@ impl VirtualHardware {
   /// Whether the watchdog is running, so the hardware powers down drivers if it isn't fed
   pub fn watchdog_enabled(&self) -> bool {
     self.watchdog_enabled
+  }
+
+  /// The color an entry of a board's color table was set to, or `None` if it hasn't been set since the board came up
+  pub fn color_table_entry(&self, address: ExpAddress, entry: u8) -> Option<Rgb> {
+    self.color_tables.get(&address)?.get(&entry).copied()
   }
 
   /// Whether the app is still connected to the hardware
@@ -166,8 +174,17 @@ impl VirtualHardware {
           record.taps += 1;
         }
       }
-      // LEDs, servos and board resets aren't modelled yet
-      MachineMessage::Dispatch { .. } | MachineMessage::Command { .. } => {}
+      MachineMessage::Dispatch { command, .. } => {
+        if let Some(set) = command.downcast_ref::<SetColorTableCommand>() {
+          self
+            .color_tables
+            .entry(set.address())
+            .or_default()
+            .insert(set.entry(), set.color());
+        }
+      }
+      // LED colors, servos and board resets aren't modelled yet
+      MachineMessage::Command { .. } => {}
     }
     Vec::new()
   }
@@ -201,7 +218,8 @@ impl VirtualHardware {
   }
 
   /// Reconnect to the app after a `disconnect`, returning what the machine tells the app. The hardware comes back as if
-  /// it lost power while it was gone, the most it could have lost: no driver is configured or triggered. The machine
+  /// it lost power while it was gone, the most it could have lost: no driver is configured or triggered, and the color
+  /// tables are back to their standard palette. The machine
   /// brings it up again as it does at boot, which starts the watchdog and reads the switches. Nothing is reported if
   /// it's still connected.
   #[cfg(any(test, feature = "testing"))]
@@ -215,6 +233,7 @@ impl VirtualHardware {
       .values_mut()
       .for_each(|driver| driver.config = None);
     self.triggers = DriverTriggers::default();
+    self.color_tables.clear();
     self.watchdog_enabled = true;
     Some(AppMessage::MachineReconnected(self.switch_report()))
   }

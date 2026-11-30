@@ -205,6 +205,26 @@ impl<'a> ContextLights<'a> {
     });
   }
 
+  /// Set entries of a board's color table (RT), each to a color as it's sent. Unlike [`set`](Self::set), the colors
+  /// aren't corrected or put in a channel order: an entry is shared by every LED on the board that's set to it, and
+  /// LEDs with different corrections or channel orders need different entries for the same color. LEDs already set to
+  /// an entry change to its new color.
+  ///
+  /// The machine keeps the entries, and sends them again when it reconnects.
+  pub fn set_color_table(&self, address: ExpAddress, entries: Vec<(u8, Rgb)>) {
+    self
+      .machine
+      .with(|machine, _| machine.set_color_table(address, entries));
+  }
+
+  /// Set each LED, by index on the port/breakout, to an entry of its board's color table in a single command (RC). See
+  /// [`set_color_table`](Self::set_color_table).
+  pub fn set_from_table(&self, address: ExpAddress, led_states: Vec<(u8, u8)>) {
+    self
+      .machine
+      .with(|machine, _| machine.set_leds_from_table(address, led_states));
+  }
+
   /// Set the white channel of each LED, by index on the port/breakout, in a single command (RZ)
   pub fn set_white(&self, address: ExpAddress, led_states: Vec<(u8, u8)>) {
     self
