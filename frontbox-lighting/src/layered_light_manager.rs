@@ -5,7 +5,9 @@ use itertools::Itertools;
 
 use frontbox_core::prelude::*;
 use frontbox_gfx::prelude::*;
-use frontbox_scene::{FORCE_PALETTE, ForcedPalette, PaletteSnap, PlaybackId, Scene, SceneSystem};
+use frontbox_scene::{
+  FORCE_PALETTE, ForcedPalette, GAME_PALETTE, PaletteSnap, Palettes, PlaybackId, Scene, SceneSystem,
+};
 
 use crate::*;
 
@@ -466,6 +468,7 @@ impl System for LayeredLightManager {
           .map(|light| (light, *threshold))
       })
       .collect();
+    fill_color_table(ctx);
   }
 
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
@@ -597,6 +600,29 @@ pub enum LightConflictResolution {
   Mix,
   /// The first system to make a declaration wins (default)
   FirstWins,
+}
+
+/// Puts the game's palette ([`GAME_PALETTE`]) in the EXP boards' color tables, so an LED showing one of its colors is
+/// sent by its entry, in half the bytes. A palette being previewed (`FORCE_PALETTE`, the console's) isn't, and its colors
+/// are sent as any other.
+fn fill_color_table(ctx: &SystemContext) {
+  match ctx.resources.get::<Palettes>(GAME_PALETTE) {
+    Ok(palette) => {
+      log::info!(target: "frontbox::lighting", "🎨 Filling the color tables with the game's palette, {} colors", palette.colors.len());
+      let colors = palette
+        .colors
+        .iter()
+        .map(|[r, g, b]| Rgb::new(*r, *g, *b))
+        .collect();
+      ctx.lights.use_color_table(colors);
+    }
+    Err(ResourceError::Missing { .. } | ResourceError::NoFolder { .. }) => {
+      log::debug!(target: "frontbox::lighting", "No game palette, so no color tables");
+    }
+    Err(error) => {
+      log::warn!(target: "frontbox::palette", "🎨 The game's palette can't fill the color tables, as it doesn't read: {error}");
+    }
+  }
 }
 
 /// Places a playback's scene on the lights, saying which of its layers can't reach any
@@ -1284,5 +1310,76 @@ ff0000
   fn a_driver_light_can_have_its_own_threshold() {
     assert!(driver_on(Some(Rgba([100, 100, 100, 255])), Some(0.2)));
     assert!(!driver_on(Some(Rgba::white()), Some(1.1)));
+  }
+
+  mod color_table {
+    use std::sync::{Arc, LazyLock};
+    use std::time::Duration;
+
+    use frontbox_core::testing::Scenario;
+    use frontbox_core::testing::VirtualLed;
+    use frontbox_scene::Palette;
+
+    use super::*;
+
+    static LAMP: LazyLock<LedDefinition> = LazyLock::new(|| LedDefinition::single("lamp").build());
+
+    /// One RGB lamp, and the game's palette as a `.hex` file's text if there is one
+    fn app(palette: Option<&str>) -> App {
+      let mut app = App::new(BootConfig {
+        exp_network: ExpNetwork::new(vec![
+          ExpBoard::fp_exp0061(JumperState::Open, JumperState::Open)
+            .wire_led_port(1, LedPort::ws2812().leds(vec![&LAMP])),
+        ]),
+        config_path: None,
+        metrics_path: None,
+        content_path: None,
+        system_interval: Duration::from_millis(10),
+        ..BootConfig::default()
+      });
+      if let Some(palette) = palette {
+        app
+          .resources()
+          .add::<Palettes>(GAME_PALETTE, Arc::new(Palette::parse(palette).unwrap()));
+      }
+      app.system(LayeredLightManager::new());
+      app.system(SceneSystem::new());
+      app
+    }
+
+    /// The lamp's LED, and what it's set to once it's declared `color` and rendered
+    fn lamp_set_to(palette: Option<&str>, color: Rgba<u8>) -> Option<VirtualLed> {
+      let mut s = Scenario::new(app(palette)).start();
+      let address = s.act(|ctx| ctx.lights.values().next().unwrap().address.clone());
+      s.act(|ctx| {
+        ctx.light_manager().unwrap().declare(
+          ctx.id(),
+          0,
+          &[(address.clone(), color)],
+          LightMode::Solid,
+        )
+      });
+      s.advance(Duration::from_millis(10));
+      let led = address.led().unwrap();
+      s.hardware().led(led.exp, led.index)
+    }
+
+    #[test]
+    fn a_light_showing_a_palette_color_is_set_by_its_entry() {
+      let led = lamp_set_to(Some("ff0000\n00ff00\n"), Rgba([0, 255, 0, 255]));
+      assert_eq!(led, Some(VirtualLed::Entry(1)));
+    }
+
+    #[test]
+    fn a_light_showing_another_color_is_set_by_it() {
+      let led = lamp_set_to(Some("ff0000\n00ff00\n"), Rgba([0, 0, 255, 255]));
+      assert_eq!(led, Some(VirtualLed::Color(Rgb::new(0, 0, 255))));
+    }
+
+    #[test]
+    fn without_a_palette_lights_are_set_by_color() {
+      let led = lamp_set_to(None, Rgba([0, 255, 0, 255]));
+      assert_eq!(led, Some(VirtualLed::Color(Rgb::new(0, 255, 0))));
+    }
   }
 }

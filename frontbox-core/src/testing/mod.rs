@@ -10,4 +10,5 @@
 
 mod scenario;
 
+pub use crate::machine::vm::{VirtualDriver, VirtualHardware, VirtualLed};
 pub use scenario::*;
