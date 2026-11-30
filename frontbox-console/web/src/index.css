@@ -124,6 +124,10 @@ body {
   color: var(--warn);
 }
 
+.badge.danger {
+  color: var(--danger);
+}
+
 /* a scrolling column inside a full-height layout */
 .pane {
   height: 100%;

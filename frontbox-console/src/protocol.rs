@@ -555,6 +555,9 @@ pub enum ClientMessage {
   PlayMacro { name: String },
   /// Stop the macro playing and empty the queue
   StopMacros,
+  /// Read every power filter board now, rather than at its next reading. What they report comes back in the
+  /// `PowerFilters` state.
+  ReadPowerFilters,
 }
 
 /// A scene to render, as either of the forms the console edits it in

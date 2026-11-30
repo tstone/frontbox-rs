@@ -2,8 +2,10 @@ import { triggerSwitches } from '../../lib/drivers'
 import { ledName } from '../../lib/format'
 import { hexAddress } from '../../lib/hardwareConfig'
 import { LED_OFF, ledColor, ledColorKnown } from '../../lib/leds'
+import { describePowerFilter, powerFilterFault, powerFilterStatus } from '../../lib/power'
 import { type ConsoleState, driverMode, driverState } from '../../state/console'
 import type { Driver } from '../../types/generated/Driver'
+import type { ExpAddress } from '../../types/generated/ExpAddress'
 import type { Hardware } from '../../types/generated/Hardware'
 import type { Light } from '../../types/generated/Light'
 import type { PlaneView } from '../../types/generated/PlaneView'
@@ -19,6 +21,7 @@ export type HardwareKind =
   | 'leds'
   | 'io-boards'
   | 'exp-boards'
+  | 'power'
   | 'planes'
 
 export type HardwareKindInfo = {
@@ -47,6 +50,15 @@ export const hardwareKinds: HardwareKindInfo[] = [
   { kind: 'io-boards', label: 'I/O Boards', empty: 'No I/O boards configured' },
   { kind: 'exp-boards', label: 'Expansion Boards', empty: 'No expansion boards configured' },
   {
+    kind: 'power',
+    label: 'Power',
+    empty: 'No power filter board wired',
+    note:
+      'FAST Smart Power Filter Boards, wired with ExpBoard::wire_power_filter. Read every 10 seconds. ' +
+      'An output without voltage most likely has a blown fuse, but reads the same while its feed is cut, ' +
+      'e.g. by a coin door interlock.',
+  },
+  {
     kind: 'planes',
     label: 'Planes',
     empty: 'No planes configured',
@@ -55,7 +67,7 @@ export const hardwareKinds: HardwareKindInfo[] = [
 ]
 
 /** Switches and LEDs will be shown on the playfield, so the list starts without them */
-export const defaultHardwareKinds: HardwareKind[] = ['manual-drivers', 'automatic-drivers']
+export const defaultHardwareKinds: HardwareKind[] = ['manual-drivers', 'automatic-drivers', 'power']
 
 /** The hardware a row describes, for its expanded details */
 export type HardwareRef =
@@ -64,6 +76,7 @@ export type HardwareRef =
   | { kind: 'led'; led: Light }
   | { kind: 'io-board'; board: ResolvedIoBoard; index: number }
   | { kind: 'exp-board'; board: ResolvedExpansionBoard }
+  | { kind: 'power-filter'; board: ResolvedExpansionBoard; address: ExpAddress }
   | { kind: 'plane'; plane: PlaneView }
 
 export type HardwareRow = {
@@ -82,6 +95,8 @@ export type HardwareRow = {
   state: () => string | null
   /** Whether `state` means energized/closed, for highlighting */
   active: () => boolean
+  /** Whether `state` means something's wrong, such as a blown fuse, for highlighting */
+  fault?: () => boolean
   /** The color to show in the state dot, for LEDs; otherwise the dot follows `active` */
   color?: () => string | null
   ref: HardwareRef
@@ -179,6 +194,26 @@ function rowsOf(machine: ConsoleState, kind: HardwareKind): HardwareRow[] {
         active: () => false,
         ref: { kind: 'exp-board', board },
       }))
+    case 'power':
+      return hw.exp_network.flatMap((board) => {
+        if (board.power_filter === null) return []
+        const address: ExpAddress = { board_address: board.address, breakout: board.power_filter }
+        const status = () => powerFilterStatus(address)
+        return [
+          {
+            key: `power-filter:${board.address}:${board.power_filter}`,
+            name: 'Power filter',
+            address: `${hexAddress(board.address)}.${board.power_filter}`,
+            addressTip: `Breakout ${board.power_filter} of ${board.model} (${hexAddress(board.address)})`,
+            tags: [],
+            detail: null,
+            state: () => describePowerFilter(status()),
+            active: () => !!status()?.reading && !powerFilterFault(status()),
+            fault: () => powerFilterFault(status()),
+            ref: { kind: 'power-filter', board, address },
+          },
+        ]
+      })
     case 'motors':
       // not yet part of the hardware definition
       return []

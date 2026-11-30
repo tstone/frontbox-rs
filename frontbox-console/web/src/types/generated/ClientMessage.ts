@@ -45,4 +45,4 @@ seed: number,
 /**
  * Whether the machine plays on from there, or holds that moment
  */
-playing: boolean, } | { "type": "ClearMachinePreview" } | { "type": "TryPalette", colors: Array<string> | null, } | { "type": "PlaySound", sound: string, volume: number, skip: number, length: number | null, } | { "type": "PlayMacro", name: string, } | { "type": "StopMacros" };
+playing: boolean, } | { "type": "ClearMachinePreview" } | { "type": "TryPalette", colors: Array<string> | null, } | { "type": "PlaySound", sound: string, volume: number, skip: number, length: number | null, } | { "type": "PlayMacro", name: string, } | { "type": "StopMacros" } | { "type": "ReadPowerFilters" };

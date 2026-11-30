@@ -4,6 +4,7 @@ use frontbox_console::protocol::{
 };
 use frontbox_core::prelude::Hardware;
 use frontbox_core::prelude::app_tracer::TraceEvent;
+use frontbox_core::provided::PowerFilters;
 use frontbox_gfx::prelude::{Rgba, named_colors};
 use ts_rs::{Config, TS};
 
@@ -23,6 +24,7 @@ fn main() {
   ImageGeneratorInfo::export_all(&cfg).unwrap();
   PaletteList::export_all(&cfg).unwrap();
   MacroInfo::export_all(&cfg).unwrap();
+  PowerFilters::export_all(&cfg).unwrap();
   export_named_colors(&out);
 }
 

@@ -1,7 +1,9 @@
 import { For, type JSX, Show } from 'solid-js'
 import { describeDriverMode, describeSwitchConfig, hexAddress } from '../../lib/hardwareConfig'
+import { describePowerFilter, isFuseIntact, POWER_OUTPUTS, powerFilterStatus, readPowerFilters } from '../../lib/power'
 import { driverMode, machine } from '../../state/console'
 import type { Driver } from '../../types/generated/Driver'
+import type { ExpAddress } from '../../types/generated/ExpAddress'
 import type { Light } from '../../types/generated/Light'
 import type { PlaneView } from '../../types/generated/PlaneView'
 import type { ResolvedExpansionBoard } from '../../types/generated/ResolvedExpansionBoard'
@@ -23,6 +25,8 @@ export default function HardwareDetail(props: { item: HardwareRef }) {
       return <IoBoardDetail board={item.board} index={item.index} />
     case 'exp-board':
       return <ExpBoardDetail board={item.board} />
+    case 'power-filter':
+      return <PowerFilterDetail board={item.board} address={item.address} />
     case 'plane':
       return <PlaneDetail plane={item.plane} />
   }
@@ -127,6 +131,48 @@ function ExpBoardDetail(props: { board: ResolvedExpansionBoard }) {
       </Show>
       <Field label="LED ports">{props.board.led_ports.length}</Field>
     </Fields>
+  )
+}
+
+function PowerFilterDetail(props: { board: ResolvedExpansionBoard; address: ExpAddress }) {
+  const status = () => powerFilterStatus(props.address)
+  return (
+    <>
+      <Fields>
+        <Field label="Model">FP-PWR-0007</Field>
+        <Field label="Wired to">
+          Breakout {props.address.breakout} of {props.board.model} ({hexAddress(props.board.address)})
+        </Field>
+        <Field label="Status">{describePowerFilter(status())}</Field>
+        <Show when={status()?.reading}>
+          {(reading) => (
+            <Field label={status()?.answering ? 'Outputs' : 'Last reading'}>
+              <table class="power-outputs">
+                <tbody>
+                  <For each={POWER_OUTPUTS}>
+                    {(label, output) => {
+                      const intact = () => isFuseIntact(reading().fuses, output())
+                      return (
+                        <tr classList={{ blown: !intact() }}>
+                          <th scope="row">{label}</th>
+                          <td class="mono">{reading().voltages.volts[output()].toFixed(2)} V</td>
+                          <td>{intact() ? 'OK' : 'No voltage'}</td>
+                        </tr>
+                      )
+                    }}
+                  </For>
+                </tbody>
+              </table>
+            </Field>
+          )}
+        </Show>
+      </Fields>
+      <div class="position-control">
+        <button type="button" class="action" onClick={readPowerFilters}>
+          Read now
+        </button>
+      </div>
+    </>
   )
 }
 
