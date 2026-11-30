@@ -3,7 +3,6 @@
 - Menu: switch test mode
 - Menu: fire a coil from its settings' edit screen
 - Menu: global volume, SFX volume, music volume, callout volume all as menu options
-- Lighting: Alternate resolver doesn't work with animated inputs: key its state on declaration ids, not colors
 - FreePlay becomes the "you passed this score threshold and earn a game"/knocker hit
 - Config: No extra balls/points instead
 - RandSystem (interface) that manages seed per game.

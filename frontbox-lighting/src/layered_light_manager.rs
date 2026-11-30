@@ -326,8 +326,11 @@ impl LayeredLightManager {
         LightConflictResolution::FirstWins => top_declarations[0].1.color,
         LightConflictResolution::Mix => average(top_declarations.iter().map(|(_, d)| d.color)),
         LightConflictResolution::Alternate => {
-          let colors = top_declarations.iter().map(|(_, d)| d.color).collect();
-          alternate_resolver.resolve(light.clone(), colors)
+          let conflicting = top_declarations
+            .iter()
+            .map(|(id, d)| (**id, d.color))
+            .collect::<Vec<_>>();
+          alternate_resolver.resolve(light, *max_z, &conflicting)
         }
       }
     } else {
