@@ -32,7 +32,8 @@ const SLIDE_DURATION: Duration = Duration::from_millis(120);
 ///   add to what selection changes without code.
 /// - `edit`: `label`, `description`, `value`, and `changed`
 /// - `about`: `version`
-/// - `door_open`: shown when the door opens, before select opens the menu. It's sent nothing.
+/// - `door_open`: shown when the door opens, before select opens the menu. `volume_shown` while inc or dec has just
+///   changed the volume, with `bars`, a `|` for each step of it, and `buttons_shown` otherwise.
 /// - `confirm`: `label`, the action that runs if the operator presses select
 ///
 /// ```rust,ignore
@@ -139,7 +140,14 @@ impl DmdMenuSystem {
       (MenuPage::Confirm, Some(MenuRow::Action(label, ..))) => {
         return vec![Part::new(Fragment::Confirm, 0).variable("label", *label)];
       }
-      (MenuPage::DoorOpen, _) => return vec![Part::new(Fragment::DoorOpen, 0)],
+      (MenuPage::DoorOpen, _) => {
+        return vec![
+          Part::new(Fragment::DoorOpen, 0)
+            .variable("volume_shown", view.volume.is_some())
+            .variable("buttons_shown", view.volume.is_none())
+            .variable("bars", "|".repeat(view.volume.unwrap_or(0).into()).as_str()),
+        ];
+      }
       (MenuPage::About, _) => {
         return vec![Part::new(Fragment::About, 0).variable("version", env!("CARGO_PKG_VERSION"))];
       }
@@ -295,7 +303,7 @@ impl Fragments {
       Ok(scene)
     };
     Ok(Self {
-      door_open: open("door_open", Sends { variables: &[] })?,
+      door_open: open("door_open", DOOR_OPEN_SENDS)?,
       frame: open("frame", Sends { variables: &[] })?,
       selection: open("selection", SELECTION_SENDS)?,
       heading: open("heading", HEADING_SENDS)?,
@@ -319,6 +327,29 @@ impl Fragments {
     }
   }
 }
+
+const DOOR_OPEN_SENDS: Sends = Sends {
+  variables: &[
+    SentVariable {
+      name: "volume_shown",
+      sent_as: VariableType::Bool,
+      values: &[],
+      about: "Whether inc or dec has just changed the volume",
+    },
+    SentVariable {
+      name: "buttons_shown",
+      sent_as: VariableType::Bool,
+      values: &[],
+      about: "Whether the volume isn't showing, so what the buttons do can",
+    },
+    SentVariable {
+      name: "bars",
+      sent_as: VariableType::Text,
+      values: &[],
+      about: "A `|` for each step of the volume",
+    },
+  ],
+};
 
 const SELECTION_SENDS: Sends = Sends {
   variables: &[SentVariable {
@@ -733,6 +764,7 @@ mod tests {
   fn the_bundled_fragments_fit_what_the_menu_sends() {
     let fragments = Fragments::open(&crate::bundle::bundle(), "frontbox/128x32/menu").unwrap();
     for (scene, sends) in [
+      (&fragments.door_open, DOOR_OPEN_SENDS),
       (&fragments.selection, SELECTION_SENDS),
       (&fragments.heading, HEADING_SENDS),
       (&fragments.row, ROW_SENDS),

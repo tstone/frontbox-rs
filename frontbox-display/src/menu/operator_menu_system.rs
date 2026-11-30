@@ -12,10 +12,12 @@ const MENU_BEGIN_SND: &str = bundled_sounds::DOOR_OPEN;
 // frontbox comes with no sound for these two. A game's file at either path is played.
 const NOT_ALLOWED_SND: &str = "frontbox/sounds/menu-not-allowed.mp3";
 const MENU_END_SND: &str = "frontbox/sounds/menu-end.mp3";
+/// How long the volume stays on the door warning after inc or dec changes it
+const VOLUME_SHOWN_FOR: Duration = Duration::from_secs(2);
 
 /// The operator menu described by a [`MenuSection`], open while the coin door is. Opening the door shows a warning
-/// that the door is open ([`MenuPage::DoorOpen`]), and select opens the menu from there. The four menu buttons move
-/// through it: inc and dec move the selection or change the setting being edited, select opens the selected row, and
+/// that the door is open ([`MenuPage::DoorOpen`]). There, inc and dec turn the machine's volume up and down (with the
+/// `sound` feature) and show it for a moment, and select opens the menu. The four menu buttons move through it: inc and dec move the selection or change the setting being edited, select opens the selected row, and
 /// back returns to where it was opened from, and from the top of the menu to the warning. Closing the door closes it.
 ///
 /// It draws nothing: [`view`](Self::view) says what's open, and a system for the machine's display draws it
@@ -35,6 +37,8 @@ pub struct OperatorMenuSystem {
   /// Index into the active section's [`menu_lines`]
   selected: usize,
   page: MenuPage,
+  /// The volume inc or dec set from the door warning, and how much longer it shows there
+  volume_shown: Option<(u8, Duration)>,
 }
 
 impl OperatorMenuSystem {
@@ -46,6 +50,7 @@ impl OperatorMenuSystem {
       parents: Vec::new(),
       selected: first_selectable(root),
       page: MenuPage::Lines,
+      volume_shown: None,
     }
   }
 
@@ -55,6 +60,7 @@ impl OperatorMenuSystem {
       section: self.active_section,
       page: self.page,
       selected: self.selected,
+      volume: self.volume_shown.map(|(volume, _)| volume),
     })
   }
 
@@ -72,6 +78,7 @@ impl OperatorMenuSystem {
     if self.page == MenuPage::DoorOpen {
       ctx.play_sound(SELECT_SND);
       self.page = MenuPage::Lines;
+      self.volume_shown = None;
       return;
     }
     let Some(row) = self.selected_row() else {
@@ -122,6 +129,7 @@ impl OperatorMenuSystem {
         let value = ctx.config.inc(config);
         log::debug!(target: "frontbox::display", "increment: {}", config.format(value));
       }
+      (MenuPage::DoorOpen, _) if self.change_volume(true, ctx) => {}
       (MenuPage::Lines, _) => {
         let lines = menu_lines(self.active_section);
         let next = (self.selected + 1..lines.len()).find(|&i| lines[i].selectable());
@@ -139,6 +147,7 @@ impl OperatorMenuSystem {
       (MenuPage::Edit, Some(MenuRow::Config(config))) => {
         ctx.config.dec(config);
       }
+      (MenuPage::DoorOpen, _) if self.change_volume(false, ctx) => {}
       (MenuPage::Lines, _) => {
         let lines = menu_lines(self.active_section);
         let prev = (0..self.selected).rev().find(|&i| lines[i].selectable());
@@ -149,6 +158,28 @@ impl OperatorMenuSystem {
       _ => return,
     }
     ctx.play_sound(DEC_SOUND);
+  }
+
+  /// Turns the volume up or down a step from the door warning, and shows it there for a while. Returns whether there
+  /// is a volume to change: without the `sound` feature, there isn't.
+  fn change_volume(&mut self, up: bool, ctx: &SystemContext) -> bool {
+    #[cfg(feature = "sound")]
+    {
+      let config = configs::VOLUME.display();
+      match up {
+        true => ctx.config.inc(config),
+        false => ctx.config.dec(config),
+      };
+      let volume = ctx.config.get(&configs::VOLUME);
+      log::debug!(target: "frontbox::display", "Volume set to {volume} from the door warning");
+      self.volume_shown = Some((volume, VOLUME_SHOWN_FOR));
+      true
+    }
+    #[cfg(not(feature = "sound"))]
+    {
+      let _ = (up, ctx);
+      false
+    }
   }
 }
 
@@ -179,7 +210,17 @@ impl System for OperatorMenuSystem {
 
   fn on_deactivate(&mut self, ctx: &SystemContext) {
     self.open = false;
+    self.volume_shown = None;
     ctx.play_sound(MENU_END_SND);
+  }
+
+  fn on_tick(&mut self, delta: Duration, _ctx: &SystemContext) {
+    if let Some((_, left)) = &mut self.volume_shown {
+      *left = left.saturating_sub(delta);
+      if left.is_zero() {
+        self.volume_shown = None;
+      }
+    }
   }
 
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
@@ -213,6 +254,8 @@ pub struct MenuView {
   pub page: MenuPage,
   /// Index into the section's [`lines`](Self::lines)
   pub selected: usize,
+  /// The volume, while it shows on the door warning after inc or dec changed it
+  pub volume: Option<u8>,
 }
 
 impl MenuView {
@@ -232,6 +275,7 @@ impl PartialEq for MenuView {
     std::ptr::eq(self.section, other.section)
       && self.page == other.page
       && self.selected == other.selected
+      && self.volume == other.volume
   }
 }
 
@@ -343,6 +387,38 @@ mod tests {
     }
     menu.navigate_fwd(&context.sys_ctx());
     assert_eq!(menu.view().unwrap().page, MenuPage::Lines);
+  }
+
+  #[cfg(feature = "sound")]
+  #[test]
+  fn inc_and_dec_on_the_warning_change_the_volume_and_show_it_for_a_while() {
+    let context = TestContext::default();
+    let ctx = context.sys_ctx();
+    let mut menu = door_opened(root(), &context);
+    assert_eq!(menu.view().unwrap().volume, None);
+
+    menu.navigate_dec(&ctx);
+    menu.navigate_dec(&ctx);
+    assert_eq!(ctx.config.get(&configs::VOLUME), configs::MAX_VOLUME - 2);
+    assert_eq!(menu.view().unwrap().volume, Some(configs::MAX_VOLUME - 2));
+    menu.navigate_inc(&ctx);
+    assert_eq!(menu.view().unwrap().volume, Some(configs::MAX_VOLUME - 1));
+    assert_eq!(menu.view().unwrap().page, MenuPage::DoorOpen);
+
+    menu.on_tick(VOLUME_SHOWN_FOR - Duration::from_millis(1), &ctx);
+    assert!(menu.view().unwrap().volume.is_some());
+    menu.on_tick(Duration::from_millis(1), &ctx);
+    assert_eq!(menu.view().unwrap().volume, None);
+  }
+
+  #[cfg(feature = "sound")]
+  #[test]
+  fn opening_the_menu_stops_showing_the_volume() {
+    let context = TestContext::default();
+    let mut menu = door_opened(root(), &context);
+    menu.navigate_dec(&context.sys_ctx());
+    menu.navigate_fwd(&context.sys_ctx());
+    assert_eq!(menu.view().unwrap().volume, None);
   }
 
   #[test]
