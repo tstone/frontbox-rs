@@ -22,32 +22,6 @@ import './PalettePanel.css'
 /** `FORCE_PALETTE`'s key, in `frontbox-scene/src/forced_palette.rs` */
 const FORCE_PALETTE = 'force_palette'
 
-type View = { id: string; label: string; hint: string }
-
-/** The ways to look at a palette on the machine */
-const VIEWS: View[] = [
-  {
-    id: 'swatches',
-    label: 'DMD swatches',
-    hint: 'The whole palette on the DMD. Look for entries that are hard to tell apart, and ramps whose steps aren’t even.',
-  },
-  {
-    id: 'against',
-    label: 'DMD, one against the rest',
-    hint: 'The current entry fills the DMD, with every other entry on it. What matters on a DMD is how colors look next to each other: step through to see every pair.',
-  },
-  {
-    id: 'lights',
-    label: 'Lights, one at a time',
-    hint: 'Every light and the DMD on the current entry: how it looks through the insert plastics, and whether it matches the display. Dark entries show as dim versions of brighter ones.',
-  },
-  {
-    id: 'strips',
-    label: 'Lights, along strips',
-    hint: 'Each LED strip shows the palette from end to end, one entry per LED, and the other lights the current entry.',
-  },
-]
-
 const ORDERS = [
   { id: 'file', label: 'File order' },
   { id: 'hue', label: 'By hue' },
@@ -59,14 +33,13 @@ type Order = (typeof ORDERS)[number]['id']
 const FOLDER = 'palettes/'
 
 /**
- * The game's palette, which the scene editor's color picker offers, and the others there are to try. Any palette can be
- * shown on the machine, on the DMD and the lights, to judge it on the hardware.
+ * The game's palette, which the scene editor's color picker offers, and the others there are to try. On the machine, the
+ * DMD shows the palette's swatches and the lights the current entry.
  */
 export default function PalettePanel() {
   onMount(refreshPalettes)
 
   const [chosen, setChosen] = createSignal<string | null>(null)
-  const [viewId, setViewId] = createSignal(VIEWS[0].id)
   const [order, setOrder] = createSignal<Order>('file')
   const [step, setStep] = createSignal(0)
   const [failure, setFailure] = createSignal<string | null>(null)
@@ -87,7 +60,6 @@ export default function PalettePanel() {
     const at = shown()[Math.min(step(), shown().length - 1)]
     return at === undefined ? null : colors()[at]
   }
-  const view = () => VIEWS.find((v) => v.id === viewId()) ?? VIEWS[0]
   const twins = createMemo(() => dmdTwins(colors()))
   const twinned = createMemo(() => new Set(twins().flat()))
 
@@ -139,14 +111,12 @@ export default function PalettePanel() {
   createEffect(() => {
     const lit = current()
     if (!machinePreviewRunning() || machine.connection !== 'connected' || !lit) return
-    const ron = paletteScene(viewId(), shown().map((at) => colors()[at]), lit, machine.displays)
+    const ron = paletteScene(shown().map((at) => colors()[at]), lit, machine.displays)
     showOnMachine({ source: { Ron: ron }, time: 0, cycle: null, seed: 0, playing: false })
   })
 
   return (
     <div class="palette-tab">
-      <LospecField onTry={tryLospec} />
-
       <div class="palette-controls">
         <div class="palette-row">
           <select
@@ -187,15 +157,12 @@ export default function PalettePanel() {
               type="button"
               classList={{ active: machinePreviewRunning() }}
               aria-pressed={machinePreviewRunning()}
-              title="Show the palette on the machine. It only comes on while no game is running."
+              title="The palette on the DMD, and the current entry on the lights, while no game is running"
               onClick={() => setMachinePreview(!machinePreviewRunning())}
             >
               {machinePreviewRunning() ? 'On machine' : 'Show on machine'}
             </button>
           </Show>
-          <select aria-label="View" value={viewId()} onChange={(e) => setViewId(e.currentTarget.value)}>
-            <For each={VIEWS}>{(v) => <option value={v.id}>{v.label}</option>}</For>
-          </select>
           <select aria-label="Order" value={order()} onChange={(e) => setOrder(e.currentTarget.value as Order)}>
             <For each={ORDERS}>{(o) => <option value={o.id}>{o.label}</option>}</For>
           </select>
@@ -241,17 +208,10 @@ export default function PalettePanel() {
         </For>
       </div>
 
-      <div class="hint-box">
-        <p>{view().hint}</p>
-      </div>
-
       <Show when={twins().length > 0}>
         <section class="palette-section">
           <h3 class="pane-title">The same on the DMD</h3>
-          <p class="hint">
-            These come out as the same color on the DMD with its correction as it’s set now, so a scene can’t tell them apart
-            there. Dithering mixes them, but only up close.
-          </p>
+          <p class="hint">These show as one color on the DMD with its current correction.</p>
           <ul class="twins">
             <For each={twins()}>
               {(group) => (
@@ -274,9 +234,8 @@ export default function PalettePanel() {
       <section class="palette-section">
         <h3 class="pane-title">The game’s palette</h3>
         <p class="hint">
-          The scene editor’s color picker offers the game’s palette, <span class="mono">{game()}</span> in its content folder.
-          A game without one gets the named colors. Scenes keep the colors themselves, so changing the palette doesn’t
-          change them. Any color can still be picked off the palette, and the picker marks those that are.
+          <span class="mono">{game()}</span>, which the scene editor’s color picker offers. Without one, it offers the named
+          colors.
         </p>
         <Show when={machine.configs[FORCE_PALETTE]}>
           {(config) => (
@@ -286,14 +245,10 @@ export default function PalettePanel() {
             </div>
           )}
         </Show>
-        <p class="hint">
-          Forcing it shows every color the machine sends as the nearest on the game’s palette: scenes, colors set in code,
-          images, and fades, before each output’s correction. Scenes aren’t changed. While it’s on, other palettes shown on
-          the machine, and the tuning patterns, are forced onto the game’s too.
-        </p>
+        <p class="hint">Forcing shows every color as its nearest on the game’s palette, without changing scenes.</p>
       </section>
 
-      <AddPalette onAdded={choose} onFailed={setFailure} />
+      <AddPalette onAdded={choose} onFailed={setFailure} onTry={tryLospec} />
     </div>
   )
 }
@@ -327,12 +282,12 @@ function LospecField(props: { onTry: (slug: string) => Promise<void> }) {
           spellcheck={false}
           autocapitalize="off"
           aria-label="Lospec palette name or link"
+          title="A palette’s name or link from lospec.com/palette-list. Nothing is saved until you ask."
         />
       </label>
       <button type="submit" disabled={!slug() || busy()}>
         {busy() ? 'Fetching…' : 'Try it'}
       </button>
-      <span class="hint">A palette’s name or link from lospec.com/palette-list. Nothing is saved until you ask.</span>
     </form>
   )
 }
@@ -368,8 +323,12 @@ async function fetchLospec(slug: string): Promise<Pick<PaletteInfo, 'colors' | '
   return { colors: colors.map((hex) => hex.toLowerCase()), title: text(body?.name), author: text(body?.author) }
 }
 
-/** Adds a palette to the content folder from a `.hex` file or pasted text, as Lospec offers its palettes */
-function AddPalette(props: { onAdded: (name: string) => void; onFailed: (text: string) => void }) {
+/** Tries a palette from Lospec, or adds one to the content folder from a `.hex` file or pasted text */
+function AddPalette(props: {
+  onAdded: (name: string) => void
+  onFailed: (text: string) => void
+  onTry: (slug: string) => Promise<void>
+}) {
   const [name, setName] = createSignal('')
   const [text, setText] = createSignal('')
   const parsed = createMemo(() => parsePalette(text()))
@@ -400,9 +359,9 @@ function AddPalette(props: { onAdded: (name: string) => void; onFailed: (text: s
   return (
     <section class="palette-section add-palette">
       <h3 class="pane-title">Add a palette</h3>
+      <LospecField onTry={props.onTry} />
       <p class="hint">
-        Paste a palette’s colors, or load its <span class="mono">.hex</span> file: on Lospec, a palette’s Download menu
-        has it as HEX file. Any number of colors works.
+        Or paste its colors, or load its <span class="mono">.hex</span> file (Lospec’s Download menu, HEX file).
       </p>
       <label class="add-name">
         Name
@@ -412,6 +371,7 @@ function AddPalette(props: { onAdded: (name: string) => void; onFailed: (text: s
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
           spellcheck={false}
+          title="Letters, digits, - and _"
         />
       </label>
       <textarea
@@ -435,12 +395,12 @@ function AddPalette(props: { onAdded: (name: string) => void; onFailed: (text: s
           </div>
         )}
       </Show>
-      <p class="hint">
-        {colors() ? `${colors()!.length} colors.` : 'No colors yet.'}{' '}
-        <Show when={parsed() && paletteCredit(parsed()!)}>{(credit) => <>{credit()}. </>}</Show>
-        The name can have letters, digits, - and _. Lines starting with <span class="mono">; name:</span> and{' '}
-        <span class="mono">; author:</span> say who made it.
-      </p>
+      <Show when={colors()}>
+        <p class="hint">
+          {colors()!.length} colors
+          <Show when={parsed() && paletteCredit(parsed()!)}>{(credit) => <>, {credit()}</>}</Show>
+        </p>
+      </Show>
     </section>
   )
 }
@@ -500,51 +460,20 @@ function columnsFor(count: number, display: DisplayView): number {
   return Math.min(count, Math.max(1, Math.ceil(Math.sqrt((count * display.width) / display.height))))
 }
 
-/** The lights that are LEDs along a strip, as each strip's lights in order: those of a definition with a count */
-function strips(): string[][] {
-  const byStrip = new Map<string, { index: number; name: string }[]>()
-  for (const light of Object.values(machine.hardware?.lights.by_name ?? {})) {
-    const match = /^___child::(.+)::(\d+)$/.exec(light.name)
-    if (!match) continue
-    byStrip.set(match[1], [...(byStrip.get(match[1]) ?? []), { index: Number(match[2]), name: light.name }])
-  }
-  return [...byStrip.values()].filter((leds) => leds.length > 1).map((leds) => leds.sort((a, b) => a.index - b.index).map((led) => led.name))
-}
-
-/** The scene for a view of a palette, `colors` in the order shown, with `lit` the current entry */
-function paletteScene(view: string, colors: Rgb[], lit: Rgb, displays: DisplayView[]): string {
+/** The scene for a palette: `colors` in the order shown as swatches on each display, and the lights on `lit` */
+function paletteScene(colors: Rgb[], lit: Rgb, displays: DisplayView[]): string {
   const layers: string[] = [`Lights(lights: Every, surface: Sequence, layer: (fill: (base: ${solid(lit)})))`]
-  if (view === 'strips') {
-    // two stops in a place make a hard edge, so each entry has its own stretch
-    const stops = colors
-      .flatMap((rgb, index) => [index / colors.length, (index + 1) / colors.length].map((at) => `(at: Fixed(${num(at)}), color: ${fixed(rgb)})`))
-      .join(', ')
-    for (const strip of strips()) {
-      const names = strip.map((name) => JSON.stringify(name)).join(', ')
-      layers.push(`Lights(lights: Names([${names}]), z: 1, surface: Sequence, layer: (fill: (base: Gradient(stops: [${stops}], style: Linear))))`)
-    }
-  }
-
   for (const display of displays) {
+    if (colors.length === 0) continue
     const name = JSON.stringify(display.name)
-    if (view === 'lights') {
-      layers.push(`Display(display: ${name}, layer: (fill: (base: ${solid(lit)})))`)
-      continue
-    }
-    const against = view === 'against'
-    const cells = against ? colors.filter((rgb) => toHex(rgb) !== toHex(lit)) : colors
-    if (against) layers.push(`Display(display: ${name}, layer: (fill: (base: ${solid(lit)})))`)
-    if (cells.length === 0) continue
-    const columns = columnsFor(cells.length, display)
-    const rows = Math.ceil(cells.length / columns)
+    const columns = columnsFor(colors.length, display)
+    const rows = Math.ceil(colors.length / columns)
     const width = display.width / columns
     const height = display.height / rows
-    // against the background, each swatch is inset so the background shows all around it
-    const inset = against ? Math.min(width, height) * 0.2 : 0
-    cells.forEach((rgb, index) => {
+    colors.forEach((rgb, index) => {
       const x = ((index % columns) + 0.5) * width
       const y = (Math.floor(index / columns) + 0.5) * height
-      layers.push(rect(name, rgb, x, y, width - inset * 2, height - inset * 2))
+      layers.push(rect(name, rgb, x, y, width, height))
     })
   }
   return `Scene(version: 2, layers: [${layers.join(', ')}])`
