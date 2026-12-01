@@ -7,7 +7,7 @@ use frontbox_core::prelude::*;
 use frontbox_scene::{PlayableScene, ScenePlayer};
 
 use crate::ball_management::{BallManagerExt, Launch};
-use crate::{BallDraining, TurnActive, TurnPhase, configs, metrics};
+use crate::{BallDraining, TurnActive, TurnPhase, TurnStarting, configs, metrics};
 
 /// Saves balls that drain while a ball save is active, by relaunching them as though the drain never happened.
 ///
@@ -50,8 +50,12 @@ use crate::{BallDraining, TurnActive, TurnPhase, configs, metrics};
 /// ```
 ///
 /// ## Turn start
-/// Each turn starts with a request lasting the `BALL_SAVE_TIME` operator config (0 for off), made once the ball enters
-/// play.
+/// Each turn starts with no requests (`TurnStarting`), then one lasting the `BALL_SAVE_TIME` operator config (0 for
+/// off), made once the ball enters play.
+///
+/// ## Pausing
+/// It's inactive while the game is paused (`TurnPhase::Paused`). Its requests are kept and their time doesn't run, so
+/// a save picks up where it was.
 ///
 /// ## Saving
 /// Ball save is a participant in the `BallDraining` routine, which the game manager runs for each drain. While active,
@@ -187,13 +191,11 @@ impl System for BallSaveSystem {
     ctx.states.is_any(&[TurnPhase::Starting, TurnPhase::Active])
   }
 
-  fn on_deactivate(&mut self, ctx: &SystemContext) {
-    // Overriding skips the default light deactivation; clearing stops the scene instead
-    self.clear(ctx);
-  }
-
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
-    if event.is::<TurnActive>() {
+    if event.is::<RoutineStarted<TurnStarting>>() {
+      // not when it goes inactive, which a pause does too
+      self.clear(ctx);
+    } else if event.is::<TurnActive>() {
       let duration = ctx.config.get(&configs::BALL_SAVE_TIME);
       if !duration.is_zero() {
         self.set_request(self.handle.id(), Some(duration), ctx);
@@ -525,11 +527,21 @@ mod tests {
   }
 
   #[test]
-  fn deactivating_clears_everything_without_grace() {
+  fn a_turn_starting_clears_everything_without_grace() {
     let mut f = Fixture::spawn();
     f.request(A, 10);
     f.request_until_released(B);
-    f.save.on_deactivate(&f.ctx.sys_ctx());
+    f.save.on_event(
+      &RoutineStarted {
+        routine: TurnStarting {
+          player: 0,
+          team: 0,
+          turn: 1,
+          reason: crate::TurnStartReason::Ordered,
+        },
+      },
+      &f.ctx.sys_ctx(),
+    );
     assert!(!f.save.is_saving());
     f.drain(1);
     assert!(f.ctx.routine_step_completed::<BallDraining>());

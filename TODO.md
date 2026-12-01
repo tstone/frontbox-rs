@@ -1,9 +1,8 @@
 - Coin door:
   - Entering a tool from the menu (coil test, power, switch test) calls the tool's public `start`, which takes over the `MachineProgram` slot from the menu, so the door can be closed and the tool keeps running (HV back on for coil tests). Back has the tool release the slot, which hands it back to the menu. The menu side is built: it draws nothing and leaves the buttons to the tool meanwhile, and stops waiting if the door closes.
   - The operator menu's `MenuRow::Action` closures get a `ServiceContext`, which can't look up systems. A row that starts a tool needs the menu's `SystemContext`, as `MenuActivity` gets `GameSelectSystem`'s.
-  - Tests for a paused game: a ball search ends, a system active on `TurnPhase` (ball save) stops, a served ball that drains before the turn went active is served again, and a turn waiting for its balls to come home completes if the last one arrived during the pause.
-  - Decide: `PointsSystem` is active for any phase but `GamePhase::None`, so it stays active under the operator menu. A slam tilt during a pause is logged and counted, but doesn't end the game.
-- Menu: crates provide a root-level menu entry with everything for their area in it (power, coils, sound). It comes with a sensible default, and a game can build its own when it wants something custom, or when the entry needs hardware set up.
+  - Decide: a slam tilt during a pause is logged and counted, but doesn't end the game.
+  - lotko: check each `on_deactivate` that assumes the turn or game is over (`DmdFlavorPanel` drops its art), as a pause deactivates them too. Clear on the event that says it's over (`TurnStarting`, as `BallSaveSystem` does) instead.
 - Menu: switch test mode
 - Menu: fire a coil from its settings' edit screen
 - Sound: SFX, music, and callout volumes as configs next to `configs::VOLUME`, for the menu.

@@ -76,8 +76,13 @@ impl System for PointsSystem {
     Some("Shows each player's score and ball during a game")
   }
 
+  /// Not while the game is paused, when the display is the operator menu's
   fn is_active(&self, ctx: &SystemContext) -> bool {
-    !ctx.states.is(GamePhase::None)
+    ctx.states.is_any(&[
+      GamePhase::Starting,
+      GamePhase::Active,
+      GamePhase::Ending,
+    ])
   }
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
@@ -93,7 +98,7 @@ impl System for PointsSystem {
     );
   }
 
-  /// A new game starts with no transition, and its points all sent afresh
+  /// A new game starts with no transition, and its points all sent afresh. So does a game picking up after a pause.
   fn on_reactivate(&mut self, _ctx: &SystemContext) {
     self.sent.clear();
     self.player = None;

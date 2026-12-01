@@ -2,6 +2,7 @@
 //! stops until the menu gives it back
 
 use std::sync::LazyLock;
+use std::time::Duration;
 
 use frontbox_core::machine::DriverTrigger;
 use frontbox_core::prelude::*;
@@ -22,6 +23,10 @@ const BACK: &str = "back";
 const SELECT: &str = "select";
 const INC: &str = "inc";
 const DEC: &str = "dec";
+/// Only used by the machine with a plunge lane
+const PLUNGE: &str = "plunge";
+/// Fired by a ball search
+const POP: &str = "pop";
 
 static TROUGH_SWITCHES: LazyLock<Vec<SwitchDefinition>> = LazyLock::new(|| {
   TROUGH
@@ -46,16 +51,52 @@ static SLING_COIL: LazyLock<DriverDefinition> = LazyLock::new(|| {
     )
     .build()
 });
+static PLUNGE_SWITCH: LazyLock<SwitchDefinition> =
+  LazyLock::new(|| PlungeLaneSystem::switch_definition(PLUNGE).build());
+static POP_COIL: LazyLock<DriverDefinition> = LazyLock::new(|| {
+  DriverDefinitionBuilder::new(POP)
+    .mode(DriverMode::pulse().build())
+    .build()
+});
 static MENU: LazyLock<MenuSection> =
   LazyLock::new(|| MenuSection::root().section(MenuSection::new("Audio")));
 
 fn start() -> Scenario {
+  boot(app(
+    StandardBallManager::builder(TROUGH, EJECT).build(),
+    vec![],
+  ))
+}
+
+/// The machine with a plunge lane, a ball save, and a ball search that fires the pop
+fn start_with_plunge_lane() -> Scenario {
+  let mut app = app(
+    StandardBallManager::builder(TROUGH, EJECT)
+      .plunge_lane(PLUNGE)
+      .build(),
+    vec![BallSaveSystem::new().into()],
+  );
+  app
+    .system(BallSearchSystem::new(SwitchQ::name(SLING)).coils(DriverQ::name(POP)))
+    .routine::<BallDraining>(routine![BallSaveSystem]);
+  boot(app)
+}
+
+fn boot(app: App) -> Scenario {
+  Scenario::new(app)
+    .closed(TROUGH.iter().copied().chain([DOOR]))
+    .start()
+}
+
+fn app(ball_manager: StandardBallManager, team_systems: Vec<ChildSystemContainer>) -> App {
   let mut board = IoBoard::custom(16, 8, DriverVoltage::High)
     .wire_driver(0, &EJECT_COIL)
-    .wire_driver(1, &SLING_COIL);
+    .wire_driver(1, &SLING_COIL)
+    .wire_driver(2, &POP_COIL);
   for (pin, switch) in TROUGH_SWITCHES
     .iter()
     .chain(OTHER_SWITCHES.iter())
+    .chain([&*PLUNGE_SWITCH])
     .enumerate()
   {
     board = board.wire_switch(pin as u16, switch);
@@ -68,9 +109,13 @@ fn start() -> Scenario {
     ..BootConfig::default()
   });
   app
-    .system(StandardBallManager::builder(TROUGH, EJECT).build())
+    .system(ball_manager)
     .system(GameSelectSystem::new("Standard"))
-    .system(CompetitiveGame::new(2, vec![], SwitchQ::name(START)))
+    .system(CompetitiveGame::new(
+      2,
+      team_systems,
+      SwitchQ::name(START),
+    ))
     .system(CreditsSystem::new(SwitchQ::name(START)))
     .system(PlayfieldDrivers::new(DriverQ::name(SLING)))
     .system(OperatorMenuSystem::new(
@@ -83,9 +128,40 @@ fn start() -> Scenario {
       },
       &MENU,
     ));
-  Scenario::new(app)
-    .closed(TROUGH.iter().copied().chain([DOOR]))
-    .start()
+  app
+}
+
+/// The ball the trough ejected rolls up into the plunge lane
+fn eject_into_lane(s: &mut Scenario) {
+  s.open_switch(TROUGH[1]);
+  s.close_switch(PLUNGE);
+  s.advance(Duration::from_millis(400)); // the trough settles
+}
+
+/// The player plunges the ball in the lane, and it doesn't roll back
+fn plunge(s: &mut Scenario) {
+  s.open_switch(PLUNGE);
+  s.advance(Duration::from_millis(1100)); // past the lane's re-enter timeout
+}
+
+/// The ball in play drains into the trough
+fn drain(s: &mut Scenario) {
+  s.close_switch(TROUGH[1]);
+  s.advance(Duration::from_millis(400)); // the trough settles
+}
+
+/// The operator opens the door and the menu, which takes the slot from the game
+fn pause(s: &mut Scenario) {
+  s.open_switch(DOOR);
+  s.hit_switch(SELECT);
+}
+
+fn ejects(s: &Scenario) -> u32 {
+  s.hardware().driver(EJECT).unwrap().taps
+}
+
+fn pops(s: &Scenario) -> u32 {
+  s.hardware().driver(POP).unwrap().taps
 }
 
 /// The type name of the system holding the slot, without its path
@@ -199,4 +275,88 @@ fn a_ball_that_drains_while_the_game_is_paused_is_served_again_when_it_picks_up(
   assert!(s.act(|ctx| ctx.states.is(TurnPhase::Active)));
   assert!(drains.take().is_empty(), "the player didn't lose it");
   assert_eq!(turns.take(), [0], "the turn goes on");
+}
+
+#[test]
+fn there_is_no_ball_search_while_the_game_is_paused() {
+  let mut s = start_with_plunge_lane();
+  s.hit_switch(START);
+  eject_into_lane(&mut s);
+  plunge(&mut s);
+
+  pause(&mut s);
+  s.advance(Duration::from_secs(60));
+  assert_eq!(pops(&s), 0);
+
+  // the game picking up again starts the delay over
+  s.close_switch(DOOR);
+  s.advance(Duration::from_secs(14));
+  assert_eq!(pops(&s), 0);
+  s.advance(Duration::from_secs(2));
+  assert_eq!(pops(&s), 1);
+
+  // pausing partway through a search ends the search
+  pause(&mut s);
+  s.advance(Duration::from_secs(30));
+  assert_eq!(pops(&s), 1);
+}
+
+#[test]
+fn a_served_ball_that_drains_while_the_game_is_paused_is_served_again() {
+  let mut s = start_with_plunge_lane();
+  let turns = s.record(|e: &RoutineStarted<TurnStarting>| e.routine.turn);
+  s.hit_switch(START);
+  eject_into_lane(&mut s);
+  assert!(s.act(|ctx| ctx.states.is(TurnPhase::Starting)));
+
+  // plunged with the menu open, the ball rolls down a dead playfield
+  pause(&mut s);
+  plunge(&mut s);
+  drain(&mut s);
+  s.advance(Duration::from_secs(5));
+  assert_eq!(ejects(&s), 1, "nothing is launched while paused");
+
+  s.close_switch(DOOR);
+  assert_eq!(ejects(&s), 2);
+  assert_eq!(turns.take(), [0], "the turn goes on");
+}
+
+#[test]
+fn a_turn_waiting_for_its_ball_completes_if_it_came_home_while_the_game_was_paused() {
+  let mut s = start_with_plunge_lane();
+  let turns = s.record(|e: &RoutineStarted<TurnStarting>| e.routine.turn);
+  s.hit_switch(START);
+  eject_into_lane(&mut s);
+  plunge(&mut s);
+
+  // a tilt ends the turn at once, while the ball is still rolling down
+  s.act(|ctx| ctx.tilt());
+  s.advance(Duration::from_millis(100));
+  assert!(s.act(|ctx| ctx.states.is(TurnPhase::Ending)));
+
+  pause(&mut s);
+  drain(&mut s);
+  s.advance(Duration::from_secs(5));
+  assert_eq!(turns.take(), [0]);
+
+  s.close_switch(DOOR);
+  assert_eq!(turns.take(), [1], "the next turn has begun");
+}
+
+#[test]
+fn a_ball_save_picks_up_where_it_was_after_a_pause() {
+  let mut s = start_with_plunge_lane();
+  let saves = s.record(|e: &BallSaved| e.count);
+  s.hit_switch(START);
+  eject_into_lane(&mut s);
+  plunge(&mut s);
+  assert!(s.act(|ctx| ctx.states.is(TurnPhase::Active)));
+
+  // far longer than the ball save lasts
+  pause(&mut s);
+  s.advance(Duration::from_secs(60));
+  s.close_switch(DOOR);
+
+  drain(&mut s);
+  assert_eq!(saves.take(), [1]);
 }
