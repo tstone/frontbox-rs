@@ -1,13 +1,13 @@
 use frontbox_core::prelude::*;
 
-use crate::{GameEnding, TurnEnding, TurnStarting};
+use crate::TurnPhase;
 
 /// Makes the playfield live for each turn. Drivers matching `drivers` that fire from a switch (slings, pops, flippers,
-/// etc.) are activated when a turn begins (`TurnStarting`), and disabled when it ends (`TurnEnding`, including on a
-/// tilt) or the game ends (`GameEnding`). Drivers fired by the game instead (virtual switch triggers like ejects and
-/// resets) are left alone even when they match.
+/// etc.) are live while a turn is being played (`TurnPhase::Starting` or `Active`), and disabled when it ends
+/// (including on a tilt), when the game ends, and while it's paused. Drivers fired by the game instead (virtual switch
+/// triggers like ejects and resets) are left alone even when they match.
 ///
-/// It reads only routine events, so it works with any `GameManager`. Add it at the root.
+/// It reads only `TurnPhase`, so it works with any `GameManager`. Add it at the root.
 ///
 /// ```rust,ignore
 /// app.system(PlayfieldDrivers::new(DriverQ::tag::<Playfield>()))
@@ -50,11 +50,15 @@ impl System for PlayfieldDrivers {
     Some("Turns the flippers, slingshots, and pop bumpers on for each turn, and off when it ends")
   }
 
-  fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
-    if event.is::<RoutineStarted<TurnStarting>>() {
-      self.activate(ctx);
-    } else if event.is::<RoutineStarted<TurnEnding>>() || event.is::<RoutineStarted<GameEnding>>() {
-      self.deactivate(ctx);
-    }
+  fn is_active(&self, ctx: &SystemContext) -> bool {
+    ctx.states.is_any(&[TurnPhase::Starting, TurnPhase::Active])
+  }
+
+  fn on_deactivate(&mut self, ctx: &SystemContext) {
+    self.deactivate(ctx);
+  }
+
+  fn on_reactivate(&mut self, ctx: &SystemContext) {
+    self.activate(ctx);
   }
 }

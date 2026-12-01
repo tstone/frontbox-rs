@@ -48,6 +48,8 @@ pub struct TurnSystem {
   ball_in_play_switches: SwitchQ,
   /// Where the turn is at. `TurnPhase` is set from it, but reads as its old value until the run loop gets to it.
   phase: Phase,
+  /// The `TurnPhase` last set, other than `Paused`, to go back to after a pause
+  turn_phase: TurnPhase,
   /// Who the turn in progress is for, copied into its routines and events
   turn: Turn,
   /// Drains waiting for the one being decided, oldest first
@@ -68,6 +70,7 @@ impl TurnSystem {
       handle: SystemHandle::default(),
       ball_in_play_switches,
       phase: Phase::Idle,
+      turn_phase: TurnPhase::None,
       turn: Turn {
         player: 0,
         team: 0,
@@ -126,7 +129,7 @@ impl TurnSystem {
     self.pending_drains.clear();
     self.active_at = None;
     self.set_phase(Phase::Idle, ctx);
-    ctx.states.set(TurnPhase::Ending);
+    self.set_turn_phase(TurnPhase::Ending, ctx);
   }
 
   /// The game is over, so no turn is in progress: `TurnPhase` goes back to None
@@ -135,7 +138,12 @@ impl TurnSystem {
     self.pending_drains.clear();
     self.active_at = None;
     self.set_phase(Phase::Idle, ctx);
-    ctx.states.set(TurnPhase::None);
+    self.set_turn_phase(TurnPhase::None, ctx);
+  }
+
+  fn set_turn_phase(&mut self, turn_phase: TurnPhase, ctx: &SystemContext) {
+    self.turn_phase = turn_phase;
+    ctx.states.set(turn_phase);
   }
 
   /// Moves to `phase`, setting `TurnPhase` to match. Going idle leaves `TurnPhase` as it was, for the caller to set.
@@ -146,9 +154,9 @@ impl TurnSystem {
     self.phase = phase;
     match phase {
       Phase::Idle => {}
-      Phase::Starting { .. } => ctx.states.set(TurnPhase::Starting),
-      Phase::Active { .. } => ctx.states.set(TurnPhase::Active),
-      Phase::Ending { .. } => ctx.states.set(TurnPhase::Ending),
+      Phase::Starting { .. } => self.set_turn_phase(TurnPhase::Starting, ctx),
+      Phase::Active { .. } => self.set_turn_phase(TurnPhase::Active, ctx),
+      Phase::Ending { .. } => self.set_turn_phase(TurnPhase::Ending, ctx),
     }
   }
 
@@ -332,6 +340,17 @@ impl System for TurnSystem {
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
     self.handle = ctx.handle();
+  }
+
+  /// The game was paused: systems that run during a turn stop until it picks up again
+  fn on_deactivate(&mut self, ctx: &SystemContext) {
+    if self.turn_phase != TurnPhase::None {
+      ctx.states.set(TurnPhase::Paused);
+    }
+  }
+
+  fn on_reactivate(&mut self, ctx: &SystemContext) {
+    ctx.states.set(self.turn_phase);
   }
 
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {

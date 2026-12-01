@@ -6,7 +6,7 @@ use crate::ball_management::{
   BallEnteredPlay, BallManagerExt, BallSearchFailed, BallSearching, BallsExitedPlay,
   BallsHeldChanged, MaxBallsInPlayChanged,
 };
-use crate::{CoinDoor, configs, metrics};
+use crate::{CoinDoor, GamePhase, configs, metrics};
 
 /// Rounds of `BallSearching` run before giving up
 const SEARCH_ROUNDS: u8 = 3;
@@ -34,10 +34,12 @@ const COIL_INTERVAL: Duration = Duration::from_millis(250);
 /// shows up in the pause after the round, or drains.
 ///
 /// There's no search while a ball waits in the plunge lane for the player, while every ball not in the trough is held
-/// (`set_balls_held`), while one of the `hold_switches` is closed (the player cradling the ball on a flipper), or
-/// while the coin door is open (`CoinDoor`), as an operator may have a hand on the playfield. Opening the door ends a
-/// search, and closing it, releasing a hold switch, or a holder releasing its ball starts the delay over. Add it at
-/// the root, where the routine's participants are.
+/// (`set_balls_held`), or while one of the `hold_switches` is closed (the player cradling the ball on a flipper).
+/// Releasing a hold switch, or a holder releasing its ball, starts the delay over.
+///
+/// It's inactive while the coin door is open (`CoinDoor`), as an operator may have a hand on the playfield, and while
+/// the game is paused (`GamePhase::Paused`). Going inactive ends a search, and the delay starts over when it's active
+/// again. Add it at the root, where the routine's participants are.
 pub struct BallSearchSystem {
   playfield_switches: SwitchQ,
   hold_switches: Option<SwitchQ>,
@@ -115,14 +117,12 @@ impl BallSearchSystem {
     self.coils_to_fire.clear();
   }
 
-  /// A ball is loose somewhere (in play, not held, and not waiting in the plunge lane), and no operator is at the
-  /// playfield
+  /// A ball is loose somewhere: in play, not held, and not waiting in the plunge lane
   fn has_loose_ball(&self, ctx: &SystemContext) -> bool {
-    ctx.states.is(CoinDoor::Closed)
-      && ctx.ball_manager().is_some_and(|ball_manager| {
-        ball_manager.balls_in_play(ctx.into()) > ball_manager.balls_held()
-          && !ball_manager.is_ball_in_plunge_lane(ctx.into())
-      })
+    ctx.ball_manager().is_some_and(|ball_manager| {
+      ball_manager.balls_in_play(ctx.into()) > ball_manager.balls_held()
+        && !ball_manager.is_ball_in_plunge_lane(ctx.into())
+    })
   }
 
   /// One of the `hold_switches` is closed
@@ -227,7 +227,19 @@ impl System for BallSearchSystem {
     )
   }
 
+  fn is_active(&self, ctx: &SystemContext) -> bool {
+    ctx.states.is(CoinDoor::Closed) && !ctx.states.is(GamePhase::Paused)
+  }
+
   fn on_spawn(&mut self, ctx: &SystemContext) {
+    self.restart_delay(ctx);
+  }
+
+  fn on_deactivate(&mut self, ctx: &SystemContext) {
+    self.stop_search(ctx);
+  }
+
+  fn on_reactivate(&mut self, ctx: &SystemContext) {
     self.restart_delay(ctx);
   }
 
@@ -268,11 +280,6 @@ impl System for BallSearchSystem {
         self.stop_search(ctx);
       }
       self.restart_delay(ctx);
-    } else if let Some(changed) = event.downcast_ref::<StateChanged<CoinDoor>>() {
-      match changed.to {
-        CoinDoor::Open => self.stop_search(ctx),
-        CoinDoor::Closed => self.restart_delay(ctx),
-      }
     } else if event.is::<SearchDelayElapsed>() {
       self.on_delay_elapsed(ctx);
     } else if event.is::<RoundPauseElapsed>() {

@@ -166,7 +166,9 @@ impl CreditsSystem {
       return StartRefusedReason::MenuOpen;
     }
     match ctx.states.get::<GamePhase>() {
-      GamePhase::Starting | GamePhase::Active => StartRefusedReason::GameInProgress,
+      GamePhase::Starting | GamePhase::Active | GamePhase::Paused => {
+        StartRefusedReason::GameInProgress
+      }
       GamePhase::Ending => StartRefusedReason::GameEnding,
       // with no game, something else is running, or the last game's balls are still coming home
       GamePhase::None if ctx.slots.holder::<MachineProgram>().is_some() => {

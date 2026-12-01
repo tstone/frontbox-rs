@@ -14,4 +14,7 @@ pub enum TurnPhase {
   /// The end of a player's turn, after the ball goes out of play but before the next turn begins. Stays through
   /// `GameEnding`.
   Ending,
+  /// The game is paused mid-turn (`GamePhase::Paused`). The phase goes back to what it was when the game picks up
+  /// again.
+  Paused,
 }

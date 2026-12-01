@@ -629,7 +629,7 @@ mod tests {
 
   #[test]
   fn opening_the_door_shows_only_the_warning() {
-    let mut context = TestContext::default();
+    let mut context = crate::menu::door_open_context();
     let dmd = door_opened(&mut context, root());
     let fragments: Vec<_> = parts(&dmd).iter().map(|part| part.fragment).collect();
     assert_eq!(fragments, [Fragment::DoorOpen]);
@@ -638,7 +638,7 @@ mod tests {
 
   #[test]
   fn the_menu_is_its_frame_then_a_part_for_each_row() {
-    let mut context = TestContext::default();
+    let mut context = crate::menu::door_open_context();
     let dmd = spawned(&mut context, root());
     let parts = parts(&dmd);
     let fragments: Vec<_> = parts.iter().map(|part| (part.fragment, part.row)).collect();
@@ -661,7 +661,7 @@ mod tests {
 
   #[test]
   fn nothing_is_shown_while_the_menu_is_closed() {
-    let mut context = TestContext::default();
+    let mut context = crate::menu::door_open_context();
     let mut dmd = spawned(&mut context, root());
     let ctx = context.sys_ctx();
     ctx
@@ -673,7 +673,7 @@ mod tests {
 
   #[test]
   fn the_selected_row_points_its_variables_at_the_selected_values() {
-    let mut context = TestContext::default();
+    let mut context = crate::menu::door_open_context();
     let dmd = spawned(&mut context, root());
     let parts = parts(&dmd);
     assert_eq!(
@@ -688,7 +688,7 @@ mod tests {
 
   #[test]
   fn moving_the_selection_keeps_the_playbacks_of_parts_in_the_same_place() {
-    let mut context = TestContext::default();
+    let mut context = crate::menu::door_open_context();
     let mut dmd = spawned(&mut context, root());
     let before = shown(&context);
     press(&context, &mut dmd, INC);
@@ -701,7 +701,7 @@ mod tests {
 
   #[test]
   fn the_selection_slides_to_the_selected_row() {
-    let mut context = TestContext::default();
+    let mut context = crate::menu::door_open_context();
     let mut dmd = spawned(&mut context, root());
     press(&context, &mut dmd, INC);
     // it starts on the first selectable row, below the heading
@@ -716,7 +716,7 @@ mod tests {
 
   #[test]
   fn going_back_puts_the_selection_on_its_row_without_sliding() {
-    let mut context = TestContext::default();
+    let mut context = crate::menu::door_open_context();
     let mut dmd = spawned(&mut context, root());
     press(&context, &mut dmd, INC);
     press(&context, &mut dmd, SELECT);
@@ -731,7 +731,7 @@ mod tests {
     static SPEED: std::sync::LazyLock<Config<u8>> = std::sync::LazyLock::new(|| {
       Config::new("Speed", "How fast", 1, Ranges::u8(1, 5)).key("menu_test_speed")
     });
-    let mut context = TestContext::default();
+    let mut context = crate::menu::door_open_context();
     let mut dmd = spawned(
       &mut context,
       MenuSection::root().configs(vec![SPEED.display()]),
@@ -746,7 +746,7 @@ mod tests {
 
   #[test]
   fn a_screen_of_its_own_takes_the_place_of_the_rows() {
-    let mut context = TestContext::default();
+    let mut context = crate::menu::door_open_context();
     let mut dmd = spawned(&mut context, root());
     // About is last, after the two sections
     press(&context, &mut dmd, INC);

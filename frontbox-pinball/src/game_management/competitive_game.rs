@@ -370,6 +370,12 @@ impl System for CompetitiveGame {
     provides.add::<dyn GameManager>(|s| s);
   }
 
+  /// A game stops, with its turns and players, while something else (the operator menu) has taken the
+  /// `MachineProgram` slot from it, and picks up again when it's given back
+  fn is_active(&self, ctx: &SystemContext) -> bool {
+    !self.is_game_started() || ctx.slots.holds::<MachineProgram>()
+  }
+
   fn on_spawn(&mut self, ctx: &SystemContext) {
     self.handle = ctx.handle();
     ctx
@@ -377,6 +383,15 @@ impl System for CompetitiveGame {
       .spawn(TurnSystem::new(self.ball_in_play_switches.clone()));
     // public, as systems all over the app score
     ctx.systems.spawn_public(ScoreSystem::new());
+  }
+
+  fn on_deactivate(&mut self, ctx: &SystemContext) {
+    // only a started game goes inactive, when the slot is taken from it
+    ctx.states.set(GamePhase::Paused);
+  }
+
+  fn on_reactivate(&mut self, ctx: &SystemContext) {
+    ctx.states.set(self.game_phase);
   }
 
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
@@ -396,7 +411,8 @@ impl System for CompetitiveGame {
           self.advance_turn(ctx.into());
         }
       }
-      GamePhase::None => {}
+      // `Paused` is only published, never kept: the game hears no events while paused
+      GamePhase::None | GamePhase::Paused => {}
     }
   }
 }

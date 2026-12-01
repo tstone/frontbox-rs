@@ -13,4 +13,8 @@ pub enum GamePhase {
   Active,
   /// Play is over, and the `GameEnding` routine runs. The game is still started.
   Ending,
+  /// Something else (e.g. the operator menu) has taken the `MachineProgram` slot from the game. The game manager and its
+  /// players are inactive, the playfield drivers are off, and the phase goes back to what it was when the game gets
+  /// the slot back.
+  Paused,
 }

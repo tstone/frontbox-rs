@@ -311,7 +311,7 @@ impl GameSelectSystem {
   pub fn add_player(&mut self, ctx: &ServiceContext) -> bool {
     let ctx = &ctx.for_system(self.handle);
     match ctx.slots.holder::<MachineProgram>() {
-      Some(_) if !ctx.states.is(GamePhase::None) => ctx
+      Some(_) if is_game_in_progress(ctx) => ctx
         .game_manager()
         .is_some_and(|mut game| game.add_player(ctx.into())),
       Some(holder) => {
@@ -456,7 +456,7 @@ impl GameSelectSystem {
             .iter()
             .any(|(name, _)| *name == self.selected)
       }
-      Some(_) if !ctx.states.is(GamePhase::None) => {
+      Some(_) if is_game_in_progress(ctx) => {
         ctx.game_manager().is_some_and(|game| game.can_add_player())
       }
       Some(_) => false,
@@ -609,6 +609,15 @@ fn game_types(ctx: &SystemContext) -> Vec<(&'static str, Option<&'static str>)> 
         .collect()
     })
     .unwrap_or_default()
+}
+
+/// A game holds the slot. Not while it's paused, as something else holds it then.
+fn is_game_in_progress(ctx: &SystemContext) -> bool {
+  ctx.states.is_any(&[
+    GamePhase::Starting,
+    GamePhase::Active,
+    GamePhase::Ending,
+  ])
 }
 
 fn play_moment(scene: &Option<PlayableScene<Completes>>, ctx: &SystemContext) {
