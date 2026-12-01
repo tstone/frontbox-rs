@@ -1,13 +1,9 @@
 use std::sync::{Arc, LazyLock};
 
 use frontbox_core::prelude::*;
-use frontbox_pinball::{Activity, ActivityExt, MachineActivity};
 use frontbox_scene::{Scene, ScenePlayer};
 
 use crate::console_hub::ConsoleHub;
-
-/// The name `EditorPreviewSystem` registers its activity under
-pub const EDITOR_PREVIEW_ACTIVITY: &str = "Editor Preview";
 
 /// Whether the machine is showing what the console's scene editor is. Add it to the operator menu, to turn the preview
 /// on and off from the coin door:
@@ -31,16 +27,15 @@ pub static EDITOR_PREVIEW: LazyLock<Config<bool>> = LazyLock::new(|| {
 /// moment the editor's preview is at, changing as the scene is edited and as the editor plays, pauses, and scrubs.
 /// Get one from [`WebTracer::editor_preview`](crate::WebTracer::editor_preview).
 ///
-/// It runs as an activity of the `MachineCoordinator` (`EDITOR_PREVIEW_ACTIVITY`), so it takes the machine over: attract
-/// mode stays off and no game can start until it ends. The [`EDITOR_PREVIEW`] config turns it on and off, from the
-/// operator menu or the console. Turning it on does nothing while a game or another activity is running, and the
+/// It holds the [`MachineProgram`] slot while it runs, so it takes the machine over: attract mode stays off and no game can
+/// start until it ends. The [`EDITOR_PREVIEW`] config turns it on and off, from the
+/// operator menu or the console. Turning it on does nothing while a game or another program is running, and the
 /// config goes back to off.
 ///
 /// It's for writing scenes, so leave it out of a build that goes on a machine people play:
 ///
 /// ```rust,ignore
 /// let console = WebTracer::new();
-/// app.system(MachineCoordinator::new("Standard"));
 /// if cfg!(debug_assertions) {
 ///   app.system(console.editor_preview());
 /// }
@@ -48,7 +43,6 @@ pub static EDITOR_PREVIEW: LazyLock<Config<bool>> = LazyLock::new(|| {
 /// ```
 ///
 /// ## Requires
-/// - A `MachineCoordinator` at the root, added to the app first
 /// - A `SceneSystem`
 pub struct EditorPreviewSystem {
   hub: ConsoleHub,
@@ -62,18 +56,15 @@ impl EditorPreviewSystem {
   }
 
   fn is_running(ctx: &SystemContext) -> bool {
-    ctx
-      .states
-      .get::<MachineActivity>()
-      .is_running(EDITOR_PREVIEW_ACTIVITY)
+    ctx.slots.holds::<MachineProgram>()
   }
 
-  /// Starts or ends the activity to match the config. One that can't start turns the config back off.
+  /// Starts or ends the preview to match the config. One that can't start turns the config back off.
   fn follow_config(&mut self, ctx: &SystemContext) {
     let wanted = EDITOR_PREVIEW.get(ctx);
     let running = Self::is_running(ctx);
     if wanted && !running {
-      if ctx.select_activity(EDITOR_PREVIEW_ACTIVITY) {
+      if ctx.slots.claim::<MachineProgram>().is_ok() {
         log::info!(target: "frontbox::console", "Showing the scene editor's preview on the machine");
       } else {
         log::info!(target: "frontbox::console", "The editor preview can't start while something else is running");
@@ -82,7 +73,7 @@ impl EditorPreviewSystem {
     } else if !wanted && running {
       log::info!(target: "frontbox::console", "The editor preview ended");
       self.clear(ctx);
-      ctx.end_activity();
+      ctx.slots.release::<MachineProgram>();
     }
   }
 
@@ -122,7 +113,6 @@ impl System for EditorPreviewSystem {
   }
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
-    ctx.register_activity(Activity::new(EDITOR_PREVIEW_ACTIVITY));
     // it's saved with the other settings, and a machine shouldn't come up dark because it was left on
     if EDITOR_PREVIEW.get(ctx) {
       ctx.config.set(&EDITOR_PREVIEW, false);
@@ -186,7 +176,6 @@ mod tests {
   const TROUGH: [&str; 2] = ["trough_1", "trough_2"];
   const EJECT: &str = "trough_eject";
   const START: &str = "start";
-  const LED_TEST: &str = "LED Test";
 
   static TROUGH_SWITCHES: LazyLock<Vec<SwitchDefinition>> = LazyLock::new(|| {
     TROUGH
@@ -199,12 +188,25 @@ mod tests {
   static EJECT_COIL: LazyLock<DriverDefinition> =
     LazyLock::new(|| TroughSystem::eject_coil_definition(EJECT).build());
 
-  /// Another activity, to be in the way
-  struct LedTest;
+  /// Another program, to be in the way
+  #[derive(Default)]
+  struct LedTest {
+    handle: SystemHandle,
+  }
+
+  impl LedTest {
+    fn start(&mut self, ctx: &ServiceContext) -> bool {
+      ctx
+        .for_system(self.handle)
+        .slots
+        .claim::<MachineProgram>()
+        .is_ok()
+    }
+  }
 
   impl System for LedTest {
     fn on_spawn(&mut self, ctx: &SystemContext) {
-      ctx.register_activity(Activity::new(LED_TEST));
+      self.handle = ctx.handle();
     }
   }
 
@@ -226,9 +228,9 @@ mod tests {
     app
       .system(SceneSystem::new())
       .system(StandardBallManager::builder(TROUGH, EJECT).build())
-      .system(MachineCoordinator::new("Standard"))
+      .system(GameSelectSystem::new("Standard"))
       .system(CompetitiveGame::new(2, vec![], SwitchQ::name(START)))
-      .system(LedTest)
+      .system(LedTest::default())
       .system(EditorPreviewSystem::new(hub.clone()));
     (Scenario::new(app).closed(TROUGH).start(), hub)
   }
@@ -250,8 +252,10 @@ mod tests {
     s.advance(Duration::ZERO);
   }
 
+  /// The type name of the system holding the slot, without its path
   fn running(s: &mut Scenario) -> Option<&'static str> {
-    s.act(|ctx| ctx.states.get::<MachineActivity>().running)
+    s.act(|ctx| ctx.slots.holder::<MachineProgram>())
+      .map(|holder| holder.name.rsplit("::").next().unwrap())
   }
 
   /// The time and seed of each playback shown
@@ -270,7 +274,7 @@ mod tests {
     let (mut s, _hub) = start();
     assert_eq!(running(&mut s), None);
     turn(&mut s, true);
-    assert_eq!(running(&mut s), Some(EDITOR_PREVIEW_ACTIVITY));
+    assert_eq!(running(&mut s), Some("EditorPreviewSystem"));
     turn(&mut s, false);
     assert_eq!(running(&mut s), None);
   }
@@ -278,9 +282,15 @@ mod tests {
   #[test]
   fn it_cant_be_turned_on_while_something_else_runs() {
     let (mut s, _hub) = start();
-    assert!(s.act(|ctx| ctx.select_activity(LED_TEST)));
+    let started = s.act(|ctx| {
+      ctx
+        .systems
+        .with::<LedTest, _>(|test| test.start(ctx.into()))
+        .unwrap()
+    });
+    assert!(started);
     turn(&mut s, true);
-    assert_eq!(running(&mut s), Some(LED_TEST));
+    assert_eq!(running(&mut s), Some("LedTest"));
     assert!(!s.act(|ctx| EDITOR_PREVIEW.get(ctx)), "back to off");
   }
 

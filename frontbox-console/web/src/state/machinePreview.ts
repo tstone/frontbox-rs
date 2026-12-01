@@ -3,17 +3,18 @@ import { machine, sendToMachine } from './console'
 
 /** The operator config that turns the machine's editor preview on and off, as `EDITOR_PREVIEW` in `src/editor_preview.rs` */
 const CONFIG = 'editor_preview'
-/** The activity the machine runs while it's on, as `EDITOR_PREVIEW_ACTIVITY` */
-const ACTIVITY = 'Editor Preview'
-const MACHINE_ACTIVITY = 'frontbox_pinball::coordinator::MachineActivity'
+/** The `MachineProgram` slot, which the console lists with the states: who holds it, or nothing */
+const PROGRAM_SLOT = 'frontbox_core::systems::slot::MachineProgram'
+/** The system holding the slot while the preview is on */
+const PREVIEW_SYSTEM = 'frontbox_console::editor_preview::EditorPreviewSystem'
 
 /** Whether the app can show the scene editor's preview on the machine itself: it has an `EditorPreviewSystem` */
 export const machinePreviewAvailable = () => CONFIG in machine.configs
 
 /** Whether the machine is showing what the scene editor sends it */
 export function machinePreviewRunning() {
-  const activity = machine.states[MACHINE_ACTIVITY] as { running?: string | null } | undefined
-  return activity?.running === ACTIVITY
+  const holder = machine.states[PROGRAM_SLOT] as { name: string } | null | undefined
+  return holder?.name === PREVIEW_SYSTEM
 }
 
 /** Turns the machine's editor preview on or off. It only comes on while the machine has nothing else running. */

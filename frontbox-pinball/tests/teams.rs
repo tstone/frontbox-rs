@@ -77,7 +77,7 @@ fn start(game_type: &'static str) -> Game {
         .plunge_lane(PLUNGE)
         .build(),
     )
-    .system(MachineCoordinator::new(game_type))
+    .system(GameSelectSystem::new(game_type))
     .system(
       CompetitiveGame::new(4, vec![TargetMode::default().into()], SwitchQ::name(TARGET))
         .tilt_bob(SwitchQ::name(TILT_BOB))

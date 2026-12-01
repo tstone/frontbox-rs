@@ -9,5 +9,5 @@ mod server;
 mod tracer;
 
 pub use console_display::*;
-pub use editor_preview::{EDITOR_PREVIEW, EDITOR_PREVIEW_ACTIVITY, EditorPreviewSystem};
+pub use editor_preview::{EDITOR_PREVIEW, EditorPreviewSystem};
 pub use tracer::*;

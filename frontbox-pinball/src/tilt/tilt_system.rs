@@ -242,8 +242,8 @@ mod tests {
     fn can_add_player(&self) -> bool {
       false
     }
-    fn has_game_type(&self, _name: &str) -> bool {
-      false
+    fn game_types(&self) -> &[crate::GameType] {
+      &[]
     }
     fn quit_game(&mut self, _reason: GameEndReason, _ctx: &ServiceContext) {}
     fn tilt(&mut self, _ctx: &ServiceContext) {

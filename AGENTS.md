@@ -54,7 +54,7 @@ A system that has something to show a player (a menu, initials being entered) do
 and publishes what's going on. A second system reads that and draws it. A machine with a different display swaps the
 second system's scenes, or the second system, and keeps everything else.
 
-- The working system is named for what it does (`MachineCoordinator`, `LeaderboardsSystem`, `OperatorMenuSystem`),
+- The working system is named for what it does (`GameSelectSystem`, `LeaderboardsSystem`, `OperatorMenuSystem`),
   and never mentions a display.
 - It publishes a state (`ActivityMenu`), or has a method that returns what to show (`LeaderboardsSystem::entry`).
 - It takes its own input, with the switches named by a builder (`menu_switches`, `initials_entry`). A held button or

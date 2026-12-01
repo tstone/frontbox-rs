@@ -6,9 +6,7 @@ use frontbox_lighting::prelude::*;
 use frontbox_scene::{Completes, PlayableScene, SceneSystemExt};
 
 use crate::credits::{CreditsChanged, START_REFUSED_SCENE, StartRefused, StartRefusedReason};
-use crate::{
-  ActivityMenu, GameManagerExt, GamePhase, MachineActivity, PlayerEntry, configs, metrics,
-};
+use crate::{ActivityMenu, GameManagerExt, GamePhase, PlayerEntry, configs, metrics};
 
 /// Counts coins into credits, and adds a player when the start button is pressed while one can be added
 /// (`PlayerEntry::Open`), spending a credit for them. With `configs::FREE_PLAY` on, a player is added without one.
@@ -171,7 +169,7 @@ impl CreditsSystem {
       GamePhase::Starting | GamePhase::Active => StartRefusedReason::GameInProgress,
       GamePhase::Ending => StartRefusedReason::GameEnding,
       // with no game, something else is running, or the last game's balls are still coming home
-      GamePhase::None if ctx.states.get::<MachineActivity>().running.is_some() => {
+      GamePhase::None if ctx.slots.holder::<MachineProgram>().is_some() => {
         StartRefusedReason::OtherActivityRunning
       }
       GamePhase::None => StartRefusedReason::BallsReturning,
@@ -279,8 +277,8 @@ mod tests {
     fn can_add_player(&self) -> bool {
       false
     }
-    fn has_game_type(&self, _name: &str) -> bool {
-      false
+    fn game_types(&self) -> &[crate::GameType] {
+      &[]
     }
     fn quit_game(&mut self, _reason: GameEndReason, _ctx: &ServiceContext) {}
     fn tilt(&mut self, _ctx: &ServiceContext) {}

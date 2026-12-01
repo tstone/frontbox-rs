@@ -49,9 +49,9 @@ Systems can be grouped or go active/inactive independently. Systems interact wit
 
 - The start button is pressed. This causes a switch event.
 - The `CreditsSystem` receives the switch event then checks the `PlayerEntry` state. It is currently `PlayerEntry::Open`, and the machine is on free play (or has a credit to spend).
-- `CreditsSystem` calls `add_player` (through context), which goes to the `MachineCoordinator`.
-- No game is running, so the coordinator marks the selected game type as running and hands the player to the `GameManager`.
-- `GameManager` adds the player, recognizes this is the first player and starts a game.
+- `CreditsSystem` calls `add_player` (through context), which goes to the `GameSelectSystem`.
+- Nothing holds the `MachineProgram` slot, so `GameSelectSystem` hands the player to the `GameManager`.
+- `GameManager` adds the player, recognizes this is the first player, claims the `MachineProgram` slot, and starts a game of the selected type.
 - Event `RoutineStarted<GameStarting>` is emitted.
 - Systems participating in `GameStarting` are run in order (by the framework)
 - Event `RoutineCompleted<GameStarting>` is emitted.

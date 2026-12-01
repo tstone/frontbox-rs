@@ -1,6 +1,7 @@
 - Coin door:
-  - Entering a tool from the menu (coil test, power, switch test) makes that tool the machine's activity, so the door can be closed and the tool keeps running (HV back on for coil tests). What was running before is suspended, which may need a "suspended activity". Back stops the tool.
-  - Still to decide: what happens to a game in progress when the door opens.
+  - Select on the door warning makes the operator menu the machine's program (`ctx.slots.claim::<MachineProgram>()`). During a game, it asks "End game?" first, quits the game, then claims.
+  - Entering a tool from the menu (coil test, power, switch test) calls the tool's public `start`, which takes over the `MachineProgram` slot, so the door can be closed and the tool keeps running (HV back on for coil tests). Back has the tool release the slot, which hands it back to the menu. A menu given back the slot with the door closed releases it too.
+  - The operator menu's `MenuRow::Action` closures get a `ServiceContext`, which can't look up systems. A row that starts a tool needs the menu's `SystemContext`, as `MenuActivity` gets `GameSelectSystem`'s.
 - Menu: crates provide a root-level menu entry with everything for their area in it (power, coils, sound). It comes with a sensible default, and a game can build its own when it wants something custom, or when the entry needs hardware set up.
 - Menu: switch test mode
 - Menu: fire a coil from its settings' edit screen

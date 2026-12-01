@@ -2,14 +2,14 @@ use std::cell::RefMut;
 
 use frontbox_core::prelude::*;
 
-use crate::{ExtraBallAward, GameEndReason, GameManager, MachineCoordinator};
+use crate::{ExtraBallAward, GameEndReason, GameManager, GameSelectSystem};
 
 pub trait GameManagerExt {
   /// The running game manager, for calls not covered below. `None` if it isn't running, or is in use.
   fn game_manager(&self) -> Option<RefMut<'_, dyn GameManager>>;
 
   /// Adds a player. With no game running, one of the selected type starts. Returns whether a player was added. See
-  /// `MachineCoordinator::add_player`.
+  /// `GameSelectSystem::add_player`.
   fn add_player(&self) -> bool;
   /// Ends the game in progress early. See `GameManager::quit_game`.
   fn quit_game(&self, reason: GameEndReason);
@@ -30,10 +30,10 @@ impl<'a> GameManagerExt for SystemContext<'a> {
 
   fn add_player(&self) -> bool {
     let ctx = self;
-    if let Some(mut coordinator) = self.systems.get::<MachineCoordinator>() {
-      return coordinator.add_player(ctx.into());
+    if let Some(mut game_select) = self.systems.get::<GameSelectSystem>() {
+      return game_select.add_player(ctx.into());
     }
-    // no coordinator: a game manager on its own
+    // no `GameSelectSystem`: a game manager on its own
     with_game_manager(self, |manager| manager.add_player(ctx.into())).unwrap_or(false)
   }
 

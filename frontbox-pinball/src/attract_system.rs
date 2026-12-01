@@ -2,9 +2,7 @@ use frontbox_core::prelude::*;
 use frontbox_display::prelude::*;
 
 use crate::scenes::open_scene;
-use crate::{
-  GameEnding, GamePhase, LeaderboardsSystem, MachineActivity, PlayerEntry, TEAM_TITLE_PREFIX,
-};
+use crate::{GameEnding, LeaderboardsSystem, PlayerEntry, TEAM_TITLE_PREFIX};
 
 const LAST_SCORE_SCENE: &str = "frontbox/128x32/attract/last_score.scene";
 const LEADERBOARD_SCENE: &str = "frontbox/128x32/attract/leaderboard.scene";
@@ -184,7 +182,7 @@ impl System for AttractSystem {
   }
 
   fn is_active(&self, ctx: &SystemContext) -> bool {
-    ctx.states.is(GamePhase::None) && ctx.states.get::<MachineActivity>().running.is_none()
+    ctx.slots.holder::<MachineProgram>().is_none()
   }
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
@@ -532,28 +530,17 @@ mod tests {
   }
 
   #[test]
-  fn only_runs_while_no_game_is_running() {
+  fn only_runs_while_the_machine_is_doing_nothing_else() {
     let mut context = context(&[]);
     let owner = context.insert_system(GameOwner);
+    let ctx = context.svc_ctx().for_system(owner);
     let system = AttractSystem::new(vec![]);
-    assert!(system.is_active(&context.svc_ctx().for_system(owner)));
+    assert!(system.is_active(&ctx));
 
-    for phase in [GamePhase::Starting, GamePhase::Active, GamePhase::Ending] {
-      context.svc_ctx().for_system(owner).states.set(phase);
-      context.apply_states();
-      assert!(
-        !system.is_active(&context.svc_ctx().for_system(owner)),
-        "{phase:?}"
-      );
-    }
-
-    context
-      .svc_ctx()
-      .for_system(owner)
-      .states
-      .set(GamePhase::None);
-    context.apply_states();
-    assert!(system.is_active(&context.svc_ctx().for_system(owner)));
+    ctx.slots.claim::<MachineProgram>().unwrap();
+    assert!(!system.is_active(&ctx));
+    ctx.slots.release::<MachineProgram>();
+    assert!(system.is_active(&ctx));
   }
 
   #[test]

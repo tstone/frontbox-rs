@@ -11,7 +11,7 @@ const ACTIVITY_MENU_SCENE: &str = "frontbox/128x32/activity_menu.scene";
 /// `frontbox/128x32/activity_menu.scene` unless [`page_scene`](Self::page_scene) names another, with the activity's
 /// name and the line about it it was registered with. A game type shows its players under its name instead, each in
 /// their team's color (`GameManager::team_layout`). Moving to the next activity turns the next page in from the right,
-/// and the one before from the left. It only draws: `MachineCoordinator` runs the menu, and this shows the
+/// and the one before from the left. It only draws: `GameSelectSystem` runs the menu, and this shows the
 /// `ActivityMenu` state it publishes.
 ///
 /// The page and the carousel's frame name the display they're drawn on. A game replaces either by putting its own file

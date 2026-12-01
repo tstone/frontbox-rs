@@ -246,8 +246,8 @@ pub use routine::{
   RoutineBuilder, RoutineCompleted, RoutineCompletion, RoutineDefinition, RoutineStarted,
 };
 pub use service_context::*;
-pub(crate) use slot::Slots;
-pub use slot::{Slot, SlotChange, SlotChanged, SlotHeld, SlotHolder};
+pub use slot::{MachineProgram, Slot, SlotChange, SlotChanged, SlotHeld, SlotHolder};
+pub(crate) use slot::{SlotUpdate, Slots};
 pub use state::{State, StateChanged};
 pub use status_reporter::StatusReporter;
 pub use system::*;

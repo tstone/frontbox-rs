@@ -50,7 +50,7 @@ static TEAM_GROUP_NAMES: [&str; 6] = ["team1", "team2", "team3", "team4", "team5
 /// anyone else hears it, so systems that only run outside a game hear it too.
 ///
 /// ## Game types
-/// It registers the game types it runs to `MachineCoordinator`, which starts a game by adding the first player:
+/// It registers the game types it runs to `GameSelectSystem`, which starts a game by adding the first player:
 /// "Standard" unless `game_types` names others.
 ///
 /// ## States
@@ -60,7 +60,7 @@ static TEAM_GROUP_NAMES: [&str; 6] = ["team1", "team2", "team3", "team4", "team5
 /// - `TurnPhase` - Set by its `TurnSystem`: the current turn's Starting, Active, and Ending.
 ///
 /// ## Requires
-/// - A `MachineCoordinator` and a `BallManager` at the root
+/// - A `GameSelectSystem` and a `BallManager` at the root
 pub struct CompetitiveGame {
   /// What each team gets a copy of, in a group of its own
   team_template: Vec<ChildSystemContainer>,
@@ -69,7 +69,7 @@ pub struct CompetitiveGame {
   max_players: u8,
   /// Handed to the `TurnSystem` as it's spawned
   ball_in_play_switches: SwitchQ,
-  /// The game types this runs, registered to the coordinator
+  /// The game types this runs, registered to `GameSelectSystem`
   game_types: Vec<GameType>,
   /// The points given in place of an extra ball past the limit. `None` gives nothing.
   extra_ball_points: Option<&'static Config<u32>>,
@@ -126,7 +126,7 @@ impl CompetitiveGame {
     self
   }
 
-  /// The game types this runs, in place of "Standard": a name, or a `GameType` for one with teams. The coordinator
+  /// The game types this runs, in place of "Standard": a name, or a `GameType` for one with teams. `GameSelectSystem`
   /// selects one by name, and its default must be among them.
   ///
   /// ```rust,ignore
@@ -187,7 +187,7 @@ impl CompetitiveGame {
     let sys_ctx = ctx.for_system(self.handle);
     log::info!(target: "frontbox::game_manager", "Starting game with max players: {}", self.max_players);
     // the game type selected for this game says how its players are dealt into teams
-    let selected = sys_ctx.states.get::<MachineActivity>().selected;
+    let SelectedGameType(selected) = sys_ctx.states.get::<SelectedGameType>();
     let layout = self
       .game_type(selected)
       .map_or(TeamLayout::Separate, GameType::layout);
@@ -323,7 +323,7 @@ impl CompetitiveGame {
       .start(GameEnding { scores, reason });
   }
 
-  /// `GameEnding` completed: the game is over. The coordinator waits for any balls still in play.
+  /// `GameEnding` completed: the game is over. `GameSelectSystem` waits for any balls still in play.
   fn end_game(&mut self, ctx: &ServiceContext) {
     log::info!(target: "frontbox::game_manager", "Game ended");
     let sys_ctx = &ctx.for_system(self.handle);
@@ -337,6 +337,7 @@ impl CompetitiveGame {
     sys_ctx
       .systems
       .with::<TurnSystem, _>(|turns| turns.clear(ctx));
+    sys_ctx.slots.release::<MachineProgram>();
   }
 
   /// Each player's score, in player order: their team's
@@ -376,13 +377,6 @@ impl System for CompetitiveGame {
       .spawn(TurnSystem::new(self.ball_in_play_switches.clone()));
     // public, as systems all over the app score
     ctx.systems.spawn_public(ScoreSystem::new());
-    for game_type in &self.game_types {
-      let activity = Activity::new(game_type.name).in_player_menu();
-      ctx.register_activity(match game_type.description {
-        Some(description) => activity.description(description),
-        None => activity,
-      });
-    }
   }
 
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
@@ -415,6 +409,11 @@ impl GameManager for CompetitiveGame {
       return false;
     }
     if !self.is_game_started() {
+      // the game is what the machine is doing until it's over
+      if let Err(held) = ctx.for_system(self.handle).slots.claim::<MachineProgram>() {
+        log::warn!(target: "frontbox::game_manager", "{} is running, so no game can start", held.holder.name);
+        return false;
+      }
       self.start_game(ctx);
     }
 
@@ -545,8 +544,8 @@ impl GameManager for CompetitiveGame {
     self.team_groups.get(team as usize).copied()
   }
 
-  fn has_game_type(&self, name: &str) -> bool {
-    self.game_type(name).is_some()
+  fn game_types(&self) -> &[GameType] {
+    &self.game_types
   }
 
   fn team_layout(&self, game_type: &str) -> Option<Vec<u8>> {
@@ -599,14 +598,15 @@ impl GameManager for CompetitiveGame {
   }
 }
 
-/// A game type a `CompetitiveGame` runs: its name, as the coordinator and the menu know it, how its players are dealt
+/// A game type a `CompetitiveGame` runs: its name, as `GameSelectSystem` and the menu know it, how its players are dealt
 /// into teams, and a line about it for the menu. A name alone (`"Standard".into()`) is one where everyone plays for
 /// themselves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GameType {
   pub name: &'static str,
   layout: TeamLayout,
-  description: Option<&'static str>,
+  /// A line about it for the menu to show under its name
+  pub description: Option<&'static str>,
 }
 
 impl GameType {

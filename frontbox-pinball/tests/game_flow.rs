@@ -122,7 +122,7 @@ fn app_with(ball_manager: StandardBallManager) -> App {
   });
   app
     .system(ball_manager)
-    .system(MachineCoordinator::new(STANDARD_GAME_TYPE))
+    .system(GameSelectSystem::new(STANDARD_GAME_TYPE))
     .system(CompetitiveGame::new(
       1,
       vec![

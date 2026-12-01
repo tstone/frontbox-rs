@@ -346,9 +346,10 @@ impl<'a> ContextSlots<'a> {
     }
   }
 
-  fn broadcast(&self, changed: Option<crate::app::event_box::EventBox>) {
-    if let Some(changed) = changed {
-      self.ctx.emit_boxed(self.handle.id, changed);
+  fn broadcast(&self, update: Option<SlotUpdate>) {
+    if let Some(update) = update {
+      self.ctx.trace(update.trace);
+      self.ctx.emit_boxed(self.handle.id, update.changed);
     }
   }
 }

@@ -1,20 +1,20 @@
 //! # Slots
 //!
-//! A slot is something only one system can hold at a time, such as what the machine is doing (a game, a jukebox, a
+//! A slot is something only one system can hold at a time, such as what the machine is running (a game, a jukebox, a
 //! coil test), or which mode is running. Systems claim it for themselves, and a system that should only run while it
-//! holds the slot says so in `is_active`:
+//! holds the slot says so in `is_active`. Frontbox has one, [`MachineProgram`], and a game adds its own:
 //!
 //! ```rust
 //! # use frontbox_core::prelude::*;
-//! /// What the machine is doing
-//! pub struct ActivitySlot;
-//! impl Slot for ActivitySlot {}
+//! /// Which mode is running
+//! pub struct Mode;
+//! impl Slot for Mode {}
 //!
-//! struct Jukebox;
+//! struct Hurryup;
 //!
-//! impl System for Jukebox {
+//! impl System for Hurryup {
 //!   fn is_active(&self, ctx: &SystemContext) -> bool {
-//!     ctx.slots.holds::<ActivitySlot>()
+//!     ctx.slots.holds::<Mode>()
 //!   }
 //! }
 //! ```
@@ -33,8 +33,6 @@
 //!
 //! ```rust
 //! # use frontbox_core::prelude::*;
-//! # pub struct ActivitySlot;
-//! # impl Slot for ActivitySlot {}
 //! pub struct CoilTest {
 //!   handle: SystemHandle,
 //! }
@@ -42,7 +40,7 @@
 //! impl CoilTest {
 //!   /// Starts the coil test, taking over from whatever the machine is doing until it's done
 //!   pub fn start(&mut self, ctx: &ServiceContext) {
-//!     ctx.for_system(self.handle).slots.take_over::<ActivitySlot>();
+//!     ctx.for_system(self.handle).slots.take_over::<MachineProgram>();
 //!   }
 //! }
 //! ```
@@ -66,17 +64,49 @@ use std::collections::HashMap;
 use std::marker::PhantomData;
 
 use crate::app::event_box::EventBox;
+use crate::prelude::app_tracer::TraceEvent;
 use crate::prelude::*;
 
 /// Something only one system can hold at a time. See [slots](crate::systems::slot).
 ///
 /// ```rust
 /// # use frontbox_core::prelude::*;
-/// /// What the machine is doing
-/// pub struct ActivitySlot;
-/// impl Slot for ActivitySlot {}
+/// /// Which mode is running
+/// pub struct Mode;
+/// impl Slot for Mode {}
 /// ```
 pub trait Slot: 'static {}
+
+/// The program the machine is running, one at a time: a game, a jukebox, the operator menu, a coil
+/// test. Nothing holding it is attract mode.
+///
+/// A system that does one of these holds it while it runs, and is active only then:
+///
+/// ```rust
+/// # use frontbox_core::prelude::*;
+/// struct Jukebox {
+///   handle: SystemHandle,
+/// }
+///
+/// impl Jukebox {
+///   /// Starts playing, if the machine isn't doing anything else. Returns whether it started.
+///   pub fn start(&mut self, ctx: &ServiceContext) -> bool {
+///     ctx.for_system(self.handle).slots.claim::<MachineProgram>().is_ok()
+///   }
+/// }
+///
+/// impl System for Jukebox {
+///   fn on_spawn(&mut self, ctx: &SystemContext) {
+///     self.handle = ctx.handle();
+///   }
+///
+///   fn is_active(&self, ctx: &SystemContext) -> bool {
+///     ctx.slots.holds::<MachineProgram>()
+///   }
+/// }
+/// ```
+pub struct MachineProgram;
+impl Slot for MachineProgram {}
 
 /// The system holding a slot
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -112,12 +142,10 @@ pub enum SlotChange {
 ///
 /// ```rust
 /// # use frontbox_core::prelude::*;
-/// # pub struct ActivitySlot;
-/// # impl Slot for ActivitySlot {}
 /// # struct Attract;
 /// impl System for Attract {
 ///   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
-///     if let Some(changed) = event.downcast_ref::<SlotChanged<ActivitySlot>>()
+///     if let Some(changed) = event.downcast_ref::<SlotChanged<MachineProgram>>()
 ///       && changed.to.is_none()
 ///     {
 ///       // the machine has nothing to do
@@ -175,7 +203,7 @@ impl Slots {
   }
 
   /// `system` takes `S` if no one holds it. Returns the event to broadcast, or who holds it.
-  pub(crate) fn claim<S: Slot>(&self, system: SlotHolder) -> Result<Option<EventBox>, SlotHeld> {
+  pub(crate) fn claim<S: Slot>(&self, system: SlotHolder) -> Result<Option<SlotUpdate>, SlotHeld> {
     let mut entries = self.entries.borrow_mut();
     let entry = entries
       .entry(TypeId::of::<S>())
@@ -188,7 +216,7 @@ impl Slots {
   }
 
   /// `system` takes `S`, and whoever held it becomes a previous holder. Returns the event to broadcast.
-  pub(crate) fn take_over<S: Slot>(&self, system: SlotHolder) -> Option<EventBox> {
+  pub(crate) fn take_over<S: Slot>(&self, system: SlotHolder) -> Option<SlotUpdate> {
     let mut entries = self.entries.borrow_mut();
     let entry = entries
       .entry(TypeId::of::<S>())
@@ -208,7 +236,7 @@ impl Slots {
 
   /// The system with id `system` gives up `S`. Returns the event to broadcast, or `Err` if it neither held it nor was
   /// waiting to get it back.
-  pub(crate) fn release<S: Slot>(&self, system: u64) -> Result<Option<EventBox>, ()> {
+  pub(crate) fn release<S: Slot>(&self, system: u64) -> Result<Option<SlotUpdate>, ()> {
     let mut entries = self.entries.borrow_mut();
     let Some(entry) = entries.get_mut(&TypeId::of::<S>()) else {
       return Err(());
@@ -232,7 +260,7 @@ impl Slots {
 
   /// The system with id `system` was despawned: it lets go of every slot it held or was waiting to get back. Returns
   /// the events to broadcast.
-  pub(crate) fn forget(&self, system: u64) -> Vec<EventBox> {
+  pub(crate) fn forget(&self, system: u64) -> Vec<SlotUpdate> {
     let mut entries = self.entries.borrow_mut();
     let mut changed = Vec::new();
     for entry in entries.values_mut() {
@@ -246,8 +274,17 @@ impl Slots {
   }
 }
 
+/// A slot changed hands: the `SlotChanged` to broadcast, and what to tell tracers
+pub(crate) struct SlotUpdate {
+  pub(crate) changed: EventBox,
+  /// The slot's holder, sent the way a state's value is, so the console lists it with the states
+  pub(crate) trace: TraceEvent,
+}
+
 /// One slot: who holds it, and who held it before and gets it back
 struct SlotEntry {
+  /// The slot type's name
+  name: &'static str,
   holder: Option<SlotHolder>,
   /// Most recent last
   previous: Vec<SlotHolder>,
@@ -258,16 +295,23 @@ struct SlotEntry {
 impl SlotEntry {
   fn new<S: Slot>() -> Self {
     Self {
+      name: type_name::<S>(),
       holder: None,
       previous: Vec::new(),
       changed: |from, to, change| EventBox::new(SlotChanged::<S>::new(from, to, change)),
     }
   }
 
-  /// Gives the slot to `to`, returning the event to broadcast
-  fn change_to(&mut self, to: Option<SlotHolder>, change: SlotChange) -> EventBox {
+  /// Gives the slot to `to`
+  fn change_to(&mut self, to: Option<SlotHolder>, change: SlotChange) -> SlotUpdate {
     let from = std::mem::replace(&mut self.holder, to);
-    (self.changed)(from, to, change)
+    SlotUpdate {
+      changed: (self.changed)(from, to, change),
+      trace: TraceEvent::StateChange {
+        name: self.name,
+        value: to.and_then(|holder| serde_json::to_value(holder).ok()),
+      },
+    }
   }
 }
 
