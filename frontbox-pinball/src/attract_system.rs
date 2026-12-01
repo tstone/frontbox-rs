@@ -184,7 +184,7 @@ impl System for AttractSystem {
   }
 
   fn is_active(&self, ctx: &SystemContext) -> bool {
-    ctx.states.is(GamePhase::None) && !ctx.states.get::<MachineActivity>().is_non_game()
+    ctx.states.is(GamePhase::None) && ctx.states.get::<MachineActivity>().running.is_none()
   }
 
   fn on_spawn(&mut self, ctx: &SystemContext) {

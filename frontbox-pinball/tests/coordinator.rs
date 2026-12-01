@@ -1,4 +1,4 @@
-//! The machine coordinator on virtual hardware: game types selected and started, utilities, and what the rest of
+//! The machine coordinator on virtual hardware: game types selected and started, other activities run, and what the rest of
 //! the machine reads of it
 
 use std::sync::LazyLock;
@@ -94,7 +94,11 @@ struct SongRequested;
 
 impl System for Jukebox {
   fn on_spawn(&mut self, ctx: &SystemContext) {
-    ctx.register_activity_with_description(Activity::Entertainment(JUKEBOX), "Play any track");
+    ctx.register_activity(
+      Activity::new(JUKEBOX)
+        .in_player_menu()
+        .description("Play any track"),
+    );
   }
 
   fn is_active(&self, ctx: &SystemContext) -> bool {
@@ -110,12 +114,12 @@ impl System for Jukebox {
   }
 }
 
-/// A utility, for the operator
+/// For the operator, so not in the player's menu
 struct LedTest;
 
 impl System for LedTest {
   fn on_spawn(&mut self, ctx: &SystemContext) {
-    ctx.register_activity(Activity::Utility(LED_TEST));
+    ctx.register_activity(Activity::new(LED_TEST));
   }
 
   fn is_active(&self, ctx: &SystemContext) -> bool {
@@ -169,29 +173,22 @@ fn the_default_game_type_is_selected_at_boot_and_nothing_runs() {
 #[test]
 fn every_registered_activity_is_known() {
   let mut s = start();
-  let activities: Vec<Activity> = s.act(|ctx| {
+  let activities: Vec<&str> = s.act(|ctx| {
     ctx
       .systems
       .expect::<MachineCoordinator>()
       .activities()
+      .map(|activity| activity.name)
       .collect()
   });
-  assert_eq!(
-    activities,
-    [
-      Activity::Game(STANDARD),
-      Activity::Game(DOUBLES),
-      Activity::Entertainment(JUKEBOX),
-      Activity::Utility(LED_TEST)
-    ]
-  );
+  assert_eq!(activities, [STANDARD, DOUBLES, JUKEBOX, LED_TEST]);
 }
 
 #[test]
 fn a_start_press_starts_a_game_of_the_selected_type() {
   let mut s = start();
   s.hit_switch(START);
-  assert_eq!(activity(&mut s).running, Some(Activity::Game(STANDARD)));
+  assert_eq!(activity(&mut s).running, Some(STANDARD));
   assert_eq!(player_count(&mut s), 1);
   assert!(s.act(|ctx| ctx.states.is(GamePhase::Active)));
 }
@@ -210,7 +207,7 @@ fn selecting_a_game_type_doesnt_start_it() {
   assert!(s.act(|ctx| ctx.states.is(GamePhase::None)));
 
   s.hit_switch(START);
-  assert_eq!(activity(&mut s).running, Some(Activity::Game(DOUBLES)));
+  assert_eq!(activity(&mut s).running, Some(DOUBLES));
 }
 
 #[test]
@@ -245,11 +242,11 @@ fn the_default_is_selected_again_after_a_game() {
 
   assert_eq!(activity(&mut s).selected, STANDARD);
   s.hit_switch(START);
-  assert_eq!(activity(&mut s).running, Some(Activity::Game(STANDARD)));
+  assert_eq!(activity(&mut s).running, Some(STANDARD));
 }
 
 #[test]
-fn entertainment_runs_as_soon_as_its_selected() {
+fn an_activity_runs_as_soon_as_its_selected() {
   let mut s = start();
   let songs = s.record(|_: &SongPlayed| ());
   s.emit(SongRequested);
@@ -263,7 +260,7 @@ fn entertainment_runs_as_soon_as_its_selected() {
     activity(&mut s),
     MachineActivity {
       selected: STANDARD,
-      running: Some(Activity::Entertainment(JUKEBOX))
+      running: Some(JUKEBOX)
     }
   );
   s.emit(SongRequested);
@@ -271,7 +268,7 @@ fn entertainment_runs_as_soon_as_its_selected() {
 }
 
 #[test]
-fn no_player_is_added_while_entertainment_runs() {
+fn no_player_is_added_while_an_activity_runs() {
   let mut s = start();
   let added = s.record(|_: &PlayerAdded| ());
   select(&mut s, JUKEBOX);
@@ -296,10 +293,7 @@ fn only_the_system_running_an_activity_can_end_it() {
 
   // from the test's own system, which registered nothing
   s.act(|ctx| ctx.end_activity());
-  assert_eq!(
-    activity(&mut s).running,
-    Some(Activity::Entertainment(JUKEBOX))
-  );
+  assert_eq!(activity(&mut s).running, Some(JUKEBOX));
 }
 
 #[test]
@@ -313,7 +307,7 @@ fn nothing_is_selected_while_an_activity_runs() {
     activity(&mut s),
     MachineActivity {
       selected: STANDARD,
-      running: Some(Activity::Game(STANDARD))
+      running: Some(STANDARD)
     }
   );
 }
@@ -329,21 +323,14 @@ fn an_activity_nothing_registered_isnt_selected() {
 fn holding_the_buttons_opens_the_menu_at_the_selected_game_type() {
   let mut s = start();
   assert!(!menu(&mut s).is_open());
-  assert_eq!(
-    menu(&mut s).activities,
-    [
-      Activity::Game(STANDARD),
-      Activity::Game(DOUBLES),
-      Activity::Entertainment(JUKEBOX)
-    ]
-  );
+  assert_eq!(menu(&mut s).activities, [STANDARD, DOUBLES, JUKEBOX]);
 
   s.close_switch(LEFT);
   s.close_switch(RIGHT);
   s.advance(Duration::from_millis(1000));
   assert!(!menu(&mut s).is_open(), "not held for long enough yet");
   s.advance(Duration::from_millis(300));
-  assert_eq!(menu(&mut s).highlighted, Some(Activity::Game(STANDARD)));
+  assert_eq!(menu(&mut s).highlighted, Some(STANDARD));
   assert_eq!(menu(&mut s).highlighted_index(), Some(0));
 }
 
@@ -358,7 +345,7 @@ fn another_held_button_opens_the_menu_too() {
 
   // letting go of it doesn't move the highlight
   s.open_switch(LEFT);
-  assert_eq!(menu(&mut s).highlighted, Some(Activity::Game(STANDARD)));
+  assert_eq!(menu(&mut s).highlighted, Some(STANDARD));
 }
 
 #[test]
@@ -367,19 +354,13 @@ fn the_highlight_goes_around_the_activities() {
   open_menu(&mut s);
 
   s.hit_switch(RIGHT);
-  assert_eq!(menu(&mut s).highlighted, Some(Activity::Game(DOUBLES)));
+  assert_eq!(menu(&mut s).highlighted, Some(DOUBLES));
   s.hit_switch(RIGHT);
-  assert_eq!(
-    menu(&mut s).highlighted,
-    Some(Activity::Entertainment(JUKEBOX))
-  );
+  assert_eq!(menu(&mut s).highlighted, Some(JUKEBOX));
   s.hit_switch(RIGHT);
-  assert_eq!(menu(&mut s).highlighted, Some(Activity::Game(STANDARD)));
+  assert_eq!(menu(&mut s).highlighted, Some(STANDARD));
   s.hit_switch(LEFT);
-  assert_eq!(
-    menu(&mut s).highlighted,
-    Some(Activity::Entertainment(JUKEBOX))
-  );
+  assert_eq!(menu(&mut s).highlighted, Some(JUKEBOX));
 
   // nothing is selected until it's chosen
   assert_eq!(
@@ -416,22 +397,19 @@ fn choosing_a_game_type_selects_it_without_starting_a_game() {
 
   // the next one does
   s.hit_switch(START);
-  assert_eq!(activity(&mut s).running, Some(Activity::Game(DOUBLES)));
+  assert_eq!(activity(&mut s).running, Some(DOUBLES));
   assert_eq!(added.take().len(), 1);
 }
 
 #[test]
-fn choosing_entertainment_runs_it() {
+fn choosing_an_activity_runs_it() {
   let mut s = start();
   open_menu(&mut s);
   s.hit_switch(LEFT);
   s.hit_switch(START);
 
   assert!(!menu(&mut s).is_open());
-  assert_eq!(
-    activity(&mut s).running,
-    Some(Activity::Entertainment(JUKEBOX))
-  );
+  assert_eq!(activity(&mut s).running, Some(JUKEBOX));
 }
 
 #[test]
@@ -489,17 +467,13 @@ fn the_menu_closes_when_no_button_is_pressed_for_a_while() {
 }
 
 #[test]
-fn a_utility_isnt_in_the_menu_but_runs_when_selected() {
+fn an_activity_not_in_the_menu_runs_when_selected() {
   let mut s = start();
   open_menu(&mut s);
-  assert!(
-    !menu(&mut s)
-      .activities
-      .contains(&Activity::Utility(LED_TEST))
-  );
+  assert!(!menu(&mut s).activities.contains(&LED_TEST));
 
   assert!(select(&mut s, LED_TEST));
-  assert_eq!(activity(&mut s).running, Some(Activity::Utility(LED_TEST)));
+  assert_eq!(activity(&mut s).running, Some(LED_TEST));
   assert!(!menu(&mut s).is_open());
   assert!(s.act(|ctx| ctx.states.is(PlayerEntry::Closed)));
 }
@@ -508,13 +482,7 @@ fn a_utility_isnt_in_the_menu_but_runs_when_selected() {
 fn the_menu_has_each_description_activities_were_registered_with() {
   let mut s = start();
   let menu = menu(&mut s);
-  assert_eq!(
-    menu.description(Activity::Game(DOUBLES)),
-    Some("Two against two")
-  );
-  assert_eq!(
-    menu.description(Activity::Entertainment(JUKEBOX)),
-    Some("Play any track")
-  );
-  assert_eq!(menu.description(Activity::Game(STANDARD)), None);
+  assert_eq!(menu.description(DOUBLES), Some("Two against two"));
+  assert_eq!(menu.description(JUKEBOX), Some("Play any track"));
+  assert_eq!(menu.description(STANDARD), None);
 }

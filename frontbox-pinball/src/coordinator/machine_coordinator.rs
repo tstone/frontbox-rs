@@ -21,29 +21,32 @@ pub const MENU_CLOSED_SCENE: &str = "frontbox/moments/menu_closed.scene";
 /// How long the menu stays open with no button pressed
 const MENU_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Keeps track of what the machine is doing: which game type is selected, and whether a game or something else (a
-/// jukebox, an LED test) is running. It publishes that as `MachineActivity`, and every other system decides from it
-/// when to be active. It runs nothing itself.
+/// Keeps track of what the machine is doing: which game type is selected, and which activity is running (a game, a
+/// jukebox, an LED test). It publishes that as `MachineActivity`, and every other system decides from it when to be
+/// active. It runs nothing itself.
 ///
 /// Systems register the activities they run (`ctx.register_activity`), as they'd request a ball save: a game
-/// manager its game types, anything else itself. They do it as they spawn, so the coordinator is added to the app first. `default` names the game type selected at boot, and again each time an activity ends.
+/// manager its game types, anything else itself. They do it as they spawn, so the coordinator is added to the app
+/// first. `default` names the game type selected at boot, and again each time an activity ends.
 ///
 /// ```rust,ignore
 /// app.system(MachineCoordinator::new("Standard"));
 /// app.system(CompetitiveGame::new(4, player_systems, in_play_switches)); // registers "Standard"
-/// app.system(JukeboxSystem::new()); // registers entertainment
+/// app.system(JukeboxSystem::new()); // registers "Jukebox", in the player's menu
 /// ```
 ///
-/// - Selecting a game type (`select`) makes the next game that type. Nothing starts until a player is added.
+/// - Selecting a game type (`select`, for a name the game manager says is one with `has_game_type`) makes the next
+///   game that type. Nothing starts until a player is added.
 /// - Adding a player (`add_player`, which `CreditsSystem` calls on a start press) starts a game of the selected type,
 ///   or joins the one running.
-/// - Selecting entertainment (a jukebox) or a utility (an LED test) runs it at once. It ends when its system says so
+/// - Selecting any other activity (a jukebox, an LED test) runs it at once. It ends when its system says so
 ///   (`ctx.end_activity()`).
 /// - A game is over when `GamePhase` goes back to `None`. If it left balls in play (a game quit during multiball), no
 ///   player can be added until they come home, or for 30 seconds at most.
 ///
 /// ## The menu
-/// The menu is how a player selects a game type or entertainment. Utilities are for the operator, and aren't in it. It opens with nothing running (a button held, with
+/// The menu is how a player selects one of the activities registered to be in it (`Activity::in_player_menu`): game
+/// types, and things for players such as a jukebox. It opens with nothing running (a button held, with
 /// `menu_opens_when_held`, or `open_menu`), with the selected game type highlighted. `highlight_next` and `highlight_previous` move
 /// through them, `choose` selects the highlighted one, and `close_menu` leaves things as they
 /// were, as does 30 seconds with no button pressed. No player can be added while it's open.
@@ -73,7 +76,7 @@ const MENU_TIMEOUT: Duration = Duration::from_secs(30);
 ///
 /// ## States
 /// - `MachineActivity` - The selected game type, and the activity that's running, if one is.
-/// - `ActivityMenu` - The registered game types and entertainment, and the one highlighted while the menu is open.
+/// - `ActivityMenu` - The activities registered to be in the menu, and the one highlighted while it's open.
 /// - `PlayerEntry` - Open while a player can be added: nothing is running, the menu is closed and the balls are home,
 ///   or the running game says one can join.
 ///
@@ -85,12 +88,12 @@ pub struct MachineCoordinator {
   /// What systems have registered, in the order they did
   activities: Vec<Registered>,
   selected: &'static str,
-  running: Option<Activity>,
+  running: Option<&'static str>,
   /// Set when an activity ends with balls from it still in play. Player entry stays closed until they come home, or
   /// this timer times out.
   ball_return_timer: Option<u64>,
   /// The activity highlighted in the menu, while it's open
-  highlighted: Option<Activity>,
+  highlighted: Option<&'static str>,
   menu_switches: Option<MenuSwitches>,
   /// Each opens the menu when it completes
   menu_openers: Vec<SwitchCombo>,
@@ -149,7 +152,7 @@ impl MachineCoordinator {
   }
 
   /// The activity that's running, if one is
-  pub fn running(&self) -> Option<Activity> {
+  pub fn running(&self) -> Option<&'static str> {
     self.running
   }
 
@@ -171,7 +174,7 @@ impl MachineCoordinator {
   }
 
   /// A scene to play each time an activity is chosen from the menu, in place of the one frontbox comes with
-  /// (`ACTIVITY_CHOSEN_SCENE`). It plays to its end, so it carries on into the entertainment that was chosen, or into
+  /// (`ACTIVITY_CHOSEN_SCENE`). It plays to its end, so it carries on into the activity that was chosen, or into
   /// attract mode after a game type was.
   pub fn activity_chosen_scene(mut self, scene: PlayableScene<Completes>) -> Self {
     self.activity_chosen_scene = Some(scene);
@@ -200,59 +203,45 @@ impl MachineCoordinator {
   }
 
   /// The activity highlighted in the menu. `None` while the menu is closed.
-  pub fn highlighted(&self) -> Option<Activity> {
+  pub fn highlighted(&self) -> Option<&'static str> {
     self.highlighted
   }
 
-  /// Registers an activity that the system with id `owner` runs (`ctx.id()`), so it can be selected, with a line about it
-  /// for the menu to show if it has one. It stays until that system is despawned. Does nothing if there's already one
-  /// by that name.
-  pub fn register_activity(
-    &mut self,
-    owner: u64,
-    activity: Activity,
-    description: Option<&'static str>,
-    ctx: &ServiceContext,
-  ) {
-    let name = activity.name();
+  /// Registers an activity that the system with id `owner` runs (`ctx.id()`), so it can be selected. It stays until
+  /// that system is despawned. Does nothing if there's already one by that name.
+  pub fn register_activity(&mut self, owner: u64, activity: Activity, ctx: &ServiceContext) {
+    let name = activity.name;
     if self.find(name).is_some() {
       log::error!(target: "frontbox::coordinator", "An activity named {name} is already registered, ignored");
       return;
     }
     log::info!(target: "frontbox::coordinator", "{activity:?} registered by system {owner}");
-    self.activities.push(Registered {
-      owner,
-      activity,
-      description,
-    });
+    self.activities.push(Registered { owner, activity });
     self.publish(ctx);
   }
 
-  /// Selects the activity named `name`. A game type becomes the one the next game is; anything else runs at
-  /// once. Does
-  /// nothing while an activity is running, or if none by that name has been registered. Returns whether it was
-  /// selected.
+  /// Selects the activity named `name`. One of the game manager's game types (`GameManager::has_game_type`) becomes
+  /// the one the next game is; any other activity runs at once. Does nothing while an activity is running, or if none
+  /// by that name has been registered. Returns whether it was selected.
   pub fn select(&mut self, name: &str, ctx: &ServiceContext) -> bool {
     let Some(activity) = self.find(name) else {
       log::warn!(target: "frontbox::coordinator", "No activity named {name} has been registered, ignored");
       return false;
     };
     if let Some(running) = self.running {
-      log::info!(target: "frontbox::coordinator", "{name} can't be selected while {} is running, ignored", running.name());
+      log::info!(target: "frontbox::coordinator", "{name} can't be selected while {running} is running, ignored");
       return false;
     }
 
-    match activity {
-      Activity::Game(name) => {
-        log::info!(target: "frontbox::coordinator", "Game type {name} selected");
-        self.selected = name;
-      }
-      Activity::Entertainment(name) | Activity::Utility(name) => {
-        log::info!(target: "frontbox::coordinator", "Running {name}");
-        self.running = Some(activity);
-        // whatever was highlighted, the choice is made
-        self.forget_menu(ctx);
-      }
+    let name = activity.name;
+    if is_game_type(name, &ctx.for_system(self.handle)) {
+      log::info!(target: "frontbox::coordinator", "Game type {name} selected");
+      self.selected = name;
+    } else {
+      log::info!(target: "frontbox::coordinator", "Running {name}");
+      self.running = Some(name);
+      // whatever was highlighted, the choice is made
+      self.forget_menu(ctx);
     }
     self.publish(ctx);
     true
@@ -262,14 +251,15 @@ impl MachineCoordinator {
   /// menu is already open, or with nothing registered to show in it. Returns whether it opened.
   pub fn open_menu(&mut self, ctx: &ServiceContext) -> bool {
     if let Some(running) = self.running {
-      log::info!(target: "frontbox::coordinator", "The menu can't be opened while {} is running, ignored", running.name());
+      log::info!(target: "frontbox::coordinator", "The menu can't be opened while {running} is running, ignored");
       return false;
     }
     if self.highlighted.is_some() {
       return false;
     }
-    let Some(highlighted) = self.find(self.selected).or(self.menu_activities().next()) else {
-      log::warn!(target: "frontbox::coordinator", "No game type or entertainment has been registered, so the menu has nothing to show");
+    let selected = self.menu_activities().find(|name| *name == self.selected);
+    let Some(highlighted) = selected.or(self.menu_activities().next()) else {
+      log::warn!(target: "frontbox::coordinator", "No activity has been registered to be in the menu, so it has nothing to show");
       return false;
     };
     log::info!(target: "frontbox::coordinator", "Menu opened");
@@ -308,7 +298,7 @@ impl MachineCoordinator {
       return false;
     };
     self.forget_menu(ctx);
-    let selected = self.select(highlighted.name(), ctx);
+    let selected = self.select(highlighted, ctx);
     if selected && let Some(scene) = &self.activity_chosen_scene {
       ctx.for_system(self.handle).play_scene(scene);
     }
@@ -332,13 +322,13 @@ impl MachineCoordinator {
   pub fn add_player(&mut self, ctx: &ServiceContext) -> bool {
     let ctx = &ctx.for_system(self.handle);
     match self.running {
-      Some(Activity::Entertainment(name) | Activity::Utility(name)) => {
+      Some(name) if is_game_type(name, ctx) => ctx
+        .game_manager()
+        .is_some_and(|mut game| game.add_player(ctx.into())),
+      Some(name) => {
         log::info!(target: "frontbox::coordinator", "{name} is running, no player added");
         false
       }
-      Some(Activity::Game(_)) => ctx
-        .game_manager()
-        .is_some_and(|mut game| game.add_player(ctx.into())),
       None if self.highlighted.is_some() => {
         log::info!(target: "frontbox::coordinator", "The menu is open, no player added");
         false
@@ -351,19 +341,17 @@ impl MachineCoordinator {
     }
   }
 
-  /// Ends the running entertainment or utility, returning the machine to attract mode. `owner` is the id of the system
-  /// that registered it (`ctx.id()`), as only it can. Does nothing if that isn't what's running. A game ends through
-  /// its game manager instead.
+  /// Ends the running activity, returning the machine to attract mode. `owner` is the id of the system that registered
+  /// it (`ctx.id()`), as only it can. Does nothing if that isn't what's running. A game ends through its game manager
+  /// instead, when `GamePhase` goes back to `None`.
   pub fn end_activity(&mut self, owner: u64, ctx: &ServiceContext) {
-    let running = self
-      .activities
-      .iter()
-      .find(|registered| registered.owner == owner && Some(registered.activity) == self.running);
+    let running = self.activities.iter().find(|registered| {
+      registered.owner == owner && Some(registered.activity.name) == self.running
+    });
     match running {
-      Some(Registered {
-        activity: Activity::Entertainment(_) | Activity::Utility(_),
-        ..
-      }) => self.activity_ended(&ctx.for_system(self.handle)),
+      Some(registered) if !is_game_type(registered.activity.name, &ctx.for_system(self.handle)) => {
+        self.activity_ended(&ctx.for_system(self.handle))
+      }
       _ => {
         log::warn!(target: "frontbox::coordinator", "System {owner} ended an activity it isn't running, ignored")
       }
@@ -371,12 +359,15 @@ impl MachineCoordinator {
   }
 
   fn find(&self, name: &str) -> Option<Activity> {
-    self.activities().find(|activity| activity.name() == name)
+    self.activities().find(|activity| activity.name == name)
   }
 
-  /// What the menu lists: the registered game types and entertainment
-  fn menu_activities(&self) -> impl Iterator<Item = Activity> + '_ {
-    self.activities().filter(Activity::is_in_player_menu)
+  /// The names of what the menu lists: the activities registered to be in it
+  fn menu_activities(&self) -> impl Iterator<Item = &'static str> + '_ {
+    self
+      .activities()
+      .filter(|activity| activity.in_player_menu)
+      .map(|activity| activity.name)
   }
 
   /// Moves the highlight `by` places through the menu, going around at either end
@@ -385,8 +376,8 @@ impl MachineCoordinator {
     let Some(highlighted) = self.highlighted else {
       return false;
     };
-    let listed: Vec<Activity> = self.menu_activities().collect();
-    let Some(at) = listed.iter().position(|activity| *activity == highlighted) else {
+    let listed: Vec<&'static str> = self.menu_activities().collect();
+    let Some(at) = listed.iter().position(|name| *name == highlighted) else {
       return false;
     };
     let to = (at as isize + by).rem_euclid(listed.len() as isize) as usize;
@@ -431,12 +422,13 @@ impl MachineCoordinator {
   }
 
   fn start_game(&mut self, ctx: &SystemContext) -> bool {
-    let Some(Activity::Game(name)) = self.find(self.selected) else {
-      log::error!(target: "frontbox::coordinator", "No game type named {} has been registered, so no game can start", self.selected);
+    let name = self.selected;
+    if self.find(name).is_none() || !is_game_type(name, ctx) {
+      log::error!(target: "frontbox::coordinator", "No game type named {name} has been registered, so no game can start");
       return false;
-    };
+    }
     log::info!(target: "frontbox::coordinator", "Starting a game of {name}");
-    self.running = Some(Activity::Game(name));
+    self.running = Some(name);
 
     // A game starts assuming the balls that are home are all there are, so one that a ball search gave up on in the
     // last game isn't waited for in this one
@@ -467,13 +459,13 @@ impl MachineCoordinator {
     }
     if self
       .highlighted
-      .is_some_and(|highlighted| self.find(highlighted.name()).is_none())
+      .is_some_and(|highlighted| self.find(highlighted).is_none())
     {
       self.forget_menu(ctx.into());
     }
     if self
       .running
-      .is_some_and(|running| self.find(running.name()).is_none())
+      .is_some_and(|running| self.find(running).is_none())
     {
       self.activity_ended(ctx);
     } else {
@@ -484,7 +476,7 @@ impl MachineCoordinator {
   /// The running activity is over
   fn activity_ended(&mut self, ctx: &SystemContext) {
     if let Some(running) = self.running.take() {
-      log::info!(target: "frontbox::coordinator", "{} ended", running.name());
+      log::info!(target: "frontbox::coordinator", "{running} ended");
     }
     self.selected = self.default;
 
@@ -514,8 +506,10 @@ impl MachineCoordinator {
           && self.ball_return_timer.is_none()
           && self.find(self.selected).is_some()
       }
-      Some(Activity::Entertainment(_) | Activity::Utility(_)) => false,
-      Some(Activity::Game(_)) => ctx.game_manager().is_some_and(|game| game.can_add_player()),
+      Some(name) if is_game_type(name, ctx) => {
+        ctx.game_manager().is_some_and(|game| game.can_add_player())
+      }
+      Some(_) => false,
     }
   }
 
@@ -531,9 +525,8 @@ impl MachineCoordinator {
       activities: self.menu_activities().collect(),
       highlighted: self.highlighted,
       descriptions: self
-        .activities
-        .iter()
-        .filter_map(|registered| Some((registered.activity.name(), registered.description?)))
+        .activities()
+        .filter_map(|activity| Some((activity.name, activity.description?)))
         .collect(),
     });
     ctx.states.set(if self.is_player_addable(ctx) {
@@ -546,7 +539,7 @@ impl MachineCoordinator {
 
 impl System for MachineCoordinator {
   fn description() -> Option<&'static str> {
-    Some("Keeps track of the selected game type, and whether a game or something else is running")
+    Some("Keeps track of the selected game type, and which activity is running")
   }
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
@@ -585,7 +578,11 @@ impl System for MachineCoordinator {
     if let Some(SystemDespawned { id }) = event.downcast_ref::<SystemDespawned>() {
       self.forget(*id, ctx);
     } else if let Some(changed) = event.downcast_ref::<StateChanged<GamePhase>>() {
-      if changed.to == GamePhase::None && matches!(self.running, Some(Activity::Game(_))) {
+      if changed.to == GamePhase::None
+        && self
+          .running
+          .is_some_and(|running| is_game_type(running, ctx))
+      {
         self.activity_ended(ctx);
       } else {
         self.publish(ctx.into());
@@ -610,6 +607,15 @@ impl System for MachineCoordinator {
   }
 }
 
+/// Whether the activity named `name` is one of the game manager's game types, which a player starts rather than
+/// selecting it
+fn is_game_type(name: &str, ctx: &SystemContext) -> bool {
+  ctx
+    .systems
+    .get_dyn::<dyn GameManager>()
+    .is_some_and(|game| game.has_game_type(name))
+}
+
 fn play_moment(scene: &Option<PlayableScene<Completes>>, ctx: &SystemContext) {
   if let Some(scene) = scene {
     ctx.play_scene(scene);
@@ -620,8 +626,6 @@ fn play_moment(scene: &Option<PlayableScene<Completes>>, ctx: &SystemContext) {
 struct Registered {
   owner: u64,
   activity: Activity,
-  /// A line about it for the menu
-  description: Option<&'static str>,
 }
 
 /// The buttons that work the menu while it's open

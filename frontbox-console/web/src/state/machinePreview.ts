@@ -12,8 +12,8 @@ export const machinePreviewAvailable = () => CONFIG in machine.configs
 
 /** Whether the machine is showing what the scene editor sends it */
 export function machinePreviewRunning() {
-  const activity = machine.states[MACHINE_ACTIVITY] as { running?: Record<string, string> | null } | undefined
-  return activity?.running?.Utility === ACTIVITY
+  const activity = machine.states[MACHINE_ACTIVITY] as { running?: string | null } | undefined
+  return activity?.running === ACTIVITY
 }
 
 /** Turns the machine's editor preview on or off. It only comes on while the machine has nothing else running. */

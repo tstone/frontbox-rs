@@ -20,6 +20,9 @@ pub trait GameManager: SpawnableSystem {
   fn add_player(&mut self, ctx: &ServiceContext) -> bool;
   /// Whether a player can be added right now. The coordinator publishes `PlayerEntry` from this.
   fn can_add_player(&self) -> bool;
+  /// Whether the activity named `name` is one of the game types this game manager registered. The coordinator asks,
+  /// as selecting a game type makes it the next game's rather than running it, and a game of it starts with a player.
+  fn has_game_type(&self, name: &str) -> bool;
   /// Ends the game in progress early, skipping the rest of the current turn. `GameEnding` still runs, with `reason`
   /// (`GameEndReason::Quit`, or `SlamTilted`). Does nothing if no game is started, or it's already ending.
   fn quit_game(&mut self, reason: GameEndReason, ctx: &ServiceContext);

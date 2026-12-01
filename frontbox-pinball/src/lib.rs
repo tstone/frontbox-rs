@@ -13,15 +13,17 @@
 //! `MachineCoordinator` (at the root) keeps track of what the machine is doing, and publishes it as the
 //! `MachineActivity` state. It runs nothing itself: every system decides from that state when to be active.
 //! - Systems register the activities they run (`ctx.register_activity`): a game manager its game types, and anything
-//!   that isn't a game (a jukebox, an LED test) itself.
-//! - One game type is selected: the default at boot and after each activity, or another chosen with `select`.
+//!   else (a jukebox, an LED test) itself.
+//! - One game type is selected: the default at boot and after each activity, or another chosen with `select`. The
+//!   game manager says which activities are its game types (`GameManager::has_game_type`).
 //! - When the first player is added, a game of the selected type starts.
-//! - Anything that isn't a game runs as soon as it's selected, and ends when its system says so
-//!   (`ctx.end_activity()`). Entertainment (a jukebox) is for players; a utility (an LED test) is for the operator.
-//! - With nothing running (`MachineActivity::running` is `None`), the machine is in attract mode.
-//! - A player selects a game type or entertainment from the menu, which opens with nothing running (e.g. from a held button, with
-//!   `MachineCoordinator::menu_opens_when_held`). The coordinator runs it and publishes it as the `ActivityMenu` state, and a system for
-//!   the machine's display shows it (`ActivityMenuSystem`).
+//! - Any other activity runs as soon as it's selected, and ends when its system says so (`ctx.end_activity()`).
+//! - With nothing running (`MachineActivity::running` is `None`), the machine is in attract mode. Whether a game is
+//!   being played is `GamePhase`'s to say.
+//! - A player selects a game type or another activity from the menu, which lists those registered to be in it
+//!   (`Activity::in_player_menu`; an LED test for the operator isn't). It opens with nothing running (e.g. from a held
+//!   button, with `MachineCoordinator::menu_opens_when_held`). The coordinator runs it and publishes it as the
+//!   `ActivityMenu` state, and a system for the machine's display shows it (`ActivityMenuSystem`).
 //!
 //! # Overview: Game Start
 //! When the first player is added (e.g. by `CreditsSystem`, on a start press), the coordinator passes them to the game manager, which starts the game and starts the `GameStarting` routine at the root.

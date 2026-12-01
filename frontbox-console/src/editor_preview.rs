@@ -31,7 +31,7 @@ pub static EDITOR_PREVIEW: LazyLock<Config<bool>> = LazyLock::new(|| {
 /// moment the editor's preview is at, changing as the scene is edited and as the editor plays, pauses, and scrubs.
 /// Get one from [`WebTracer::editor_preview`](crate::WebTracer::editor_preview).
 ///
-/// It runs as a utility of the `MachineCoordinator` (`EDITOR_PREVIEW_ACTIVITY`), so it takes the machine over: attract
+/// It runs as an activity of the `MachineCoordinator` (`EDITOR_PREVIEW_ACTIVITY`), so it takes the machine over: attract
 /// mode stays off and no game can start until it ends. The [`EDITOR_PREVIEW`] config turns it on and off, from the
 /// operator menu or the console. Turning it on does nothing while a game or another activity is running, and the
 /// config goes back to off.
@@ -122,7 +122,7 @@ impl System for EditorPreviewSystem {
   }
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
-    ctx.register_activity(Activity::Utility(EDITOR_PREVIEW_ACTIVITY));
+    ctx.register_activity(Activity::new(EDITOR_PREVIEW_ACTIVITY));
     // it's saved with the other settings, and a machine shouldn't come up dark because it was left on
     if EDITOR_PREVIEW.get(ctx) {
       ctx.config.set(&EDITOR_PREVIEW, false);
@@ -199,12 +199,12 @@ mod tests {
   static EJECT_COIL: LazyLock<DriverDefinition> =
     LazyLock::new(|| TroughSystem::eject_coil_definition(EJECT).build());
 
-  /// Another utility, to be in the way
+  /// Another activity, to be in the way
   struct LedTest;
 
   impl System for LedTest {
     fn on_spawn(&mut self, ctx: &SystemContext) {
-      ctx.register_activity(Activity::Utility(LED_TEST));
+      ctx.register_activity(Activity::new(LED_TEST));
     }
   }
 
@@ -250,7 +250,7 @@ mod tests {
     s.advance(Duration::ZERO);
   }
 
-  fn running(s: &mut Scenario) -> Option<Activity> {
+  fn running(s: &mut Scenario) -> Option<&'static str> {
     s.act(|ctx| ctx.states.get::<MachineActivity>().running)
   }
 
@@ -270,10 +270,7 @@ mod tests {
     let (mut s, _hub) = start();
     assert_eq!(running(&mut s), None);
     turn(&mut s, true);
-    assert_eq!(
-      running(&mut s),
-      Some(Activity::Utility(EDITOR_PREVIEW_ACTIVITY))
-    );
+    assert_eq!(running(&mut s), Some(EDITOR_PREVIEW_ACTIVITY));
     turn(&mut s, false);
     assert_eq!(running(&mut s), None);
   }
@@ -283,7 +280,7 @@ mod tests {
     let (mut s, _hub) = start();
     assert!(s.act(|ctx| ctx.select_activity(LED_TEST)));
     turn(&mut s, true);
-    assert_eq!(running(&mut s), Some(Activity::Utility(LED_TEST)));
+    assert_eq!(running(&mut s), Some(LED_TEST));
     assert!(!s.act(|ctx| EDITOR_PREVIEW.get(ctx)), "back to off");
   }
 

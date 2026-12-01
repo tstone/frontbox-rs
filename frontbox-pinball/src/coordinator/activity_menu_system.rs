@@ -3,7 +3,7 @@ use frontbox_display::prelude::*;
 use frontbox_widgets::{Carousel, CarouselPage, Side};
 
 use crate::scenes::open_scene;
-use crate::{Activity, ActivityMenu, GameManagerExt};
+use crate::{ActivityMenu, GameManagerExt};
 
 const ACTIVITY_MENU_SCENE: &str = "frontbox/128x32/activity_menu.scene";
 
@@ -62,10 +62,9 @@ impl ActivityMenuSystem {
   /// Shows `menu` if it's open, and nothing if it isn't
   fn show(&mut self, menu: &ActivityMenu, ctx: &SystemContext) {
     // a game type's teams come from the game manager, which runs it
-    let layout = match menu.highlighted {
-      Some(Activity::Game(name)) => ctx.game_manager().and_then(|game| game.team_layout(name)),
-      _ => None,
-    };
+    let layout = menu
+      .highlighted
+      .and_then(|name| ctx.game_manager()?.team_layout(name));
     let variables = menu_variables(menu, layout.as_deref());
     let (variables, Some(at)) = (variables, menu.highlighted_index()) else {
       self.carousel.clear(ctx);
@@ -137,7 +136,7 @@ fn menu_variables(menu: &ActivityMenu, layout: Option<&[u8]>) -> Vec<(String, Va
   let description = menu.description(highlighted).unwrap_or_default();
   let layout = layout.unwrap_or_default();
   let mut variables = vec![
-    ("name".to_string(), Value::from(highlighted.name())),
+    ("name".to_string(), Value::from(highlighted)),
     ("description".to_string(), Value::from(description)),
     (
       "description_visible".to_string(),
@@ -236,14 +235,14 @@ mod tests {
 
   use super::*;
 
-  const STANDARD: Activity = Activity::Game("Standard");
-  const JUKEBOX: Activity = Activity::Entertainment("Jukebox");
+  const STANDARD: &str = "Standard";
+  const JUKEBOX: &str = "Jukebox";
 
-  fn menu(highlighted: Option<Activity>) -> ActivityMenu {
+  fn menu(highlighted: Option<&'static str>) -> ActivityMenu {
     ActivityMenu {
       activities: vec![STANDARD, JUKEBOX],
       highlighted,
-      descriptions: [(JUKEBOX.name(), "Play any track")].into(),
+      descriptions: [(JUKEBOX, "Play any track")].into(),
     }
   }
 

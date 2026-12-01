@@ -242,6 +242,9 @@ mod tests {
     fn can_add_player(&self) -> bool {
       false
     }
+    fn has_game_type(&self, _name: &str) -> bool {
+      false
+    }
     fn quit_game(&mut self, _reason: GameEndReason, _ctx: &ServiceContext) {}
     fn tilt(&mut self, _ctx: &ServiceContext) {
       self.tilts.fetch_add(1, Ordering::SeqCst);

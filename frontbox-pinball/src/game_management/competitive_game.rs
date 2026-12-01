@@ -377,11 +377,11 @@ impl System for CompetitiveGame {
     // public, as systems all over the app score
     ctx.systems.spawn_public(ScoreSystem::new());
     for game_type in &self.game_types {
-      let activity = Activity::Game(game_type.name);
-      match game_type.description {
-        Some(description) => ctx.register_activity_with_description(activity, description),
-        None => ctx.register_activity(activity),
-      }
+      let activity = Activity::new(game_type.name).in_player_menu();
+      ctx.register_activity(match game_type.description {
+        Some(description) => activity.description(description),
+        None => activity,
+      });
     }
   }
 
@@ -543,6 +543,10 @@ impl GameManager for CompetitiveGame {
 
   fn team_group(&self, team: u8) -> Option<u64> {
     self.team_groups.get(team as usize).copied()
+  }
+
+  fn has_game_type(&self, name: &str) -> bool {
+    self.game_type(name).is_some()
   }
 
   fn team_layout(&self, game_type: &str) -> Option<Vec<u8>> {

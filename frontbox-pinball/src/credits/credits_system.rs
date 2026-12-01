@@ -167,13 +167,14 @@ impl CreditsSystem {
     if ctx.states.get::<ActivityMenu>().is_open() {
       return StartRefusedReason::MenuOpen;
     }
-    if ctx.states.get::<MachineActivity>().is_non_game() {
-      return StartRefusedReason::OtherActivityRunning;
-    }
     match ctx.states.get::<GamePhase>() {
-      GamePhase::None => StartRefusedReason::BallsReturning,
       GamePhase::Starting | GamePhase::Active => StartRefusedReason::GameInProgress,
       GamePhase::Ending => StartRefusedReason::GameEnding,
+      // with no game, something else is running, or the last game's balls are still coming home
+      GamePhase::None if ctx.states.get::<MachineActivity>().running.is_some() => {
+        StartRefusedReason::OtherActivityRunning
+      }
+      GamePhase::None => StartRefusedReason::BallsReturning,
     }
   }
 
@@ -276,6 +277,9 @@ mod tests {
       false
     }
     fn can_add_player(&self) -> bool {
+      false
+    }
+    fn has_game_type(&self, _name: &str) -> bool {
       false
     }
     fn quit_game(&mut self, _reason: GameEndReason, _ctx: &ServiceContext) {}
