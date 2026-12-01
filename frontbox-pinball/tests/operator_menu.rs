@@ -169,3 +169,34 @@ fn with_no_game_the_menu_holds_the_slot_and_attract_stays_off() {
   assert_eq!(holder(&mut s), None);
   assert!(s.act(|ctx| ctx.states.is(PlayerEntry::Open)));
 }
+
+#[test]
+fn a_ball_that_drains_while_the_game_is_paused_is_served_again_when_it_picks_up() {
+  let mut s = start();
+  let turns = s.record(|e: &RoutineStarted<TurnStarting>| e.routine.turn);
+  let drains = s.record(|e: &RoutineStarted<BallDraining>| e.routine.count);
+  let ejects = |s: &Scenario| s.hardware().driver(EJECT).unwrap().taps;
+  let settle = Duration::from_secs(2);
+
+  // the first ball is ejected straight into play
+  s.hit_switch(START);
+  s.open_switch(TROUGH[1]);
+  s.advance(settle);
+  assert!(s.act(|ctx| ctx.states.is(TurnPhase::Active)));
+  assert_eq!(ejects(&s), 1);
+
+  // with the menu open the flippers are dead, and the ball rolls down the drain
+  s.open_switch(DOOR);
+  s.hit_switch(SELECT);
+  s.close_switch(TROUGH[1]);
+  s.advance(Duration::from_secs(10));
+  assert_eq!(ejects(&s), 1, "nothing is launched while paused");
+
+  s.close_switch(DOOR);
+  assert_eq!(ejects(&s), 2, "the ball is put back into play");
+  s.open_switch(TROUGH[1]);
+  s.advance(Duration::from_secs(5));
+  assert!(s.act(|ctx| ctx.states.is(TurnPhase::Active)));
+  assert!(drains.take().is_empty(), "the player didn't lose it");
+  assert_eq!(turns.take(), [0], "the turn goes on");
+}

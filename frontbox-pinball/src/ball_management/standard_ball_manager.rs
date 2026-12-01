@@ -10,7 +10,7 @@ use crate::ball_management::{
   PlungeLaneSystem, StandardBallManagerConfig, StandardBuilder, TroughEjectFailed,
   TroughOccupancyChanged,
 };
-use crate::{configs, metrics};
+use crate::{CoinDoor, GamePhase, configs, metrics};
 
 /// Wait before trying the trough again after its first failed eject, doubling with each failure in a row
 const EJECT_RETRY_DELAY: Duration = Duration::from_secs(2);
@@ -18,6 +18,9 @@ const EJECT_RETRY_DELAY_MAX: Duration = Duration::from_secs(30);
 
 /// Ball management for machines where every ball not in play comes to rest in a single trough, optionally ejecting
 /// into a plunge lane (with or without an autoplunger). Set up with `StandardBallManager::builder`.
+///
+/// Balls asked for while the coin door is open (`CoinDoor`) or the game is paused (`GamePhase::Paused`) wait in the
+/// queue, and are ejected once the door is closed and the game has picked up again.
 pub struct StandardBallManager {
   handle: SystemHandle,
   config: StandardBallManagerConfig,
@@ -254,8 +257,19 @@ impl StandardBallManager {
     }
   }
 
+  /// No ball is launched while the coin door is open (`CoinDoor`), when there may be no high voltage and an operator
+  /// may have a hand on the playfield, or while the game is paused (`GamePhase::Paused`), when the ball would roll
+  /// down a dead playfield. Requests are kept, and go out once neither holds.
+  fn is_holding_ejects(&self, ctx: &SystemContext) -> bool {
+    ctx.states.is(CoinDoor::Open) || ctx.states.is(GamePhase::Paused)
+  }
+
   /// Ejects the next queued ball once the trough is free and the plunge lane (if any) is clear
   fn process_queue(&mut self, ctx: &SystemContext) {
+    if self.is_holding_ejects(ctx) {
+      return;
+    }
+
     // A ball waiting in the lane serves the next request, rather than a second ball being ejected alongside it
     if self.eject_state == EjectState::Available
       && let Some(next) = self.queue.pop_front()
@@ -827,6 +841,9 @@ impl System for StandardBallManager {
       self.on_lane_arrival_timed_out(ctx);
     } else if event.is::<VerifyLaunch>() {
       self.verify_launch(ctx);
+    } else if event.is::<StateChanged<CoinDoor>>() || event.is::<StateChanged<GamePhase>>() {
+      // ejects held for the door or a pause may go out now
+      self.process_queue(ctx);
     } else if let Some(spawned) = event.downcast_ref::<SystemSpawned>() {
       // reported once the trough can be asked how many balls are in it
       if spawned.id != self.trough_id {

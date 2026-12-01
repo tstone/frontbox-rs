@@ -988,12 +988,15 @@ fn a_drain_with_the_coin_door_open_is_put_back_into_play() {
   g.drain();
   assert!(drains.take().is_empty());
   assert!(saves.take().is_empty());
-  assert_eq!(g.ejects(), 2);
   assert_eq!(turns.take(), [0], "the turn goes on");
+  // there may be no high voltage with the door open, so the ball waits for it to close
+  g.advance(Duration::from_secs(10));
+  assert_eq!(g.ejects(), 1);
+  g.close_switch(COIN_DOOR);
+  assert_eq!(g.ejects(), 2);
 
   // With the door closed, drains count again
   g.serve();
-  g.close_switch(COIN_DOOR);
   g.outlast_ball_save();
   g.drain();
   assert_eq!(drains.take(), [0]);
