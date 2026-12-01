@@ -23,6 +23,7 @@
 //! - [Schedule timers](crate::systems::timer)
 //! - [Interact with other systems](#services)
 //! - [Become inactive](#active)
+//! - [Hold a slot only one system can hold at a time](crate::systems::slot)
 //! - [React to their own lifecycle](#lifecycle)
 //!
 //! #### Naming
@@ -221,6 +222,7 @@ mod multi;
 mod provides;
 pub mod routine;
 mod service_context;
+pub mod slot;
 pub mod state;
 mod status_reporter;
 mod system;
@@ -244,6 +246,8 @@ pub use routine::{
   RoutineBuilder, RoutineCompleted, RoutineCompletion, RoutineDefinition, RoutineStarted,
 };
 pub use service_context::*;
+pub(crate) use slot::Slots;
+pub use slot::{Slot, SlotChange, SlotChanged, SlotHeld, SlotHolder};
 pub use state::{State, StateChanged};
 pub use status_reporter::StatusReporter;
 pub use system::*;

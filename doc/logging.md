@@ -44,6 +44,7 @@ A filter matches every target that starts with it, so `frontbox::ball_management
 | `frontbox::events` | Each event emitted |
 | `frontbox::timers` | Creating, firing and completing timers |
 | `frontbox::routines` | Routines starting, handing between participants, halting, pausing, cancelling and completing |
+| `frontbox::slots` | Slots claimed, taken over and released |
 
 ### Hardware
 

@@ -1,4 +1,4 @@
-//! The namespaces on [`SystemContext`]: `ctx.systems`, `ctx.timers`, `ctx.routines`, and `ctx.states`.
+//! The namespaces on [`SystemContext`]: `ctx.systems`, `ctx.timers`, `ctx.routines`, `ctx.states`, and `ctx.slots`.
 //! Each acts as the system the context was given to.
 
 use std::any::{TypeId, type_name};
@@ -270,5 +270,85 @@ impl<'a> ContextStates<'a> {
   /// broadcast once it's set, unless the value didn't change.
   pub fn set<S: State>(&self, value: S) {
     self.ctx.set_state(self.handle, value);
+  }
+}
+
+/// `ctx.slots`: claim and release [slots](crate::systems::slot), which only one system holds at a time
+#[derive(Clone, Copy)]
+pub struct ContextSlots<'a> {
+  handle: SystemHandle,
+  ctx: ServiceContext<'a>,
+}
+
+impl<'a> ContextSlots<'a> {
+  pub(crate) fn new(handle: SystemHandle, ctx: ServiceContext<'a>) -> Self {
+    Self { handle, ctx }
+  }
+
+  /// Take the slot `S` for this system if no other holds it. Takes effect at once; [`SlotChanged<S>`] is broadcast
+  /// after. Returns who holds it if another system does. Does nothing if this system already holds it.
+  pub fn claim<S: Slot>(&self) -> Result<(), SlotHeld> {
+    let changed = self.ctx.base.slots.claim::<S>(self.me())?;
+    self.log::<S>(changed.is_some(), "claimed");
+    self.broadcast(changed);
+    Ok(())
+  }
+
+  /// Take the slot `S` for this system, whichever system holds it. That system becomes a previous holder, and gets
+  /// the slot back when this one releases it. Takes effect at once; [`SlotChanged<S>`] is broadcast after. Does
+  /// nothing if this system already holds it.
+  pub fn take_over<S: Slot>(&self) {
+    let changed = self.ctx.base.slots.take_over::<S>(self.me());
+    self.log::<S>(changed.is_some(), "took over");
+    self.broadcast(changed);
+  }
+
+  /// Give up the slot `S`. The most recent previous holder gets it back, if there is one. Takes effect at once;
+  /// [`SlotChanged<S>`] is broadcast after. A previous holder releasing it no longer gets it back. Does nothing, with
+  /// a warning, if this system neither holds it nor is waiting to get it back.
+  pub fn release<S: Slot>(&self) {
+    match self.ctx.base.slots.release::<S>(self.handle.id) {
+      Ok(changed) => {
+        self.log::<S>(true, "released");
+        self.broadcast(changed);
+      }
+      Err(()) => log::warn!(
+        target: "frontbox::slots",
+        "{} released {}, which it doesn't hold, ignored",
+        self.me().name,
+        type_name::<S>()
+      ),
+    }
+  }
+
+  /// Whether this system holds the slot `S`
+  pub fn holds<S: Slot>(&self) -> bool {
+    self
+      .holder::<S>()
+      .is_some_and(|holder| holder.id == self.handle.id)
+  }
+
+  /// The system holding the slot `S`, if one does
+  pub fn holder<S: Slot>(&self) -> Option<SlotHolder> {
+    self.ctx.base.slots.holder::<S>()
+  }
+
+  fn me(&self) -> SlotHolder {
+    SlotHolder {
+      id: self.handle.id,
+      name: self.ctx.name_of(self.handle.id).unwrap_or("<unknown>"),
+    }
+  }
+
+  fn log<S: Slot>(&self, changed: bool, what: &str) {
+    if changed {
+      log::info!(target: "frontbox::slots", "{} {what} {}", self.me().name, type_name::<S>());
+    }
+  }
+
+  fn broadcast(&self, changed: Option<crate::app::event_box::EventBox>) {
+    if let Some(changed) = changed {
+      self.ctx.emit_boxed(self.handle.id, changed);
+    }
   }
 }

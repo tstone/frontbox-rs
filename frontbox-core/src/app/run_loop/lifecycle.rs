@@ -234,6 +234,10 @@ impl RunLoop {
       let _ = self.app_sender.send(EmitEvent(None, EventBox::new(event)));
     }
 
+    for changed in self.base.slots.forget(handle.id) {
+      let _ = self.app_sender.send(EmitEvent(Some(handle.id), changed));
+    }
+
     for state in clear_states_owned_by(&mut self.groups, handle) {
       self.tracers.send(TraceEvent::StateChange {
         name: state.name,
