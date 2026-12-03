@@ -1,10 +1,21 @@
-- Menu: decide what opening the coin door does to a game in progress, and whether the menu buttons do anything else during a game.
+- Coin door (own branch, before the power screen and coil test):
+  - Opening the door shows a warning on the display ("Door open. 48V disabled") and nothing else.
+  - While the warning shows, inc/dec change the volume. Select opens the menu.
+  - Closing the door while only the menu is open closes the menu, and the machine goes back to what it was doing.
+  - Entering a tool from the menu (coil test, power, switch test) makes that tool the machine's activity, so the door can be closed and the tool keeps running (HV back on for coil tests). What was running before is suspended, which may need a "suspended activity". Back stops the tool.
+  - Still to decide: what happens to a game in progress when the door opens.
+- Menu: crates provide a root-level menu entry with everything for their area in it (power, coils, sound). It comes with a sensible default, and a game can build its own when it wants something custom, or when the entry needs hardware set up.
 - Menu: switch test mode
 - Menu: fire a coil from its settings' edit screen
 - Menu: global volume, SFX volume, music volume, callout volume all as menu options
-- Filter power board support
 - Boot: find what the Neuron's EXP board answers to `ID@48:` and put it in `FastExpansionBoardModels::id_name`
 - Boot: some Neuron revisions' EXP board doesn't respect `ER:` even on firmware that should have it. Figure out how to identify these older versions.
+- Power filter board: a power screen in the operator menu (the `PowerFilters` state). Waits on the coin door work and the menu entry pattern above.
+  - Laid out for 128 x 32: two columns of three (`HV1 48.1  CAB 12.1`), with a blown output marked.
+  - With more than one board, a screen picks one first. With one board, it opens straight into it.
+  - Reads the board on opening and every 1-2s while the screen is open, then goes back to every 10s.
+  - `PowerFilterSystem` stops its 10s background reads while the door is open (HV is off, so it would report HV1/HV2 as blown) and starts them again when it closes. The power screen reads the board itself. Opened with the door still open, it says to close the door to read HV.
+- Power filter board: switching 48V on and off and the current reading wait on FAST firmware; when the board sends volts rather than ADC counts, change `ReadVoltagesCommand::parse`.
 - Color tab in the console is ugly and needs improvement
 - Scenes: Feels like there needs to be game-wide variables (global)
 - FreePlay becomes the "you passed this score threshold and earn a game"/knocker hit
@@ -17,7 +28,6 @@
 - Operator metrics can be reset (e.g. when a coil is replaced) lifetime vs current
 - Metrics view needs charts and other cool stuff in the web console
 - Revisit SwitchCombo system. Holding a button should be a thing, and why is there 'quit_game_combo"
-- Revisit machine coordinator: What should happen when the door opens. Does coordintaor have a sense of "game paused"? Does it not jump straight into a menu?
 - Menu: implement remaining menu sounds
 - General purpose Jukebox that both handles music in-game and plays tracks as an entertainment activity (or music tracks are resources)
 - Scene transitions (cut, cross-fade, wipe, push) between two playbacks. A `Scene` fill draws one scene inside another, so a transition is a scene with two of them.

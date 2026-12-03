@@ -143,6 +143,7 @@ impl Hardware {
         breakout: board.breakout,
         led_ports: resolved_ports,
         model: board.model,
+        power_filter: board.power_filter,
         // read from the board at boot
         firmware_version: None,
       });

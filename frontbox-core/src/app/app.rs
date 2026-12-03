@@ -7,7 +7,7 @@ use crate::operator_config::ConfigCollection;
 use crate::prelude::app_message::AppMessage;
 use crate::prelude::app_tracer::TracerControlEvent;
 use crate::prelude::*;
-use crate::provided::WatchdogSystem;
+use crate::provided::{PowerFilterSystem, WatchdogSystem};
 use crate::systems::routine::Routines;
 use futures_util::FutureExt;
 use std::any::{TypeId, type_name};
@@ -225,6 +225,9 @@ impl App {
     self
       .systems
       .push(SystemContainer::new(WatchdogSystem::new()));
+    self
+      .systems
+      .push(SystemContainer::new(PowerFilterSystem::new()));
 
     log::debug!(target: "frontbox::app", "Starting main run loop");
     let run = run_loop::RunLoop::run(

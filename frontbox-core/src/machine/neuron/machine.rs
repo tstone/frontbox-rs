@@ -37,6 +37,8 @@ impl Neuron {
   /// `RECONNECT_MAX_DELAY`.
   const RECONNECT_DELAY: Duration = Duration::from_millis(500);
   const RECONNECT_MAX_DELAY: Duration = Duration::from_secs(2);
+  /// How long to wait for each answer while reading a power filter board. Lights wait for it as well.
+  const PASSTHROUGH_TIMEOUT: Duration = Duration::from_millis(150);
 
   fn port_for(&mut self, port: MachinePort) -> &mut SerialInterface {
     match port {
@@ -99,6 +101,16 @@ impl Neuron {
           .dispatch(&TriggerDriverCommand::new(driver_id, mode, switch))
           .await;
       }
+      MachineMessage::ReadPowerFilter { address } => {
+        let reading = self.read_power_filter(address).await;
+        self
+          .app_sender
+          .send(AppMessage::EmitEvent(
+            None,
+            EventBox::new(PowerFilterRead { address, reading }),
+          ))
+          .ok();
+      }
       MachineMessage::Dispatch { port, command } => {
         let port = self.port_for(port);
         port.dispatch(&*command).await;
@@ -112,6 +124,60 @@ impl Neuron {
         port.command(&*command, timeout).await.ok();
       }
     }
+  }
+
+  /// Read a power filter board through a passthrough to the breakout it's on. The passthrough is always closed after,
+  /// so the port goes back to the expansion boards even if the board didn't answer. Nothing else is sent on the port
+  /// in the meantime, so lights wait for it.
+  async fn read_power_filter(&mut self, address: ExpAddress) -> Option<PowerFilterReading> {
+    let Some(breakout) = address.breakout else {
+      log::warn!(target: "frontbox::power_filter", "A power filter board is on a breakout, but {address} names none");
+      return None;
+    };
+    let port = &mut self.exp_port;
+    port
+      .dispatch(&SetActiveBoardCommand::new(address.board_address))
+      .await;
+    let opened = port
+      .command(
+        &OpenPassthroughCommand::new(breakout),
+        Self::PASSTHROUGH_TIMEOUT,
+      )
+      .await;
+
+    let reading = match opened {
+      Ok(ProcessedResponse::Processed) => Self::query_power_filter(port)
+        .await
+        .inspect_err(|e| {
+          log::debug!(target: "frontbox::power_filter", "The power filter board at {address} didn't answer: {e}")
+        })
+        .ok(),
+      Ok(ProcessedResponse::Failed) => {
+        log::debug!(target: "frontbox::power_filter", "Expansion board {:X} refused a passthrough to breakout {breakout}", address.board_address);
+        None
+      }
+      Err(e) => {
+        log::debug!(target: "frontbox::power_filter", "No answer opening a passthrough to {address}: {e}");
+        None
+      }
+    };
+
+    port.dispatch(&ClosePassthroughCommand).await;
+    reading
+  }
+
+  /// Ask a power filter board for its voltages, then its fuses, through an open passthrough. The fuses aren't asked
+  /// for if the voltages get no answer, so a board that isn't there holds up the port only once.
+  async fn query_power_filter(
+    port: &mut SerialInterface,
+  ) -> Result<PowerFilterReading, SerialError> {
+    let voltages = port
+      .query(&ReadVoltagesCommand, Self::PASSTHROUGH_TIMEOUT)
+      .await?;
+    let fuses = port
+      .query(&ReadFusesCommand, Self::PASSTHROUGH_TIMEOUT)
+      .await?;
+    Ok(PowerFilterReading { voltages, fuses })
   }
 
   fn handle_event(app_sender: &mpsc::UnboundedSender<AppMessage>, event: EventResponse) {

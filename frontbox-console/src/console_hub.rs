@@ -222,6 +222,14 @@ impl ConsoleHub {
     });
   }
 
+  /// Read every power filter board in the app now. What they report comes back in the `PowerFilters` state.
+  pub fn read_power_filters(&self) {
+    let state = self.state.lock().unwrap();
+    if let Some(control) = &state.control {
+      let _ = control.send(TracerControlEvent::ReadPowerFilters);
+    }
+  }
+
   pub fn set_metrics(&self, metrics: Option<MetricsDb>) {
     self.state.lock().unwrap().metrics = metrics;
   }

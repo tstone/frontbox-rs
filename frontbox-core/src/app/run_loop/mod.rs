@@ -392,6 +392,9 @@ impl RunLoop {
           }),
         );
       }
+      TracerControlEvent::ReadPowerFilters => {
+        self.emit_event(None, EventBox::new(PowerFilterReadRequested));
+      }
     }
   }
 

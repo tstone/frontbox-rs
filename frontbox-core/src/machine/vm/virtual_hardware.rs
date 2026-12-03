@@ -1,14 +1,14 @@
 use std::collections::HashMap;
 
 use fast_protocol::{
-  DriverConfig, DriverTriggerControlMode, FastBinaryDispatch, SetAllLedsCommand,
-  SetColorTableCommand, SetLedsBinaryCommand, SetLedsFromTableBinaryCommand,
-  SetMultipleLedsBinaryCommand, SwitchState,
+  DriverConfig, DriverTriggerControlMode, FastBinaryDispatch, PowerFuses, PowerOutput,
+  PowerVoltages, SetAllLedsCommand, SetColorTableCommand, SetLedsBinaryCommand,
+  SetLedsFromTableBinaryCommand, SetMultipleLedsBinaryCommand, SwitchState,
 };
 
 use crate::app::app_message::AppMessage;
 use crate::machine::driver_triggers::DriverTriggers;
-use crate::machine::{DriverTrigger, MachineMessage};
+use crate::machine::{DriverTrigger, MachineMessage, PowerFilterRead, PowerFilterReading};
 use crate::prelude::*;
 
 /// The state of a virtual machine's hardware: its switches, how each driver is configured and triggered, the
@@ -34,6 +34,8 @@ pub struct VirtualHardware {
   leds: HashMap<(ExpAddress, u8), LedState>,
   /// The color each breakout's LEDs were set to by RA, which names no LEDs, for those not set since
   all_leds: HashMap<ExpAddress, Rgb>,
+  /// What a power filter board reports, on whichever breakout it's asked for
+  power_filter: PowerFilterReading,
   /// Cleared once the app's connection to the hardware is lost, after which nothing passes either way
   connected: bool,
 }
@@ -85,6 +87,12 @@ impl VirtualHardware {
       color_tables: HashMap::new(),
       leds: HashMap::new(),
       all_leds: HashMap::new(),
+      power_filter: PowerFilterReading {
+        voltages: PowerVoltages {
+          volts: PowerOutput::ALL.map(nominal_volts),
+        },
+        fuses: PowerFuses::ALL_INTACT,
+      },
       connected: true,
     }
   }
@@ -204,6 +212,15 @@ impl VirtualHardware {
           record.taps += 1;
         }
       }
+      MachineMessage::ReadPowerFilter { address } => {
+        return vec![AppMessage::EmitEvent(
+          None,
+          EventBox::new(PowerFilterRead {
+            address: *address,
+            reading: Some(self.power_filter),
+          }),
+        )];
+      }
       MachineMessage::Dispatch { command, .. } => self.apply_dispatch(command.as_ref()),
       // servos and board resets aren't modelled yet
       MachineMessage::Command { .. } => {}
@@ -261,6 +278,20 @@ impl VirtualHardware {
     self
       .connected
       .then_some(AppMessage::SwitchStateChange(switch_id, state))
+  }
+
+  /// Blow or replace the fuse of a power filter board's output. A blown one reads no voltage.
+  #[cfg(any(test, feature = "testing"))]
+  pub(crate) fn set_fuse(&mut self, output: PowerOutput, intact: bool) {
+    let bit = 1 << output.index();
+    let reading = &mut self.power_filter;
+    if intact {
+      reading.fuses.0 |= bit;
+      reading.voltages.volts[output.index()] = nominal_volts(output);
+    } else {
+      reading.fuses.0 &= !bit;
+      reading.voltages.volts[output.index()] = 0.0;
+    }
   }
 
   /// Lose the connection to the app, as pulling the USB cable would, returning what the machine tells the app. From
@@ -352,6 +383,14 @@ struct DriverRecord {
 impl DriverRecord {
   fn can_fire(&self) -> bool {
     !matches!(self.config, None | Some(DriverConfig::Disabled))
+  }
+}
+
+/// What a power filter board's output reads with its fuse intact
+fn nominal_volts(output: PowerOutput) -> f32 {
+  match output {
+    PowerOutput::HighVoltage1 | PowerOutput::HighVoltage2 => 48.0,
+    _ => 12.0,
   }
 }
 

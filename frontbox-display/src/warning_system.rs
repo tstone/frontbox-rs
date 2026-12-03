@@ -1,4 +1,5 @@
 use frontbox_core::prelude::*;
+use frontbox_core::provided::{FuseBlown, FusesRestored};
 use frontbox_scene::prelude::*;
 
 const WARNING_SCENE: &str = "frontbox/128x32/warning.scene";
@@ -10,8 +11,9 @@ pub const DEFAULT_WARNING_Z: i8 = 100;
 /// Shows a warning over whatever else is shown while something is wrong: `frontbox/128x32/warning.scene` unless
 /// [`scene`](Self::scene) names another, with the warning's message. A warning is raised by one event and cleared by
 /// another. It comes with one for the machine's hardware being disconnected ([`MachineDisconnected`] until
-/// [`MachineReconnected`]), and a game adds its own with [`warning`](Self::warning). With more than one raised, the last
-/// raised is shown.
+/// [`MachineReconnected`]), and one for a blown fuse on the power filter board ([`FuseBlown`] until [`FusesRestored`],
+/// with a `PowerFilterSystem` reading it). A game adds its own with [`warning`](Self::warning). With more than one
+/// raised, the last raised is shown.
 ///
 /// The scene names the display it's drawn on. A game changes how warnings look by putting its own file under the
 /// scene's name in its content folder, or by naming another scene.
@@ -43,6 +45,7 @@ impl WarningSystem {
       next_raised: 0,
     }
     .warning::<MachineDisconnected, MachineReconnected>("Hardware disconnected")
+    .warning::<FuseBlown, FusesRestored>("Fuse blown")
   }
 
   /// Shows `message` from when a `Raised` is emitted until a `Cleared` is

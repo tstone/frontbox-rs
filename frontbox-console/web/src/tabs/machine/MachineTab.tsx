@@ -1,6 +1,7 @@
 import { Splitter } from '@ark-ui/solid/splitter'
 import { Tabs } from '@ark-ui/solid/tabs'
-import { createSignal } from 'solid-js'
+import { createSignal, Show } from 'solid-js'
+import { anyPowerFilterFault } from '../../lib/power'
 import HardwareList from './HardwareList'
 import MacrosPanel from './MacrosPanel'
 import PlayfieldView from './PlayfieldView'
@@ -40,6 +41,11 @@ export default function MachineTab() {
           <Tabs.List class="machine-sidebar-tabs">
             <Tabs.Trigger value="hardware" class="machine-sidebar-tab">
               Hardware
+              <Show when={anyPowerFilterFault()}>
+                <span class="badge danger" title="A power filter board has an output without voltage, or isn't answering">
+                  Power
+                </span>
+              </Show>
             </Tabs.Trigger>
             <Tabs.Trigger value="macros" class="machine-sidebar-tab">
               Macros
