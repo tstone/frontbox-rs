@@ -1,7 +1,8 @@
 use crate::*;
 
 /// Set one entry of a board's color table (RT). LEDs set from the table ([`SetLedsFromTableCommand`],
-/// [`SetLedsFromTableBinaryCommand`]) show the entry's color, and LEDs already showing it change to the new one.
+/// [`SetLedsFromTableBinaryCommand`]) take the entry's color when they're set: an LED already set to the entry keeps
+/// the color it had until it's set again.
 ///
 /// The table is the board's, shared by its breakouts, so it's addressed to the board alone. It has 256 entries,
 /// `0x00`-`0xFF`, which the board fills with a standard palette when it powers on or resets.
@@ -37,8 +38,9 @@ impl SetColorTableCommand {
 impl FastStringDispatch for SetColorTableCommand {
   fn to_string(&self) -> String {
     // https://fastpinball.com/fast-serial-protocol/exp/rt/
+    // The entry and color are one 4-byte hex string, as in RS: `RT@84:4000FF00`
     format!(
-      "RT@{:X}:{:02X},{}\r",
+      "RT@{:X}:{:02X}{}\r",
       self.board_address,
       self.entry,
       self.color.to_hex()
@@ -53,12 +55,12 @@ mod tests {
   #[test]
   fn test_request() {
     let result = SetColorTableCommand::new(0x48, 0x40, Rgb::new(0xFF, 0xA5, 0x00)).to_string();
-    assert_eq!(result, "RT@48:40,FFA500\r");
+    assert_eq!(result, "RT@48:40FFA500\r");
   }
 
   #[test]
   fn test_request_pads_entry() {
     let result = SetColorTableCommand::new(0x48, 0x05, Rgb::black()).to_string();
-    assert_eq!(result, "RT@48:05,000000\r");
+    assert_eq!(result, "RT@48:05000000\r");
   }
 }

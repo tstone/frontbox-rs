@@ -210,8 +210,8 @@ impl<'a> ContextLights<'a> {
   ///
   /// The tables hold the colors as each kind of RGB light on a board is sent them (its correction and channel order),
   /// so a board with more kinds fits fewer colors in its 256 entries. The machine keeps them up to date as corrections
-  /// change, and sends them again when it reconnects. An LED set to an entry changes with it, so after a call with
-  /// different colors, send the LEDs again.
+  /// change, and sends them again when it reconnects. An LED takes an entry's color when it's set and keeps it when the
+  /// entry changes, so after a call with different colors, send the LEDs again.
   pub fn use_color_table(&self, colors: Vec<Rgb>) {
     self
       .machine

@@ -7,7 +7,9 @@ use crate::prelude::*;
 ///
 /// A board is sent colors as its LEDs take them, corrected and in their channel order, so its table has each color as
 /// it's sent to each kind of RGB light on the board. Entries are in a fixed order, by kind of light then color, so when
-/// a correction changes only the entries' colors do. An LED set to an entry changes with it, without being sent again.
+/// a correction changes only the entries' colors do. An LED takes an entry's color when it's set to it, and keeps it
+/// when the entry changes, so LEDs are sent again after their entries are (the light manager sends every LED again when
+/// a correction changes or the machine reconnects).
 ///
 /// A board has one table, shared by its breakouts.
 #[derive(Default)]
@@ -297,7 +299,7 @@ mod tests {
   }
 
   #[test]
-  fn a_correction_changing_recolors_leds_set_by_entry() {
+  fn a_correction_changing_resends_entries_but_leds_keep_their_color_until_set_again() {
     let mut s = Scenario::new(app()).start();
     let corrected = s.act(|ctx| led_of(&ctx.lights, "corrected"));
     s.act(|ctx| ctx.lights.use_color_table(vec![RED, WHITE]));
@@ -309,6 +311,22 @@ mod tests {
 
     s.act(|ctx| ctx.config.set(&COLOR_CORRECTION, false));
     s.emit(ConfigChanged(COLOR_CORRECTION.display().key));
+    let board_address = corrected.exp.board_address;
+    assert_eq!(
+      s.hardware().color_table_entry(board_address, 3),
+      Some(WHITE)
+    );
+    // a board doesn't recolor an LED when its entry changes
+    assert_eq!(
+      s.hardware().led_color(corrected.exp, corrected.index),
+      Some(Rgb::new(128, 255, 255))
+    );
+
+    s.act(|ctx| {
+      ctx
+        .lights
+        .set(corrected.exp, vec![(corrected.index, WHITE)])
+    });
     assert_eq!(
       s.hardware().led_color(corrected.exp, corrected.index),
       Some(WHITE)

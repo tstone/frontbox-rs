@@ -1323,13 +1323,27 @@ ff0000
     use super::*;
 
     static LAMP: LazyLock<LedDefinition> = LazyLock::new(|| LedDefinition::single("lamp").build());
+    static HALF_GREEN: LazyLock<ColorCorrection> = LazyLock::new(|| {
+      ColorCorrection::new("Test Table Half Green")
+        .gamma(1.0)
+        .gains(1.0, 0.5, 1.0)
+    });
+    static CORRECTED_LAMP: LazyLock<LedDefinition> = LazyLock::new(|| {
+      LedDefinition::single("corrected_lamp")
+        .correction(&HALF_GREEN)
+        .build()
+    });
 
     /// One RGB lamp, and the game's palette as a `.hex` file's text if there is one
     fn app(palette: Option<&str>) -> App {
+      app_with(&LAMP, palette)
+    }
+
+    fn app_with(lamp: &'static LedDefinition, palette: Option<&str>) -> App {
       let mut app = App::new(BootConfig {
         exp_network: ExpNetwork::new(vec![
           ExpBoard::fp_exp0061(JumperState::Open, JumperState::Open)
-            .wire_led_port(1, LedPort::ws2812().leds(vec![&LAMP])),
+            .wire_led_port(1, LedPort::ws2812().leds(vec![lamp])),
         ]),
         config_path: None,
         metrics_path: None,
@@ -1374,6 +1388,39 @@ ff0000
     fn a_light_showing_another_color_is_set_by_it() {
       let led = lamp_set_to(Some("ff0000\n00ff00\n"), Rgba([0, 0, 255, 255]));
       assert_eq!(led, Some(VirtualLed::Color(Rgb::new(0, 0, 255))));
+    }
+
+    #[test]
+    fn a_correction_changing_sends_lights_set_by_entry_again() {
+      // a board doesn't recolor an LED when its entry changes, so the light has to be sent again
+      let mut s = Scenario::new(app_with(&CORRECTED_LAMP, Some("ffffff\n"))).start();
+      let address = s.act(|ctx| ctx.lights.values().next().unwrap().address.clone());
+      s.act(|ctx| {
+        ctx.light_manager().unwrap().declare(
+          ctx.id(),
+          0,
+          &[(address.clone(), Rgba::white())],
+          LightMode::Solid,
+        )
+      });
+      s.advance(Duration::from_millis(10));
+      let led = address.led().unwrap();
+      assert_eq!(
+        s.hardware().led_color(led.exp, led.index),
+        Some(Rgb::new(255, 128, 255))
+      );
+
+      s.act(|ctx| ctx.config.set(&COLOR_CORRECTION, false));
+      s.emit(ConfigChanged(COLOR_CORRECTION.display().key));
+      s.advance(Duration::from_millis(10));
+      assert_eq!(
+        s.hardware().led(led.exp, led.index),
+        Some(VirtualLed::Entry(0))
+      );
+      assert_eq!(
+        s.hardware().led_color(led.exp, led.index),
+        Some(Rgb::new(255, 255, 255))
+      );
     }
 
     #[test]

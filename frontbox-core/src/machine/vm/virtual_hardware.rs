@@ -31,7 +31,7 @@ pub struct VirtualHardware {
   /// FAST's standard palette, which isn't modelled.
   color_tables: HashMap<u8, HashMap<u8, Rgb>>,
   /// What each LED was last set to by RD, RC, or RB, by its board's breakout and index
-  leds: HashMap<(ExpAddress, u8), VirtualLed>,
+  leds: HashMap<(ExpAddress, u8), LedState>,
   /// The color each breakout's LEDs were set to by RA, which names no LEDs, for those not set since
   all_leds: HashMap<ExpAddress, Rgb>,
   /// Cleared once the app's connection to the hardware is lost, after which nothing passes either way
@@ -122,19 +122,19 @@ impl VirtualHardware {
 
   /// What the LED at `index` on a board's breakout was last set to, or `None` if it hasn't been since the board came up
   pub fn led(&self, address: ExpAddress, index: u8) -> Option<VirtualLed> {
-    self
-      .leds
-      .get(&(address, index))
-      .copied()
-      .or_else(|| self.all_leds.get(&address).copied().map(VirtualLed::Color))
+    match self.leds.get(&(address, index)) {
+      Some(state) => Some(state.set_to),
+      None => self.all_leds.get(&address).copied().map(VirtualLed::Color),
+    }
   }
 
-  /// The color the LED at `index` on a board's breakout shows, as sent. `None` if it hasn't been set since the board
-  /// came up, or it's set to a color table entry that hasn't been.
+  /// The color the LED at `index` on a board's breakout shows, as sent. An LED set to a color table entry shows the
+  /// color the entry had when it was set, as a board doesn't recolor LEDs when an entry changes. `None` if it hasn't
+  /// been set since the board came up, or it was set to an entry that hadn't been.
   pub fn led_color(&self, address: ExpAddress, index: u8) -> Option<Rgb> {
-    match self.led(address, index)? {
-      VirtualLed::Color(color) => Some(color),
-      VirtualLed::Entry(entry) => self.color_table_entry(address.board_address, entry),
+    match self.leds.get(&(address, index)) {
+      Some(state) => state.shows,
+      None => self.all_leds.get(&address).copied(),
     }
   }
 
@@ -223,19 +223,22 @@ impl VirtualHardware {
       for (index, color) in set.states() {
         self
           .leds
-          .insert((set.address(), *index), VirtualLed::Color(*color));
+          .insert((set.address(), *index), LedState::color(*color));
       }
     } else if let Some(set) = command.downcast_ref::<SetLedsFromTableBinaryCommand>() {
+      let board_address = set.address().board_address;
       for (index, entry) in set.states() {
-        self
-          .leds
-          .insert((set.address(), *index), VirtualLed::Entry(*entry));
+        let state = LedState {
+          set_to: VirtualLed::Entry(*entry),
+          shows: self.color_table_entry(board_address, *entry),
+        };
+        self.leds.insert((set.address(), *index), state);
       }
     } else if let Some(set) = command.downcast_ref::<SetMultipleLedsBinaryCommand>() {
       for index in set.indexes() {
         self
           .leds
-          .insert((set.address(), *index), VirtualLed::Color(set.color()));
+          .insert((set.address(), *index), LedState::color(set.color()));
       }
     } else if let Some(set) = command.downcast_ref::<SetAllLedsCommand>() {
       self
@@ -313,8 +316,25 @@ pub struct VirtualDriver {
 pub enum VirtualLed {
   /// A color, as sent (RD, RB, RA)
   Color(Rgb),
-  /// An entry of its board's color table (RC), showing whatever color the entry has
+  /// An entry of its board's color table (RC), showing the color the entry had when it was set
   Entry(u8),
+}
+
+/// What an LED was last set to, and the color that left it showing
+#[derive(Debug, Clone, Copy)]
+struct LedState {
+  set_to: VirtualLed,
+  /// `None` for an entry that hadn't been set, which shows a color from FAST's standard palette
+  shows: Option<Rgb>,
+}
+
+impl LedState {
+  fn color(color: Rgb) -> Self {
+    Self {
+      set_to: VirtualLed::Color(color),
+      shows: Some(color),
+    }
+  }
 }
 
 struct VirtualSwitch {
