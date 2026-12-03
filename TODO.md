@@ -3,7 +3,8 @@
 - Menu: fire a coil from its settings' edit screen
 - Menu: global volume, SFX volume, music volume, callout volume all as menu options
 - Filter power board support
-- Boot: check each EXP board's firmware against a minimum version. `ID@<address>:` answers `ID:EXP FP-EXP-0081  0.48`. FAST's EXP changelog puts `ER:` port config (which boot sends) in 0.40 and a fix for binary LED commands on mapped LEDs in 0.44; `RI` with mapped indexes needs 0.20. MPF requires 0.48 for EXP LED boards and breakouts (`min_fw` in `mpf/platforms/fast/fast_defines.py`), so use that. Fail boot with a clear error (board, version found, version needed) rather than letting LEDs go dark.
+- Boot: find what the Neuron's EXP board answers to `ID@48:` and put it in `FastExpansionBoardModels::id_name`
+- Boot: some Neuron revisions' EXP board doesn't respect `ER:` even on firmware that should have it. Figure out how to identify these older versions.
 - Color tab in the console is ugly and needs improvement
 - Scenes: Feels like there needs to be game-wide variables (global)
 - FreePlay becomes the "you passed this score threshold and earn a game"/knocker hit

@@ -2,4 +2,8 @@
 import type { FastExpansionBoardModels } from "./FastExpansionBoardModels";
 import type { ResolvedLedPort } from "./ResolvedLedPort";
 
-export type ResolvedExpansionBoard = { address: number, breakout: number | null, led_ports: Array<ResolvedLedPort>, model: FastExpansionBoardModels, };
+export type ResolvedExpansionBoard = { address: number, breakout: number | null, led_ports: Array<ResolvedLedPort>, model: FastExpansionBoardModels, 
+/**
+ * As the board reported it at boot. `None` for a breakout, whose firmware isn't the board's and may not be EXP's.
+ */
+firmware_version: string | null, };

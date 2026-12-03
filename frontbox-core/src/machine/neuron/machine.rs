@@ -365,7 +365,7 @@ impl MachineBoot for Neuron {
       DriverLookup::new(setup.io_network.drivers.clone(), &setup.io_network.boards),
       LightLookup::new(&setup.expansion_boards, &setup.io_network.drivers),
       connection.io_network.boards,
-      setup.expansion_boards.clone(),
+      connection.expansion_boards,
     );
 
     let (machine_sender, machine_receiver) = mpsc::unbounded_channel::<MachineMessage>();

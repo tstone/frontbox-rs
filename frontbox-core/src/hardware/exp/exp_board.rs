@@ -15,6 +15,25 @@ pub enum FastExpansionBoardModels {
   Custom,
 }
 
+impl FastExpansionBoardModels {
+  /// The name the board gives in answer to `ID@<address>:` (`ID:EXP FP-EXP-0081  0.48`), to check it's the board
+  /// configured at its address. `None` for a board whose name isn't known, which isn't checked.
+  pub fn id_name(&self) -> Option<&'static str> {
+    match self {
+      // TODO: what the Neuron's EXP board answers to `ID@48:`. Until it's known the Neuron isn't checked, as any
+      // guess would stop it booting.
+      FastExpansionBoardModels::Neuron => None,
+      FastExpansionBoardModels::FpExp0051 => Some("FP-EXP-0051"),
+      FastExpansionBoardModels::FpExp0061 => Some("FP-EXP-0061"),
+      FastExpansionBoardModels::FpExp0071 => Some("FP-EXP-0071"),
+      FastExpansionBoardModels::FpExp0081 => Some("FP-EXP-0081"),
+      FastExpansionBoardModels::FpExp0091 => Some("FP-EXP-0091"),
+      FastExpansionBoardModels::FpExp1313 => Some("FP-EXP-1313"),
+      FastExpansionBoardModels::Custom => None,
+    }
+  }
+}
+
 #[derive(Debug)]
 #[allow(dead_code)]
 pub struct ExpBoard {
@@ -32,6 +51,8 @@ pub struct ResolvedExpansionBoard {
   pub breakout: Option<u8>,
   pub led_ports: Vec<ResolvedLedPort>,
   pub model: FastExpansionBoardModels,
+  /// As the board reported it at boot. `None` for a breakout, whose firmware isn't the board's and may not be EXP's.
+  pub firmware_version: Option<String>,
 }
 
 impl ExpBoard {
@@ -64,7 +85,7 @@ impl ExpBoard {
       (JumperState::Closed, JumperState::Closed) => "D3",
     };
 
-    Self::new(address, Some(4), None, FastExpansionBoardModels::FpExp0061)
+    Self::new(address, Some(4), None, FastExpansionBoardModels::FpExp0051)
   }
 
   /// 2 stepper, 128 LEDs
