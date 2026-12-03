@@ -1,14 +1,14 @@
 //! # Slots
 //!
-//! A slot is something only one system can hold at a time, such as what the machine is running (a game, a jukebox, a
-//! coil test), or which mode is running. Systems claim it for themselves, and a system that should only run while it
+//! A slot is something only one system can occupy at a time, such as what the machine is running (a game, a jukebox, a
+//! coil test), or which game mode is running. Systems claim it for themselves, and a system that should only run while it
 //! holds the slot says so in `is_active`. Frontbox has one, [`MachineProgram`], and a game adds its own:
 //!
 //! ```rust
 //! # use frontbox_core::prelude::*;
 //! /// Which mode is running
+//! #[derive(Slot)]
 //! pub struct Mode;
-//! impl Slot for Mode {}
 //!
 //! struct Hurryup;
 //!
@@ -26,7 +26,8 @@
 //! - [`claim`](ContextSlots::claim) takes the slot if no one holds it, and is refused if someone does.
 //! - [`take_over`](ContextSlots::take_over) takes the slot whoever holds it. The holder becomes a previous holder.
 //! - [`release`](ContextSlots::release) gives it up. The most recent previous holder gets it back, if there is one,
-//!   so a system that took over from another hands back to it when it's done.
+//!   so a system that took over from another hands back to it when it's done. See
+//!   [taking over and handing back](#taking-over-and-handing-back).
 //!
 //! Only a system can claim or release a slot for itself. Another system that wants it to run (a menu starting a coil
 //! test) calls one of its public methods, which claims the slot with the system's own context:
@@ -53,6 +54,31 @@
 //! don't count down while it's inactive, so a system that loses the slot to another and gets it back picks up where
 //! it was.
 //!
+//! ## Taking over and handing back
+//!
+//! A slot keeps a list of the systems it was taken over from, most recent last. A release gives the slot to the last
+//! one on the list, so take overs are undone in reverse order:
+//!
+//! | Call                  | Holder | Previous holders |
+//! | --------------------- | ------ | ---------------- |
+//! | game `claim`          | game   |                  |
+//! | menu `take_over`      | menu   | game             |
+//! | coil test `take_over` | test   | game, menu       |
+//! | coil test `release`   | menu   | game             |
+//! | menu `release`        | game   |                  |
+//! | game `release`        | no one |                  |
+//!
+//! A previous holder doesn't hold the slot: `holds` is false for it, and a `claim` from it is refused like anyone
+//! else's. If its `is_active` follows the slot, it gets `on_deactivate` when it's taken over from and `on_reactivate`
+//! when the slot comes back. Nothing else tells it, and it isn't asked: a system that shouldn't pick up where it was
+//! (a game that should end rather than go on) decides that in `on_reactivate`, or gives up its place while it waits.
+//!
+//! - A previous holder that calls `release` comes off the list, and no longer gets the slot back. The holder keeps it,
+//!   so no [`SlotChanged<S>`] is broadcast.
+//! - A previous holder that calls `take_over` becomes the holder and comes off the list. The system it took over from
+//!   goes on the list in its place.
+//! - `claim` and `take_over` from the holder itself change nothing.
+//!
 //! ## Despawning
 //!
 //! When the holder is despawned, the most recent previous holder gets the slot back
@@ -72,8 +98,8 @@ use crate::prelude::*;
 /// ```rust
 /// # use frontbox_core::prelude::*;
 /// /// Which mode is running
+/// #[derive(Slot)]
 /// pub struct Mode;
-/// impl Slot for Mode {}
 /// ```
 pub trait Slot: 'static {}
 
@@ -105,8 +131,8 @@ pub trait Slot: 'static {}
 ///   }
 /// }
 /// ```
+#[derive(Slot)]
 pub struct MachineProgram;
-impl Slot for MachineProgram {}
 
 /// The system holding a slot
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -323,11 +349,11 @@ mod tests {
   use crate::app::run_loop::harness::Harness;
   use crate::prelude::app_message::AppMessage;
 
+  #[derive(Slot)]
   struct Mode;
-  impl Slot for Mode {}
 
+  #[derive(Slot)]
   struct Multiball;
-  impl Slot for Multiball {}
 
   struct Plain;
   impl System for Plain {}
