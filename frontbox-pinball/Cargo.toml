@@ -22,3 +22,4 @@ sound = ["dep:frontbox-sound"]
 
 [dev-dependencies]
 frontbox-core = { path = "../frontbox-core", features = ["testing"] }
+tokio = { version = "1", features = ["macros", "rt"] }

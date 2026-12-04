@@ -66,6 +66,7 @@ Pair | Working system | State | Drawing system
 Program menu | `GameSelectSystem` | `ProgramMenu` | `ProgramMenuScreenSystem`
 Operator menu | `OperatorMenuSystem` | `OperatorMenu` | `DmdOperatorMenuScreenSystem`
 Switch test | `SwitchTestSystem` | `SwitchTest` | `SwitchTestScreenSystem`
+Metrics report | `MetricsReportSystem` | `MetricsReport` | `DmdMetricsReportScreenSystem`
 Initials entry | `LeaderboardsSystem` | `InitialsEntry` | `InitialsEntryScreenSystem`
 Points | `ScoreSystem`, the game manager | `Scores`, `GameSession` | `PointsScreenSystem`
 

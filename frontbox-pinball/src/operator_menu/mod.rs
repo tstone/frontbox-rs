@@ -1,9 +1,16 @@
+mod dmd_metrics_report_screen_system;
 mod dmd_operator_menu_screen_system;
+mod dmd_parts;
+mod metric_bars;
+mod metrics_report_system;
 mod operator_menu_system;
 mod switch_test_screen_system;
 mod switch_test_system;
 
+pub use dmd_metrics_report_screen_system::*;
 pub use dmd_operator_menu_screen_system::*;
+pub use metric_bars::{BarRange, MetricBars};
+pub use metrics_report_system::*;
 pub use operator_menu_system::*;
 pub use switch_test_screen_system::*;
 pub use switch_test_system::*;
@@ -20,3 +27,8 @@ pub struct OperatorMenu(pub Option<OperatorMenuView>);
 /// `ctx.states.get::<SwitchTest>()`, or watch `StateChanged<SwitchTest>`.
 #[derive(State, Serialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SwitchTest(pub Option<SwitchTestView>);
+
+/// What the metrics report shows, set by [`MetricsReportSystem`]. `None` while it isn't running. Read it with
+/// `ctx.states.get::<MetricsReport>()`, or watch `StateChanged<MetricsReport>`.
+#[derive(State, Serialize, Debug, Default, Clone, PartialEq)]
+pub struct MetricsReport(pub Option<MetricsReportView>);

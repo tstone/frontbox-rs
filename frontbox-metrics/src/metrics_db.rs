@@ -5,9 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 
-use crate::{
-  MetricKind, MetricsBatch, MetricsReset, MetricsStore, StoreResult,
-};
+use crate::{MetricKind, MetricsBatch, MetricsReset, MetricsStore, StoreResult};
 
 /// The version of the tables below. Bump it when they change, and convert older files in [`MetricsDb::open`].
 const SCHEMA_VERSION: u64 = 1;
@@ -49,12 +47,14 @@ impl MetricsDb {
   /// Opens the database file at `path`, creating it, its folder and its tables if missing
   pub fn open(path: &Path) -> StoreResult<Self> {
     if path.is_dir() {
-      return Err(format!(
-        "{} is a folder of metrics from before Frontbox stored them in one file. Import it with \
+      return Err(
+        format!(
+          "{} is a folder of metrics from before Frontbox stored them in one file. Import it with \
           frontbox-metrics-import, or set `BootConfig::metrics_path` to a file",
-        path.display()
-      )
-      .into());
+          path.display()
+        )
+        .into(),
+      );
     }
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
       std::fs::create_dir_all(dir)?;
@@ -120,7 +120,11 @@ impl MetricsDb {
       });
     }
     counters.sort_by(|a, b| {
-      (a.category.is_none(), &a.category, &a.label).cmp(&(b.category.is_none(), &b.category, &b.label))
+      (a.category.is_none(), &a.category, &a.label).cmp(&(
+        b.category.is_none(),
+        &b.category,
+        &b.label,
+      ))
     });
     Ok(counters)
   }
@@ -268,11 +272,7 @@ impl MetricsStore for MetricsDb {
       for sample in &batch.samples {
         samples.insert(
           (sample.metric, millis(sample.recorded_at), sequence),
-          (
-            sample.value,
-            sample.game.map(|game| game.0),
-            sample.player,
-          ),
+          (sample.value, sample.game.map(|game| game.0), sample.player),
         )?;
         sequence += 1;
       }
@@ -548,7 +548,12 @@ mod tests {
       .counts_by_hour("hits", ten_am + Duration::from_secs(1800))
       .unwrap();
     assert_eq!(later.len(), 2);
-    assert!(store.counts_by_hour("other", UNIX_EPOCH).unwrap().is_empty());
+    assert!(
+      store
+        .counts_by_hour("other", UNIX_EPOCH)
+        .unwrap()
+        .is_empty()
+    );
   }
 
   #[tokio::test]

@@ -1,0 +1,164 @@
+Scene(
+  version: 2,
+  variables: {
+    "label": Text("Games Played"),
+    "count": Text("1,204"),
+    "left": Text("Today 38"),
+    "right": Text("3 days 211"),
+    "totals_shown": Bool(true),
+    "prompt_shown": Bool(false),
+  },
+  layers: [
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Title bar",
+        fill: (
+          base: Solid(Fixed(26, 39, 82, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 5.5)),
+          ],
+          base: Rect(
+            width: Fixed(124.0),
+            height: Fixed(7.0),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Label",
+        fill: (
+          base: Solid(Fixed(157, 205, 220, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(43.0, 5.5)),
+          ],
+          base: Text(
+            text: Variable("label"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(80.0),
+            height: Fixed(7.0),
+            align: Left,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Count",
+        fill: (
+          base: Solid(Fixed(255, 255, 255, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(104.0, 5.5)),
+          ],
+          base: Text(
+            text: Variable("count"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(40.0),
+            height: Fixed(7.0),
+            align: Right,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Left",
+        visible: Variable("totals_shown"),
+        fill: (
+          base: Solid(Fixed(157, 205, 220, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(33.5, 27.5)),
+          ],
+          base: Text(
+            text: Variable("left"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(60.0),
+            height: Fixed(7.0),
+            align: Left,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Right",
+        visible: Variable("totals_shown"),
+        fill: (
+          base: Solid(Fixed(157, 205, 220, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(94.0, 27.5)),
+          ],
+          base: Text(
+            text: Variable("right"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(60.0),
+            height: Fixed(7.0),
+            align: Right,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Prompt",
+        visible: Variable("prompt_shown"),
+        fill: (
+          base: Solid(Fixed(252, 200, 0, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 27.5)),
+          ],
+          base: Text(
+            text: Fixed("Select: reset   Back: no"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(124.0),
+            height: Fixed(7.0),
+            align: Center,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+        ),
+      ),
+    ),
+  ],
+)

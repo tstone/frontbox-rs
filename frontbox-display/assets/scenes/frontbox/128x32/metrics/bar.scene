@@ -1,0 +1,28 @@
+Scene(
+  version: 2,
+  variables: {
+    "position": Vec2(64.0, 17.0),
+    "width": Float(4.0),
+    "height": Float(12.0),
+  },
+  layers: [
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Bar",
+        fill: (
+          base: Solid(Fixed(0, 175, 231, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Variable("position")),
+          ],
+          base: Rect(
+            width: Variable("width"),
+            height: Variable("height"),
+          ),
+        ),
+      ),
+    ),
+  ],
+)

@@ -103,7 +103,10 @@ impl MetricsCollection {
     self.read(|db| db.games_since_counted(metrics, within))
   }
 
-  fn read<T>(&self, query: impl FnOnce(&MetricsDb) -> StoreResult<T>) -> Result<T, MetricsReadError> {
+  fn read<T>(
+    &self,
+    query: impl FnOnce(&MetricsDb) -> StoreResult<T>,
+  ) -> Result<T, MetricsReadError> {
     let reader = self.reader.borrow();
     let db = reader.as_ref().ok_or(MetricsReadError::NoHistory)?;
     query(db).map_err(|e| {

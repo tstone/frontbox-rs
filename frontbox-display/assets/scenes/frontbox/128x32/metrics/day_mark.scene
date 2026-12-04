@@ -1,0 +1,26 @@
+Scene(
+  version: 2,
+  variables: {
+    "position": Vec2(64.0, 17.0),
+  },
+  layers: [
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Mark",
+        fill: (
+          base: Solid(Fixed(26, 39, 82, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Variable("position")),
+          ],
+          base: Rect(
+            width: Fixed(1.0),
+            height: Fixed(13.0),
+          ),
+        ),
+      ),
+    ),
+  ],
+)

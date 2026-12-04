@@ -11,10 +11,10 @@ use crate::coin_door::{
 use crate::configs;
 use crate::operator_menu::OperatorMenu;
 
-const SELECT_SND: &str = bundled_sounds::MENU_FWD;
-const INC_SOUND: &str = bundled_sounds::MENU_UP;
-const DEC_SOUND: &str = bundled_sounds::MENU_DOWN;
-const BACK_SND: &str = bundled_sounds::MENU_BACK;
+pub(super) const SELECT_SOUND: &str = bundled_sounds::MENU_FWD;
+pub(super) const INC_SOUND: &str = bundled_sounds::MENU_UP;
+pub(super) const DEC_SOUND: &str = bundled_sounds::MENU_DOWN;
+pub(super) const BACK_SOUND: &str = bundled_sounds::MENU_BACK;
 const MENU_BEGIN_SND: &str = bundled_sounds::DOOR_OPEN;
 // frontbox comes with no sound for these two. A game's file at either path is played.
 const NOT_ALLOWED_SND: &str = "frontbox/sounds/menu-not-allowed.mp3";
@@ -167,14 +167,14 @@ impl OperatorMenuSystem {
 
   pub(super) fn navigate_fwd(&mut self, ctx: &SystemContext) {
     if self.page == OperatorMenuPage::DoorOpen {
-      play_sound(SELECT_SND, ctx);
+      play_sound(SELECT_SOUND, ctx);
       self.take_program(ctx);
       self.page = OperatorMenuPage::Lines;
       self.volume_shown = None;
       return;
     }
     if let Some((config, value)) = self.edited() {
-      play_sound(SELECT_SND, ctx);
+      play_sound(SELECT_SOUND, ctx);
       ctx.config.set_value(config, value);
       log::info!(target: "frontbox::config", "{} set to {} from the operator menu", config.label, config.format(value));
       self.editing = None;
@@ -189,7 +189,7 @@ impl OperatorMenuSystem {
       | (OperatorMenuPage::Edit | OperatorMenuPage::About | OperatorMenuPage::DoorOpen, _) => {
         return;
       }
-      _ => play_sound(SELECT_SND, ctx),
+      _ => play_sound(SELECT_SOUND, ctx),
     }
     match (self.page, row) {
       (OperatorMenuPage::Confirm, MenuRow::Action(_, _, action)) => {
@@ -215,7 +215,7 @@ impl OperatorMenuSystem {
     match self.page {
       OperatorMenuPage::DoorOpen => play_sound(NOT_ALLOWED_SND, ctx),
       OperatorMenuPage::Lines => {
-        play_sound(BACK_SND, ctx);
+        play_sound(BACK_SOUND, ctx);
         match self.parents.pop() {
           Some((parent, highlighted)) => self.activate_section(parent, highlighted),
           None => {
@@ -225,7 +225,7 @@ impl OperatorMenuSystem {
         }
       }
       OperatorMenuPage::Edit | OperatorMenuPage::About | OperatorMenuPage::Confirm => {
-        play_sound(BACK_SND, ctx);
+        play_sound(BACK_SOUND, ctx);
         // a setting being edited keeps the value it had
         self.editing = None;
         self.page = OperatorMenuPage::Lines;
@@ -289,7 +289,7 @@ impl OperatorMenuSystem {
       return false;
     };
     self.editing = Some(config.default);
-    play_sound(SELECT_SND, ctx);
+    play_sound(SELECT_SOUND, ctx);
     true
   }
 
@@ -399,7 +399,7 @@ fn setup_problem(ctx: &SystemContext) -> Option<&'static str> {
 }
 
 /// Plays `name` from the app's resources. A game's file at the same path replaces the one frontbox comes with.
-fn play_sound(name: &str, ctx: &SystemContext) {
+pub(super) fn play_sound(name: &str, ctx: &SystemContext) {
   #[cfg(feature = "sound")]
   ctx.play_sound(name);
   #[cfg(not(feature = "sound"))]
