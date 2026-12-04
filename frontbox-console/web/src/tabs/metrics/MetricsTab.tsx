@@ -9,7 +9,18 @@ import type { CounterBars } from '../../types/generated/CounterBars'
 import type { CounterTotal } from '../../types/generated/CounterTotal'
 import type { DeadSwitchList } from '../../types/generated/DeadSwitchList'
 import MetricChart from './MetricChart'
-import { barDetail, barTime, barValues, FORMS, formatValue, RANGES, rangeValue, sum, type MetricForm } from './metricForms'
+import {
+  barDetail,
+  barTime,
+  barValues,
+  categoryColors,
+  FORMS,
+  formatValue,
+  RANGES,
+  rangeValue,
+  sum,
+  type MetricForm,
+} from './metricForms'
 import './MetricsTab.css'
 
 const UNCATEGORIZED = 'Other'
@@ -77,6 +88,9 @@ export default function MetricsTab() {
     }
     return [...byCategory.entries()]
   })
+  const colors = createMemo(() => categoryColors(groups().map(([category]) => category)))
+  // the CSS variable of a category's hue
+  const colorOf = (category: string | null) => colors().get(category ?? UNCATEGORIZED) ?? '--series-1'
 
   // the counter shown large: the one picked, or the first until one is
   const selectedCounter = createMemo(() => {
@@ -129,6 +143,7 @@ export default function MetricsTab() {
                     <Show when={counters.some((counter) => matches(counter.label, counter.metric))}>
                       <CategorySection
                         name={category}
+                        color={colorOf(category)}
                         counters={counters}
                         shown={(counter) => matches(counter.label, counter.metric)}
                         filtered={!!filter().trim()}
@@ -206,7 +221,13 @@ export default function MetricsTab() {
               </header>
               <Show when={selectedCounter()} keyed>
                 {(counter) => (
-                  <CounterDetail counter={counter} range={range()} form={form()} refreshed={refreshed()} />
+                  <CounterDetail
+                    counter={counter}
+                    color={colorOf(counter.category)}
+                    range={range()}
+                    form={form()}
+                    refreshed={refreshed()}
+                  />
                 )}
               </Show>
               <p class="hint">
@@ -225,6 +246,7 @@ function SectionHeader(props: { name: string; count: string; open: boolean; load
   return (
     <button type="button" class="section-header" aria-expanded={props.open} onClick={props.onToggle}>
       <ChevronRight class="chevron" size={16} />
+      <span class="category-dot" aria-hidden="true" />
       <span class="name">{props.name}</span>
       <span class="count">{props.count}</span>
       <Show when={props.loading}>
@@ -235,6 +257,8 @@ function SectionHeader(props: { name: string; count: string; open: boolean; load
 }
 
 function CategorySection(props: {
+  /** The CSS variable of its hue */
+  color: string
   name: string
   counters: CounterTotal[]
   /** Whether the filter lets a counter show */
@@ -285,7 +309,11 @@ function CategorySection(props: {
   const anyCounted = () => props.counters.some((counter, index) => props.shown(counter) && counted(index))
 
   return (
-    <section class="metrics-section" classList={{ open: open() }}>
+    <section
+      class="metrics-section"
+      classList={{ open: open() }}
+      style={{ '--category-color': `var(${props.color})` }}
+    >
       <SectionHeader name={props.name} count={count()} open={open()} loading={bars.loading} onToggle={props.onToggle} />
       <Show when={open()}>
         <div class="section-body" classList={{ stale: bars.loading && !!bars.latest }}>
@@ -362,7 +390,14 @@ function CounterCard(props: {
   )
 }
 
-function CounterDetail(props: { counter: CounterTotal; range: BarRange; form: MetricForm; refreshed: number }) {
+function CounterDetail(props: {
+  counter: CounterTotal
+  /** The CSS variable of its category's hue */
+  color: string
+  range: BarRange
+  form: MetricForm
+  refreshed: number
+}) {
   const [bars] = createResource(
     () =>
       machine.connection === 'connected' && {
@@ -414,7 +449,14 @@ function CounterDetail(props: { counter: CounterTotal; range: BarRange; form: Me
       </div>
       <div class="chart-area">
         <Show when={bars.latest} fallback={<div class="metric-chart" />}>
-          {(latest) => <MetricChart bars={latest()} counter={latest().counters[0]} form={props.form} />}
+          {(latest) => (
+            <MetricChart
+              bars={latest()}
+              counter={latest().counters[0]}
+              form={props.form}
+              color={props.color}
+            />
+          )}
         </Show>
         <Show when={bars.loading}>
           <div class="chart-loading">
@@ -460,7 +502,7 @@ function DeadSwitchSection(props: { list: DeadSwitchList; shown: (name: string) 
     return `${props.list.switches.length} ${props.list.switches.length === 1 ? 'switch' : 'switches'}`
   }
   return (
-    <section class="metrics-section" classList={{ open: props.open }}>
+    <section class="metrics-section" classList={{ open: props.open }} style={{ '--category-color': 'var(--warn)' }}>
       <SectionHeader name={DEAD_SWITCHES} count={count()} open={props.open} onToggle={props.onToggle} />
       <Show when={props.open}>
         <p class="hint">

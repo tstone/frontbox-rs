@@ -13,7 +13,8 @@ echarts.use([BarChart, GridComponent, TooltipComponent, DataZoomComponent, Canva
 const BARS_BEFORE_SLIDER = 60
 
 /** A large bar chart of one counter: a tooltip on each bar, and a slider and scroll-to-zoom to look closer */
-export default function MetricChart(props: { bars: Bars; counter: CounterBars; form: MetricForm }) {
+/** `color` is the CSS variable of the hue its bars are drawn in */
+export default function MetricChart(props: { bars: Bars; counter: CounterBars; form: MetricForm; color: string }) {
   let element!: HTMLDivElement
   let chart: echarts.ECharts | undefined
 
@@ -66,7 +67,7 @@ export default function MetricChart(props: { bars: Bars; counter: CounterBars; f
                 moveHandleStyle: { color: color('--border') },
                 textStyle: { color: color('--muted') },
                 dataBackground: { lineStyle: { color: color('--muted') }, areaStyle: { color: color('--border') } },
-                selectedDataBackground: { lineStyle: { color: color('--accent') }, areaStyle: { color: color('--accent'), opacity: 0.3 } },
+                selectedDataBackground: { lineStyle: { color: color(props.color) }, areaStyle: { color: color(props.color), opacity: 0.3 } },
               },
             ]
           : [],
@@ -75,7 +76,7 @@ export default function MetricChart(props: { bars: Bars; counter: CounterBars; f
             type: 'bar',
             data: values,
             barCategoryGap: values.length > 120 ? '10%' : '25%',
-            itemStyle: { color: color('--accent'), borderRadius: [4, 4, 0, 0] },
+            itemStyle: { color: color(props.color), borderRadius: [4, 4, 0, 0] },
             emphasis: { disabled: true },
           },
         ],

@@ -210,7 +210,8 @@
 
 .metrics-detail .detail-title h2 {
   margin: 0;
-  font-size: 1.125rem;
+  font-size: 1.5rem;
+  line-height: 1.25;
 }
 
 .metrics-detail .detail-title .desc {
@@ -431,7 +432,7 @@
 }
 
 .counter-card .sparkline .bar {
-  fill: var(--accent);
+  fill: var(--category-color, var(--series-1));
 }
 
 .counter-card .sparkline .baseline {
@@ -510,4 +511,14 @@
   color: var(--muted);
   text-align: right;
   white-space: nowrap;
+}
+
+/* ---- category hues ---- */
+
+.metrics-section .category-dot {
+  flex-shrink: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--category-color, var(--muted));
 }
