@@ -7,7 +7,7 @@ use crate::operator_menu::dmd_parts::{
   self, CONFIRM_SENDS, HEADING_SENDS, HIGHLIGHT_SENDS, ROW_HEIGHT, ROW_SENDS, ROWS_SHOWN,
   ShownParts, first_row_shown,
 };
-use crate::operator_menu::metrics_report_system::grouped;
+use crate::operator_menu::metrics_report_system::count_text;
 use crate::operator_menu::{CounterView, MetricsReport, MetricsReportView};
 
 type Part = dmd_parts::Part<Fragment>;
@@ -219,8 +219,8 @@ fn parts(view: &MetricsReportView, line_shown: usize, fragments: &Fragments) -> 
 fn totals_lines(counter: &CounterView) -> Vec<(String, String)> {
   let bars = &counter.bars;
   let mut lines = vec![(
-    format!("Today {}", grouped(bars.today)),
-    format!("{} {}", bars.range.label(), grouped(bars.in_range)),
+    format!("Today {}", count_text(bars.today)),
+    format!("{} {}", bars.range.label(), count_text(bars.in_range)),
   )];
   if bars.games > 0 {
     lines.push((
@@ -231,7 +231,7 @@ fn totals_lines(counter: &CounterView) -> Vec<(String, String)> {
   if let Some(reset) = counter.reset {
     lines.push((
       format!("Since {}", day_of(reset.at)),
-      format!("Life {}", grouped(reset.lifetime)),
+      format!("Life {}", count_text(reset.lifetime)),
     ));
   }
   lines
@@ -245,7 +245,7 @@ fn counter_parts(counter: &CounterView, line_shown: usize) -> Vec<Part> {
     Part::new(Fragment::Frame, 0),
     Part::new(Fragment::Counter, 0)
       .variable("label", counter.label.as_str())
-      .variable("count", grouped(counter.count).as_str())
+      .variable("count", count_text(counter.count).as_str())
       .variable("left", left.as_str())
       .variable("right", right.as_str())
       .variable("totals_shown", !counter.confirming)
@@ -293,7 +293,7 @@ fn per_game(count: u64, games: u32) -> String {
   if average < 10.0 {
     format!("{average:.1}")
   } else {
-    grouped(average.round() as u64)
+    count_text(average.round() as u64)
   }
 }
 
@@ -565,10 +565,7 @@ mod tests {
     });
     let totals = counter_parts(&view, 0);
     assert_eq!(variable(&totals[1], "left"), Some(&Value::from("Today 7")));
-    assert_eq!(
-      variable(&totals[1], "right"),
-      Some(&Value::from("3 days 24"))
-    );
+    assert_eq!(variable(&totals[1], "right"), Some(&Value::from("3d 24")));
     let reset = counter_parts(&view, 1);
     assert_eq!(
       variable(&reset[1], "right"),

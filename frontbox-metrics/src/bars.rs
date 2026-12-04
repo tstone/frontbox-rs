@@ -43,15 +43,15 @@ impl BarRange {
     Self::RANGES[(index + 1).min(Self::RANGES.len() - 1)]
   }
 
-  /// What the range is called on a display
+  /// What the range is called on a small display: "24h", "3d", "2w", and so on
   pub fn label(self) -> &'static str {
     match self {
-      Self::Day => "24 hrs",
-      Self::ThreeDays => "3 days",
-      Self::TwoWeeks => "2 wks",
-      Self::ThirtyDays => "30 days",
-      Self::NinetyDays => "90 days",
-      Self::Year => "1 year",
+      Self::Day => "24h",
+      Self::ThreeDays => "3d",
+      Self::TwoWeeks => "2w",
+      Self::ThirtyDays => "30d",
+      Self::NinetyDays => "90d",
+      Self::Year => "1y",
       Self::All => "All",
     }
   }

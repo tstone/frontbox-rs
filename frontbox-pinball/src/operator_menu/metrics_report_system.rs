@@ -2,6 +2,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::{Local, NaiveTime};
 use frontbox_core::prelude::*;
+use frontbox_gfx::scene::NumberFormat;
 
 use crate::coin_door::{CoinDoor, MenuButton, MenuButtonPressed, MenuButtonReleased};
 use crate::configs;
@@ -125,7 +126,7 @@ impl MetricsReportSystem {
           });
         }
         let mut rows: Vec<_> = in_category(totals, category.as_deref())
-          .map(|counter| MetricsReportRow::text(&counter.label, &grouped(counter.since_reset)))
+          .map(|counter| MetricsReportRow::text(&counter.label, &count_text(counter.since_reset)))
           .collect();
         rows.push(MetricsReportRow::opens(&format!("Reset all {name}")));
         MetricsReportView::List {
@@ -717,17 +718,18 @@ pub struct DeadSwitch {
   pub games_since_hit: Option<u32>,
 }
 
-/// A count with commas between thousands
-pub(crate) fn grouped(count: u64) -> String {
-  let digits = count.to_string();
-  let mut grouped = String::new();
-  for (index, digit) in digits.chars().enumerate() {
-    if index > 0 && (digits.len() - index) % 3 == 0 {
-      grouped.push(',');
-    }
-    grouped.push(digit);
+/// Counts from this one on are abbreviated
+const ABBREVIATED_FROM: u64 = 100_000;
+
+/// A count short enough for the DMD: with commas between thousands ("18,204"), or from 100,000 on, in thousands or
+/// millions like a score ("102k", "1.2M"). The console shows exact counts.
+pub(crate) fn count_text(count: u64) -> String {
+  let number = count.min(i64::MAX as u64) as i64;
+  if count < ABBREVIATED_FROM {
+    NumberFormat::Grouped.write(number)
+  } else {
+    NumberFormat::Abbreviated { length: 4 }.write(number)
   }
-  grouped
 }
 
 #[cfg(test)]
@@ -1091,11 +1093,13 @@ mod tests {
   }
 
   #[test]
-  fn counts_are_grouped_by_thousands() {
-    assert_eq!(grouped(0), "0");
-    assert_eq!(grouped(999), "999");
-    assert_eq!(grouped(1000), "1,000");
-    assert_eq!(grouped(18204), "18,204");
-    assert_eq!(grouped(1234567), "1,234,567");
+  fn counts_are_grouped_by_thousands_then_abbreviated() {
+    assert_eq!(count_text(0), "0");
+    assert_eq!(count_text(999), "999");
+    assert_eq!(count_text(1000), "1,000");
+    assert_eq!(count_text(18204), "18,204");
+    assert_eq!(count_text(99_999), "99,999");
+    assert_eq!(count_text(102_345), "102k");
+    assert_eq!(count_text(1_234_567), "1.2M");
   }
 }
