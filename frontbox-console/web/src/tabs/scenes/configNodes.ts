@@ -43,6 +43,7 @@ import {
   reachRange,
   shapeProps,
   soundLabel,
+  soundVolume,
   strokeProps,
   isNoFill,
   featherRange,
@@ -52,6 +53,7 @@ import {
   translateRanges,
   UNIT,
   UNREFERENCED,
+  VOLUME,
   NAMED_VALUE_FALLBACKS,
   variant,
   WANDER,
@@ -261,6 +263,7 @@ function layerNodes(scene: Lens<Scene>, surfaces: LayerSurfaces): ConfigNode[] {
         value: sound,
         fields: true,
         place: { list: sounds, listId: 'sounds', index },
+        children: [propNode(`${id}/volume`, 'Volume', { lens: soundVolume(lens) as Lens<Prop<SceneValue>>, variableName: 'volume', fallback: 1, ranges: both(VOLUME) }, null)],
       })
     }),
   ]

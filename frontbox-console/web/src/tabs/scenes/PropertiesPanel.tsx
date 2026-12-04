@@ -74,7 +74,6 @@ import {
   LayerSurfacesContext,
   NodePickingContext,
   NumberBox,
-  NumberField,
   PropField,
   propKind,
   PropSource,
@@ -126,7 +125,6 @@ import {
   soundEnd,
   soundVolume,
   startingValue,
-  VOLUME,
   TIME_STEP,
   traversalNames,
   traversalTarget,
@@ -1144,9 +1142,11 @@ const propFieldSpec = (spec: PropSpec) => ({
   ranges: spec.ranges,
 })
 
-/** A sound layer's sound and how loud it is. When it starts and ends is set on the timeline. */
+/** A sound layer's sound. When it starts and ends is set on the timeline, and how loud it is under it. */
 function SoundFields(props: { lens: Lens<SoundLayer> }) {
-  const volume = () => soundVolume(props.lens)
+  const scene = useContext(SceneContext)!
+  // tried out at the volume it starts at
+  const volume = () => startingValue(soundVolume(props.lens).get(), scene.get(), 1)
   const length = () => contentSoundLength(props.lens.get().sound)
   const end = () => soundEnd(props.lens.get(), length())
 
@@ -1154,12 +1154,8 @@ function SoundFields(props: { lens: Lens<SoundLayer> }) {
     <>
       <FieldRow label="Sound">
         <Show when={contentSounds().length > 0 || props.lens.get().sound !== ''} fallback={<span class="scene-note">No sounds in the machine's content folder</span>}>
-          <SoundPicker lens={field(props.lens, 'sound')} volume={volume().get()} />
+          <SoundPicker lens={field(props.lens, 'sound')} volume={volume()} />
         </Show>
-      </FieldRow>
-      {/* a number rather than a value that changes, as a sound takes its volume when it starts */}
-      <FieldRow label="Volume">
-        <NumberField label="Volume" range={VOLUME} value={volume().get()} onChange={(next) => volume().set(Math.max(0, next))} />
       </FieldRow>
       <Show when={length()}>
         {(known) => (

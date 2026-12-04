@@ -816,6 +816,10 @@ function propUses(scene: Lens<Scene>, surfaces: LayerSurfaces = () => null) {
   })
 
   layerIndex = null
+  surface = null
+
+  const sounds = field(scene, 'sounds')
+  sounds.get().forEach((sound, index) => use(soundVolume(item(sounds, index)), `${soundLabel(sound, index)} · Volume`, both(VOLUME)))
 
   const values = field(scene, 'values') as Lens<Record<string, NamedValue>>
   for (const [name, value] of Object.entries(values.get() ?? {})) {
@@ -832,10 +836,10 @@ export function layerVisible(layer: Lens<SceneLayer>): Lens<Prop<boolean>> {
   return { get: () => visible.get() ?? { Fixed: true }, set: (next) => visible.set('Fixed' in next && next.Fixed === true ? undefined : next) }
 }
 
-/** A sound layer's volume, which is 1 when the file leaves it out, as the file does then */
-export function soundVolume(layer: Lens<SoundLayer>): Lens<number> {
+/** A sound layer's volume, read when it starts, which is a fixed 1 when the file leaves it out, as the file does then */
+export function soundVolume(layer: Lens<SoundLayer>): Lens<Prop<number>> {
   const volume = field(layer, 'volume')
-  return { get: () => volume.get() ?? 1, set: (next) => volume.set(next === 1 ? undefined : next) }
+  return { get: () => volume.get() ?? { Fixed: 1 }, set: (next) => volume.set('Fixed' in next && next.Fixed === 1 ? undefined : next) }
 }
 
 /** What to call a layer, which is its place from the bottom until it's given a name */

@@ -2227,8 +2227,8 @@ mod tests {
     let source = r#"Scene(
       version: 2, timing: (duration: 1.0, cycle: Forever), layers: [
         Lights(lights: Name("light0"), surface: Sequence, layer: (fill: (base: Solid(Fixed(255, 0, 0, 255))))),
-        Sound(sound: "sounds/b.wav", volume: 0.5, start: 0.6, skip: 0.5, end: 0.85),
-        Sound(sound: "sounds/a.wav", volume: 0.5, start: 0.1),
+        Sound(sound: "sounds/b.wav", volume: Fixed(0.5), start: 0.6, skip: 0.5, end: 0.85),
+        Sound(sound: "sounds/a.wav", volume: Fixed(0.5), start: 0.1),
       ],)"#;
     let clip = render_clip(0, ron(source), SIZE, three(), Arc::default(), 2, None, 0).unwrap();
     let (header, _) = read_clip(&clip);
