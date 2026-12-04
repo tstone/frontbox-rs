@@ -12,7 +12,6 @@
 - MatchSystem that plays a scene, with a builder for its name (as `AttractSystem` has). Its bundled scene (`frontbox/128x32/match.scene`) reads `match`, and `player_1` to `player_4` (each score's last two digits); the numbers cycling before the match lands are keyframes in the scene.
 - RandSystem (interface) that manages seed per game.
 - Config overrides that last for the duration of a game (e.g. tournament mode)
-- Menu: editing a setting saves on every press, with no way back. Restore a setting's default from its edit screen, and repeat inc/dec while the button is held.
 - Menu: metrics show on the DMD menu
 - Operator metrics can be reset (e.g. when a coil is replaced) lifetime vs current
 - Metrics view needs charts and other cool stuff in the web console

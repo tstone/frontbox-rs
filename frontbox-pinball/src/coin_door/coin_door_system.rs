@@ -4,6 +4,14 @@ use crate::coin_door::{
   CoinDoor, MenuButton, MenuButtonPressed, MenuButtonReleased, MenuButtonSwitches,
 };
 
+/// How long inc or dec is held before its press repeats
+const REPEAT_DELAY: Duration = Duration::from_millis(500);
+/// Time between repeats
+const REPEAT_INTERVAL: Duration = Duration::from_millis(150);
+/// Time between repeats once [`REPEATS_BEFORE_FAST`] have been sent
+const FAST_REPEAT_INTERVAL: Duration = Duration::from_millis(50);
+const REPEATS_BEFORE_FAST: u32 = 10;
+
 /// Reads the coin door switch into the `CoinDoor` state, for systems that act differently while an operator has the
 /// door open. Ball search doesn't run, and with `configs::IGNORE_DRAINS_WITH_COIN_DOOR_OPEN` a drain is put back into
 /// play rather than counting (no ball save, no end of turn), so an operator can lift the glass and take out a stuck
@@ -12,7 +20,8 @@ use crate::coin_door::{
 ///
 /// It's also the one system that knows the door's switches by name. With [`menu_buttons`](Self::menu_buttons), it sends
 /// `MenuButtonPressed` and `MenuButtonReleased` for the four menu buttons. The operator menu and its tools listen for
-/// those rather than reading switches.
+/// those rather than reading switches. While inc or dec is held on its own, its press is sent again and again
+/// (`MenuButtonPressed::repeated`): after half a second, then faster the longer it's held.
 ///
 /// ## Setup
 /// ```rust,ignore
@@ -29,6 +38,8 @@ pub struct CoinDoorSystem {
   switch: &'static str,
   /// The switch of each menu button
   menu_buttons: Vec<(&'static str, MenuButton)>,
+  /// The inc or dec button being held, whose press repeats
+  repeating: Option<Repeat>,
 }
 
 impl CoinDoorSystem {
@@ -36,6 +47,7 @@ impl CoinDoorSystem {
     Self {
       switch,
       menu_buttons: Vec::new(),
+      repeating: None,
     }
   }
 
@@ -62,6 +74,31 @@ impl CoinDoorSystem {
       .find(|(name, _)| *name == switch.name)
       .map(|(_, button)| *button)
   }
+
+  fn pressed(&mut self, button: MenuButton, ctx: &SystemContext) {
+    if matches!(button, MenuButton::Inc | MenuButton::Dec) {
+      // inc and dec held together don't repeat
+      self.repeating = match self.repeating {
+        Some(_) => None,
+        None => Some(Repeat {
+          button,
+          next_in: REPEAT_DELAY,
+          sent: 0,
+        }),
+      };
+    }
+    ctx.emit(MenuButtonPressed {
+      button,
+      repeated: false,
+    });
+  }
+
+  fn released(&mut self, button: MenuButton, ctx: &SystemContext) {
+    if self.repeating.is_some_and(|repeat| repeat.button == button) {
+      self.repeating = None;
+    }
+    ctx.emit(MenuButtonReleased { button });
+  }
 }
 
 impl System for CoinDoorSystem {
@@ -77,21 +114,140 @@ impl System for CoinDoorSystem {
     }
   }
 
+  fn on_tick(&mut self, delta: Duration, ctx: &SystemContext) {
+    let Some(repeat) = &mut self.repeating else {
+      return;
+    };
+    repeat.next_in = repeat.next_in.saturating_sub(delta);
+    if !repeat.next_in.is_zero() {
+      return;
+    }
+    repeat.sent += 1;
+    repeat.next_in = match repeat.sent < REPEATS_BEFORE_FAST {
+      true => REPEAT_INTERVAL,
+      false => FAST_REPEAT_INTERVAL,
+    };
+    ctx.emit(MenuButtonPressed {
+      button: repeat.button,
+      repeated: true,
+    });
+  }
+
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
     if let Some(SwitchOpened { switch }) = event.downcast_ref::<SwitchOpened>() {
       if switch.name == self.switch {
         log::info!(target: "frontbox::coin_door", "Coin door opened");
         ctx.states.set(CoinDoor::Open);
       } else if let Some(button) = self.menu_button(switch) {
-        ctx.emit(MenuButtonReleased { button });
+        self.released(button, ctx);
       }
     } else if let Some(SwitchClosed { switch }) = event.downcast_ref::<SwitchClosed>() {
       if switch.name == self.switch {
         log::info!(target: "frontbox::coin_door", "Coin door closed");
         ctx.states.set(CoinDoor::Closed);
       } else if let Some(button) = self.menu_button(switch) {
-        ctx.emit(MenuButtonPressed { button });
+        self.pressed(button, ctx);
       }
     }
+  }
+}
+
+/// Inc or dec held, and when its press is next sent again
+#[derive(Debug, Clone, Copy)]
+struct Repeat {
+  button: MenuButton,
+  next_in: Duration,
+  /// Repeats sent so far
+  sent: u32,
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn system() -> CoinDoorSystem {
+    CoinDoorSystem::new("door").menu_buttons(MenuButtonSwitches {
+      back: "back",
+      select: "select",
+      inc: "inc",
+      dec: "dec",
+    })
+  }
+
+  fn switch(name: &'static str) -> Switch {
+    Switch {
+      name,
+      ..Default::default()
+    }
+  }
+
+  /// The presses sent since the last call, as (button, repeated)
+  fn presses(context: &mut TestContext) -> Vec<(MenuButton, bool)> {
+    context
+      .events_emitted()
+      .iter()
+      .filter_map(|event| event.event.downcast_ref::<MenuButtonPressed>())
+      .map(|pressed| (pressed.button, pressed.repeated))
+      .collect()
+  }
+
+  fn tick(door: &mut CoinDoorSystem, context: &TestContext, ms: u64) {
+    door.on_tick(Duration::from_millis(ms), &context.sys_ctx());
+  }
+
+  #[test]
+  fn a_held_inc_repeats_until_its_let_go() {
+    let mut context = TestContext::default();
+    let mut door = system();
+    door.on_event(&SwitchClosed::new(switch("inc")), &context.sys_ctx());
+    assert_eq!(presses(&mut context), [(MenuButton::Inc, false)]);
+
+    tick(&mut door, &context, 499);
+    assert_eq!(presses(&mut context), []);
+    tick(&mut door, &context, 1);
+    tick(&mut door, &context, 150);
+    assert_eq!(
+      presses(&mut context),
+      [(MenuButton::Inc, true), (MenuButton::Inc, true)]
+    );
+
+    door.on_event(&SwitchOpened::new(switch("inc")), &context.sys_ctx());
+    tick(&mut door, &context, 1000);
+    assert_eq!(presses(&mut context), []);
+  }
+
+  #[test]
+  fn repeats_come_faster_the_longer_its_held() {
+    let mut context = TestContext::default();
+    let mut door = system();
+    door.on_event(&SwitchClosed::new(switch("dec")), &context.sys_ctx());
+    tick(&mut door, &context, 500);
+    for _ in 1..REPEATS_BEFORE_FAST {
+      tick(&mut door, &context, 150);
+    }
+    presses(&mut context);
+    tick(&mut door, &context, 50);
+    assert_eq!(presses(&mut context), [(MenuButton::Dec, true)]);
+  }
+
+  #[test]
+  fn inc_and_dec_held_together_dont_repeat() {
+    let mut context = TestContext::default();
+    let mut door = system();
+    door.on_event(&SwitchClosed::new(switch("inc")), &context.sys_ctx());
+    door.on_event(&SwitchClosed::new(switch("dec")), &context.sys_ctx());
+    presses(&mut context);
+    tick(&mut door, &context, 1000);
+    assert_eq!(presses(&mut context), []);
+  }
+
+  #[test]
+  fn select_and_back_dont_repeat() {
+    let mut context = TestContext::default();
+    let mut door = system();
+    door.on_event(&SwitchClosed::new(switch("select")), &context.sys_ctx());
+    presses(&mut context);
+    tick(&mut door, &context, 1000);
+    assert_eq!(presses(&mut context), []);
   }
 }

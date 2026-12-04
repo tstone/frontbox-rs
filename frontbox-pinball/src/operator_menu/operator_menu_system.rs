@@ -4,7 +4,9 @@ use frontbox_display::bundled_sounds;
 #[cfg(feature = "sound")]
 use frontbox_sound::SoundSystemExt;
 
-use crate::coin_door::{CoinDoor, CoinDoorSystem, MenuButton, MenuButtonPressed};
+use crate::coin_door::{
+  CoinDoor, CoinDoorSystem, MenuButton, MenuButtonPressed, MenuButtonReleased,
+};
 #[cfg(feature = "sound")]
 use crate::configs;
 use crate::operator_menu::OperatorMenu;
@@ -25,6 +27,10 @@ const VOLUME_SHOWN_FOR: Duration = Duration::from_secs(2);
 /// `sound` feature) and show it for a moment, and select opens the menu. The four menu buttons move through it: inc
 /// and dec move the highlight or change the setting being edited, select opens the highlighted row, and back returns to
 /// where it was opened from, and from the top of the menu to the warning. Closing the door closes it.
+///
+/// A setting opened from the menu is edited without changing it: inc and dec step the value shown, both together put
+/// it back to the setting's default, select sets the setting to it, and back (or closing the door) leaves the setting
+/// as it was. Holding inc or dec repeats it ([`MenuButtonPressed::repeated`]).
 ///
 /// The open menu is what the machine is running: it takes the [`MachineProgram`] slot from whatever has it (a game,
 /// whose systems stop until it's given back), and gives it back from the warning or when the door closes. A tool the
@@ -60,6 +66,11 @@ pub struct OperatorMenuSystem {
   /// Something the menu started (a tool) has taken the slot over from it. The menu draws nothing and leaves the
   /// buttons to it until it gives the slot back.
   waiting_for_tool: bool,
+  /// The value of the setting being edited, set when select keeps it
+  editing: Option<ConfigDomainValue>,
+  /// Whether inc and dec are held down, so both together restore a setting's default
+  inc_held: bool,
+  dec_held: bool,
 }
 
 impl OperatorMenuSystem {
@@ -73,6 +84,9 @@ impl OperatorMenuSystem {
       volume_shown: None,
       took_program: false,
       waiting_for_tool: false,
+      editing: None,
+      inc_held: false,
+      dec_held: false,
     }
   }
 
@@ -105,6 +119,12 @@ impl OperatorMenuSystem {
   pub(super) fn door_closed(&mut self, ctx: &SystemContext) {
     self.open = false;
     self.volume_shown = None;
+    self.editing = None;
+    self.inc_held = false;
+    self.dec_held = false;
+    if self.page == OperatorMenuPage::Edit {
+      self.page = OperatorMenuPage::Lines;
+    }
     self.give_back_program(ctx);
     play_sound(MENU_END_SND, ctx);
   }
@@ -116,7 +136,18 @@ impl OperatorMenuSystem {
       page: self.page,
       highlighted: self.highlighted,
       volume: self.volume_shown.map(|(volume, _)| volume),
+      editing: self.editing,
     })
+  }
+
+  /// The setting on the edit page, and the value it's being changed to
+  fn edited(&self) -> Option<(&'static ConfigDefinition, ConfigDomainValue)> {
+    match (self.page, self.highlighted_row(), self.editing) {
+      (OperatorMenuPage::Edit, Some(MenuRow::Config(config)), Some(value)) => {
+        Some((*config, value))
+      }
+      _ => None,
+    }
   }
 
   /// The highlighted row, or `None` in a section without rows, where only its name is listed
@@ -142,6 +173,14 @@ impl OperatorMenuSystem {
       self.volume_shown = None;
       return;
     }
+    if let Some((config, value)) = self.edited() {
+      play_sound(SELECT_SND, ctx);
+      ctx.config.set_value(config, value);
+      log::info!(target: "frontbox::config", "{} set to {} from the operator menu", config.label, config.format(value));
+      self.editing = None;
+      self.page = OperatorMenuPage::Lines;
+      return;
+    }
     let Some(row) = self.highlighted_row() else {
       return;
     };
@@ -161,7 +200,10 @@ impl OperatorMenuSystem {
         self.parents.push((self.active_section, self.highlighted));
         self.activate_section(section, first_highlightable(section));
       }
-      (_, MenuRow::Config(_)) => self.page = OperatorMenuPage::Edit,
+      (_, MenuRow::Config(config)) => {
+        self.editing = Some(ctx.config.inspect(config));
+        self.page = OperatorMenuPage::Edit;
+      }
       (_, MenuRow::Screen(MenuScreen::About)) => self.page = OperatorMenuPage::About,
       (_, MenuRow::Action(_, true, _)) => self.page = OperatorMenuPage::Confirm,
       (_, MenuRow::Action(_, false, action)) => action(ctx),
@@ -184,17 +226,20 @@ impl OperatorMenuSystem {
       }
       OperatorMenuPage::Edit | OperatorMenuPage::About | OperatorMenuPage::Confirm => {
         play_sound(BACK_SND, ctx);
+        // a setting being edited keeps the value it had
+        self.editing = None;
         self.page = OperatorMenuPage::Lines;
       }
     }
   }
 
   pub(super) fn navigate_inc(&mut self, ctx: &SystemContext) {
+    if let Some((config, value)) = self.edited() {
+      self.editing = Some(config.domain.inc(value));
+      play_sound(INC_SOUND, ctx);
+      return;
+    }
     match (self.page, self.highlighted_row()) {
-      (OperatorMenuPage::Edit, Some(MenuRow::Config(config))) => {
-        let value = ctx.config.inc(config);
-        log::debug!(target: "frontbox::display", "increment: {}", config.format(value));
-      }
       (OperatorMenuPage::DoorOpen, _) if self.change_volume(true, ctx) => {}
       (OperatorMenuPage::Lines, _) => {
         let lines = menu_lines(self.active_section);
@@ -209,10 +254,12 @@ impl OperatorMenuSystem {
   }
 
   pub(super) fn navigate_dec(&mut self, ctx: &SystemContext) {
+    if let Some((config, value)) = self.edited() {
+      self.editing = Some(config.domain.dec(value));
+      play_sound(DEC_SOUND, ctx);
+      return;
+    }
     match (self.page, self.highlighted_row()) {
-      (OperatorMenuPage::Edit, Some(MenuRow::Config(config))) => {
-        ctx.config.dec(config);
-      }
       (OperatorMenuPage::DoorOpen, _) if self.change_volume(false, ctx) => {}
       (OperatorMenuPage::Lines, _) => {
         let lines = menu_lines(self.active_section);
@@ -226,6 +273,24 @@ impl OperatorMenuSystem {
       _ => return,
     }
     play_sound(DEC_SOUND, ctx);
+  }
+
+  fn set_held(&mut self, button: MenuButton, held: bool) {
+    match button {
+      MenuButton::Inc => self.inc_held = held,
+      MenuButton::Dec => self.dec_held = held,
+      MenuButton::Back | MenuButton::Select => {}
+    }
+  }
+
+  /// Inc and dec held together: the setting being edited goes back to its default. Returns whether there's one.
+  fn restore_default(&mut self, ctx: &SystemContext) -> bool {
+    let Some((config, _)) = self.edited() else {
+      return false;
+    };
+    self.editing = Some(config.default);
+    play_sound(SELECT_SND, ctx);
+    true
   }
 
   /// Turns the volume up or down a step from the door warning, and shows it there for a while. Returns whether there
@@ -300,13 +365,22 @@ impl System for OperatorMenuSystem {
       self.publish(ctx);
       return;
     }
+    if let Some(released) = event.downcast_ref::<MenuButtonReleased>() {
+      self.set_held(released.button, false);
+      return;
+    }
     if let Some(pressed) = event.downcast_ref::<MenuButtonPressed>()
       && self.open
       && !self.waiting_for_tool
     {
+      if !pressed.repeated {
+        self.set_held(pressed.button, true);
+      }
+      let both_held = self.inc_held && self.dec_held;
       match pressed.button {
         MenuButton::Back => self.navigate_back(ctx),
         MenuButton::Select => self.navigate_fwd(ctx),
+        MenuButton::Inc | MenuButton::Dec if both_held && self.restore_default(ctx) => {}
         MenuButton::Inc => self.navigate_inc(ctx),
         MenuButton::Dec => self.navigate_dec(ctx),
       }
@@ -343,6 +417,8 @@ pub struct OperatorMenuView {
   pub highlighted: usize,
   /// The volume, while it shows on the door warning after inc or dec changed it
   pub volume: Option<u8>,
+  /// On the edit page, the value the setting is being changed to. The setting keeps its own until select sets this.
+  pub editing: Option<ConfigDomainValue>,
 }
 
 impl OperatorMenuView {
@@ -363,6 +439,7 @@ impl PartialEq for OperatorMenuView {
       && self.page == other.page
       && self.highlighted == other.highlighted
       && self.volume == other.volume
+      && self.editing == other.editing
   }
 }
 
@@ -381,7 +458,7 @@ pub enum OperatorMenuPage {
   DoorOpen,
   /// The section's name and rows
   Lines,
-  /// Editing the highlighted setting
+  /// Editing the highlighted setting, whose new value is [`OperatorMenuView::editing`]
   Edit,
   About,
   /// Asking to confirm the highlighted action
@@ -689,9 +766,123 @@ mod tests {
 
   /// The select button pressed
   fn select_pressed() -> MenuButtonPressed {
+    pressed(MenuButton::Select)
+  }
+
+  fn pressed(button: MenuButton) -> MenuButtonPressed {
     MenuButtonPressed {
-      button: MenuButton::Select,
+      button,
+      repeated: false,
     }
+  }
+
+  static TURNS: std::sync::LazyLock<Config<u8>> = std::sync::LazyLock::new(|| {
+    Config::new("Turns", "Turns per game", 3, Ranges::u8(1, 5)).key("menu_test_turns")
+  });
+
+  /// The menu open on the edit page of [`TURNS`]
+  fn editing_turns(context: &TestContext) -> OperatorMenuSystem {
+    let mut menu = opened(MenuSection::root().configs(vec![TURNS.display()]), context);
+    menu.navigate_fwd(&context.sys_ctx());
+    assert_eq!(menu.view().unwrap().page, OperatorMenuPage::Edit);
+    menu
+  }
+
+  #[test]
+  fn an_edited_setting_changes_only_when_select_sets_it() {
+    let context = TestContext::default();
+    let ctx = context.sys_ctx();
+    let mut menu = editing_turns(&context);
+    menu.navigate_inc(&ctx);
+    menu.navigate_inc(&ctx);
+    assert_eq!(
+      menu.view().unwrap().editing,
+      Some(ConfigDomainValue::Int(5))
+    );
+    assert_eq!(ctx.config.get(&TURNS), 3);
+
+    menu.navigate_fwd(&ctx);
+    assert_eq!(ctx.config.get(&TURNS), 5);
+    assert_eq!(menu.view().unwrap().page, OperatorMenuPage::Lines);
+    assert_eq!(menu.view().unwrap().editing, None);
+  }
+
+  #[test]
+  fn back_leaves_an_edited_setting_as_it_was() {
+    let context = TestContext::default();
+    let ctx = context.sys_ctx();
+    let mut menu = editing_turns(&context);
+    menu.navigate_dec(&ctx);
+    menu.navigate_back(&ctx);
+    assert_eq!(ctx.config.get(&TURNS), 3);
+    assert_eq!(menu.view().unwrap().page, OperatorMenuPage::Lines);
+
+    // opened again, it starts from the setting's value
+    menu.navigate_fwd(&ctx);
+    assert_eq!(
+      menu.view().unwrap().editing,
+      Some(ConfigDomainValue::Int(3))
+    );
+  }
+
+  #[test]
+  fn closing_the_door_leaves_an_edited_setting_as_it_was() {
+    let context = TestContext::default();
+    let ctx = context.sys_ctx();
+    let mut menu = editing_turns(&context);
+    menu.navigate_inc(&ctx);
+    menu.door_closed(&ctx);
+    assert_eq!(ctx.config.get(&TURNS), 3);
+  }
+
+  #[test]
+  fn inc_and_dec_together_restore_the_default() {
+    let context = TestContext::default();
+    let ctx = context.sys_ctx();
+    ctx.config.set(&TURNS, 5);
+    let mut menu = editing_turns(&context);
+    menu.on_event(&pressed(MenuButton::Dec), &ctx);
+    assert_eq!(
+      menu.view().unwrap().editing,
+      Some(ConfigDomainValue::Int(4))
+    );
+    menu.on_event(&pressed(MenuButton::Inc), &ctx);
+    assert_eq!(
+      menu.view().unwrap().editing,
+      Some(ConfigDomainValue::Int(3))
+    );
+
+    // let go of one, and the other steps again
+    menu.on_event(
+      &MenuButtonReleased {
+        button: MenuButton::Dec,
+      },
+      &ctx,
+    );
+    menu.on_event(&pressed(MenuButton::Inc), &ctx);
+    assert_eq!(
+      menu.view().unwrap().editing,
+      Some(ConfigDomainValue::Int(4))
+    );
+  }
+
+  #[test]
+  fn a_repeated_press_steps_like_a_press() {
+    let context = TestContext::default();
+    let ctx = context.sys_ctx();
+    let mut menu = editing_turns(&context);
+    menu.on_event(&pressed(MenuButton::Dec), &ctx);
+    menu.on_event(
+      &MenuButtonPressed {
+        button: MenuButton::Dec,
+        repeated: true,
+      },
+      &ctx,
+    );
+    assert_eq!(
+      menu.view().unwrap().editing,
+      Some(ConfigDomainValue::Int(1))
+    );
   }
 
   struct Numbered<const N: usize>;

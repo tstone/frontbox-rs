@@ -169,7 +169,10 @@ mod tests {
   use super::*;
 
   fn pressed(button: MenuButton) -> MenuButtonPressed {
-    MenuButtonPressed { button }
+    MenuButtonPressed {
+      button,
+      repeated: false,
+    }
   }
 
   fn closed(name: &'static str) -> SwitchClosed {

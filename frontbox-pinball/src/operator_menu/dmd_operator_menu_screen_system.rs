@@ -31,7 +31,8 @@ const SLIDE_DURATION: Duration = Duration::from_millis(120);
 ///   (it's a setting), and `changed` (a setting that isn't at its default). Each variable whose default points at a
 ///   value named `highlighted_…` or `normal_…` is pointed at the one for whether the row is highlighted, so a fragment can
 ///   add to what highlight changes without code.
-/// - `edit`: `label`, `description`, `value`, and `changed`
+/// - `edit`: `label`, `description`, `value` (what the setting is being changed to), `changed` (that isn't its
+///   default), and `default`
 /// - `about`: `version`
 /// - `door_open`: shown when the door opens, before select opens the menu. `volume_shown` while inc or dec has just
 ///   changed the volume, with `bars`, a `|` for each step of it, and `buttons_shown` otherwise.
@@ -129,13 +130,14 @@ impl DmdOperatorMenuScreenSystem {
   fn parts(&self, view: &OperatorMenuView, ctx: &SystemContext) -> Vec<Part> {
     match (view.page, view.highlighted_row()) {
       (OperatorMenuPage::Edit, Some(MenuRow::Config(config))) => {
-        let value = ctx.config.inspect(config);
+        let value = view.editing.unwrap_or_else(|| ctx.config.inspect(config));
         return vec![
           Part::new(Fragment::Edit, 0)
             .variable("label", config.label)
             .variable("description", config.desc)
             .variable("value", config.format(value).as_str())
-            .variable("changed", !config.is_default(value)),
+            .variable("changed", !config.is_default(value))
+            .variable("default", config.format(config.default).as_str()),
         ];
       }
       (OperatorMenuPage::Confirm, Some(MenuRow::Action(label, ..))) => {
@@ -437,6 +439,12 @@ const EDIT_SENDS: Sends = Sends {
       values: &[],
       about: "Whether it isn't at its default",
     },
+    SentVariable {
+      name: "default",
+      sent_as: VariableType::Text,
+      values: &[],
+      about: "The setting's default, which inc and dec pressed together put it back to",
+    },
   ],
 };
 
@@ -602,7 +610,13 @@ mod tests {
   /// Presses `button` in the menu, and has the DMD show what it changed
   fn press(context: &mut TestContext, shown: &mut Shown, button: MenuButton) {
     act(context, shown, |menu, ctx| {
-      menu.on_event(&MenuButtonPressed { button }, ctx)
+      menu.on_event(
+        &MenuButtonPressed {
+          button,
+          repeated: false,
+        },
+        ctx,
+      )
     });
   }
 

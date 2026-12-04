@@ -128,7 +128,9 @@ impl ConfigCollection {
     views
   }
 
-  fn set_value(&self, config: &ConfigDefinition, value: ConfigDomainValue) {
+  /// Sets the value without its Rust type, as [`inspect`](Self::inspect) reads it. `value` must be in the config's
+  /// domain, as one from its `inc` or `dec`, or its default, is.
+  pub fn set_value(&self, config: &ConfigDefinition, value: ConfigDomainValue) {
     let changed = self.with_entry(config, |entry| {
       let changed = entry.value != value;
       entry.value = value;
