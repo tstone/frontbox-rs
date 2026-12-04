@@ -13,8 +13,14 @@ echarts.use([BarChart, GridComponent, TooltipComponent, DataZoomComponent, Canva
 const BARS_BEFORE_SLIDER = 60
 
 /** A large bar chart of one counter: a tooltip on each bar, and a slider and scroll-to-zoom to look closer */
-/** `color` is the CSS variable of the hue its bars are drawn in */
-export default function MetricChart(props: { bars: Bars; counter: CounterBars; form: MetricForm; color: string }) {
+/** `color` is the CSS variable of the hue its bars are drawn in. A `compact` chart is shorter, with no slider. */
+export default function MetricChart(props: {
+  bars: Bars
+  counter: CounterBars
+  form: MetricForm
+  color: string
+  compact?: boolean
+}) {
   let element!: HTMLDivElement
   let chart: echarts.ECharts | undefined
 
@@ -24,7 +30,7 @@ export default function MetricChart(props: { bars: Bars; counter: CounterBars; f
     const color = (name: string) => style.getPropertyValue(name).trim()
     const { bars, counter, form } = props
     const values = barValues(bars, counter, form)
-    const slider = values.length > BARS_BEFORE_SLIDER
+    const slider = !props.compact && values.length > BARS_BEFORE_SLIDER
     chart.setOption(
       {
         animationDuration: 300,
@@ -34,7 +40,7 @@ export default function MetricChart(props: { bars: Bars; counter: CounterBars; f
           axisPointer: { type: 'shadow', shadowStyle: { color: color('--surface-hover') } },
           backgroundColor: color('--surface'),
           borderColor: color('--border'),
-          textStyle: { color: color('--text'), fontSize: 12 },
+          textStyle: { color: color('--text'), fontSize: 13 },
           formatter: (params: unknown) => {
             const bar = (params as { dataIndex: number }[])[0]?.dataIndex ?? 0
             return `<b>${barTime(bars, bar)}</b><br/>${barDetail(bars, counter, form, bar)}`
@@ -45,14 +51,14 @@ export default function MetricChart(props: { bars: Bars; counter: CounterBars; f
           data: values.map((_, bar) => axisLabel(bars, bar)),
           axisLine: { lineStyle: { color: color('--border') } },
           axisTick: { show: false },
-          axisLabel: { color: color('--muted'), fontSize: 11, hideOverlap: true },
+          axisLabel: { color: color('--muted'), fontSize: 12, hideOverlap: true },
         },
         yAxis: {
           type: 'value',
           minInterval: form === 'total' ? 1 : undefined,
           max: form === 'share_of_games' ? 100 : undefined,
           splitLine: { lineStyle: { color: color('--border') } },
-          axisLabel: { color: color('--muted'), fontSize: 11, formatter: (value: number) => formatValue(value, form) },
+          axisLabel: { color: color('--muted'), fontSize: 12, formatter: (value: number) => formatValue(value, form) },
         },
         dataZoom: slider
           ? [
@@ -104,5 +110,5 @@ export default function MetricChart(props: { bars: Bars; counter: CounterBars; f
 
   createEffect(render)
 
-  return <div class="metric-chart" ref={element} />
+  return <div class="metric-chart" classList={{ compact: props.compact }} ref={element} />
 }

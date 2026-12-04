@@ -24,13 +24,19 @@ export function receiveMetricTotals(reply: MetricTotals) {
 let nextRequest = 0
 const waiting = new Map<number, (bars: Bars | null) => void>()
 
-/** Asks for counters' counts summed into bars over `range`. `fine` is for a large chart: more bars, each narrower.
+/** Asks for counters' counts summed into bars over `range`, or with `previous` the same length of time just before it.
+ * `fine` is for a large chart: more bars, each narrower.
  * Resolves with `null` when the machine has no metrics database or couldn't read it. */
-export function queryMetricBars(metrics: string[], range: BarRange, fine: boolean): Promise<Bars | null> {
+export function queryMetricBars(
+  metrics: string[],
+  range: BarRange,
+  fine: boolean,
+  previous = false,
+): Promise<Bars | null> {
   const request = nextRequest++
   return new Promise((resolve) => {
     waiting.set(request, resolve)
-    sendToMachine({ type: 'QueryMetricBars', request, metrics, range, fine })
+    sendToMachine({ type: 'QueryMetricBars', request, metrics, range, fine, previous })
   })
 }
 

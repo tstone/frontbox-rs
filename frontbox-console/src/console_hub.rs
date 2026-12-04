@@ -459,6 +459,7 @@ impl ConsoleHub {
     metrics: Vec<String>,
     range: BarRange,
     fine: bool,
+    previous: bool,
   ) -> Option<Utf8Bytes> {
     let db = self.state.lock().unwrap().metrics.clone();
     let bars = match db {
@@ -466,7 +467,10 @@ impl ConsoleHub {
       Some(db) => {
         let read = tokio::task::spawn_blocking(move || {
           let metrics: Vec<&str> = metrics.iter().map(String::as_str).collect();
-          db.bars(&metrics, range, fine)
+          match previous {
+            true => db.previous_bars(&metrics, range, fine),
+            false => db.bars(&metrics, range, fine),
+          }
         })
         .await;
         match read {

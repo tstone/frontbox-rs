@@ -18,7 +18,7 @@ const NEXT_SND: &str = bundled_sounds::MENU_UP;
 /// Played when the letter changes to the one before it
 const PREVIOUS_SND: &str = bundled_sounds::MENU_DOWN;
 /// Played when a letter is accepted, and when the last one completes the initials
-const ACCEPT_SND: &str = bundled_sounds::MENU_FWD;
+const ACCEPT_SND: &str = bundled_sounds::MENU_SELECT;
 /// Played when [`BACK`] is accepted, going back to the letter before
 const BACK_SND: &str = bundled_sounds::MENU_BACK;
 

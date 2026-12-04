@@ -8,7 +8,7 @@ use crate::coin_door::{CoinDoor, MenuButton, MenuButtonPressed, MenuButtonReleas
 use crate::configs;
 use crate::operator_menu::MetricsReport;
 use crate::operator_menu::operator_menu_system::{
-  BACK_SOUND, DEC_SOUND, INC_SOUND, SELECT_SOUND, play_sound,
+  BACK_SOUND, DEC_SOUND, INC_SOUND, NOT_ALLOWED_SOUND, SELECT_SOUND, play_sound,
 };
 
 /// The most games looked back over for dead switches
@@ -196,6 +196,8 @@ impl MetricsReportSystem {
         if *highlighted + 1 < rows {
           *highlighted += 1;
           play_sound(INC_SOUND, ctx);
+        } else if !pressed.repeated {
+          play_sound(NOT_ALLOWED_SOUND, ctx);
         }
       }
       (
@@ -211,6 +213,8 @@ impl MetricsReportSystem {
         if *highlighted > 0 {
           *highlighted -= 1;
           play_sound(DEC_SOUND, ctx);
+        } else if !pressed.repeated {
+          play_sound(NOT_ALLOWED_SOUND, ctx);
         }
       }
 
@@ -295,9 +299,17 @@ impl MetricsReportSystem {
           MenuButton::Inc => bars.range.zoomed_in(),
           _ => bars.range.zoomed_out(),
         };
-        if range != bars.range {
+        if range == bars.range {
+          play_sound(NOT_ALLOWED_SOUND, ctx);
+        } else {
           *bars = read_bars(metric, range, ctx);
-          play_sound(INC_SOUND, ctx);
+          play_sound(
+            match pressed.button {
+              MenuButton::Inc => INC_SOUND,
+              _ => DEC_SOUND,
+            },
+            ctx,
+          );
         }
       }
       (

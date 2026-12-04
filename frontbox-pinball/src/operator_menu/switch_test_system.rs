@@ -2,10 +2,15 @@ use frontbox_core::prelude::*;
 
 use crate::coin_door::{CoinDoor, MenuButton, MenuButtonPressed, MenuButtonReleased};
 use crate::operator_menu::SwitchTest;
+use crate::operator_menu::operator_menu_system::{BACK_SOUND, play_sound};
+
+/// Played as each switch closes, so switches can be tested without watching the display
+const SWITCH_CLOSED_SOUND: &str = frontbox_display::bundled_sounds::MENU_TICK;
 
 /// A switch test: while it runs, it reports each switch that closes or opens, so an operator can press switches by
 /// hand and see that each one is wired and working. It's a tool started from the operator menu, which it takes the
-/// [`MachineProgram`] slot over from. The menu's back button ends it ([`MenuButtonPressed`]), and gives the slot back.
+/// [`MachineProgram`] slot over from. Each switch closing plays a tick, so switches can be tested without watching the
+/// display. The menu's back button ends it ([`MenuButtonPressed`]), and gives the slot back.
 ///
 /// It reports nothing until the select button that started it is let go ([`MenuButtonReleased`]), so that release
 /// isn't the first thing it shows.
@@ -125,6 +130,7 @@ impl System for SwitchTestSystem {
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
     if let Some(pressed) = event.downcast_ref::<MenuButtonPressed>() {
       if pressed.button == MenuButton::Back {
+        play_sound(BACK_SOUND, ctx);
         self.end(ctx);
       }
     } else if let Some(door) = event.downcast_ref::<StateChanged<CoinDoor>>() {
@@ -138,6 +144,7 @@ impl System for SwitchTestSystem {
     } else if self.select_held_from_start {
       // the menu took that press, and its release comes as a switch before it comes as a button
     } else if let Some(event) = event.downcast_ref::<SwitchClosed>() {
+      play_sound(SWITCH_CLOSED_SOUND, ctx);
       self.changed(&event.switch, true);
     } else if let Some(event) = event.downcast_ref::<SwitchOpened>() {
       self.changed(&event.switch, false);

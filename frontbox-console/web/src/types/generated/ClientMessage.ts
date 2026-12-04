@@ -16,7 +16,11 @@ request: number, metrics: Array<string>, range: BarRange,
 /**
  * More bars, each narrower, for a large chart
  */
-fine: boolean, } | { "type": "RenderScene", source: SceneSource, size: SceneSize, 
+fine: boolean, 
+/**
+ * The same length of time just before the range, to compare with, in place of the range itself
+ */
+previous: boolean, } | { "type": "RenderScene", source: SceneSource, size: SceneSize, 
 /**
  * Seconds into a cycle of the scene
  */

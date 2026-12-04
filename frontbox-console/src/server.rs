@@ -178,8 +178,8 @@ async fn client_session(mut socket: WebSocket, hub: ConsoleHub) {
                 return;
               }
             }
-            Ok(ClientMessage::QueryMetricBars { request, metrics, range, fine }) => {
-              if let Some(reply) = hub.metric_bars(request, metrics, range, fine).await
+            Ok(ClientMessage::QueryMetricBars { request, metrics, range, fine, previous }) => {
+              if let Some(reply) = hub.metric_bars(request, metrics, range, fine, previous).await
                 && socket.send(Message::Text(reply)).await.is_err()
               {
                 return;

@@ -15,7 +15,7 @@
 - Config overrides that last for the duration of a game (e.g. tournament mode)
 - Metrics view needs charts and other cool stuff in the web console
 - Revisit SwitchCombo system. Holding a button should be a thing, and why is there 'quit_game_combo"
-- Menu: implement remaining menu sounds
+- Program menu: sounds for moving between programs and starting one (it plays none yet)
 - General purpose Jukebox that both handles music in-game and plays tracks as a program in the player's menu (or music tracks are resources)
 - Scene clips, for a character or object that animates on its own. A clip is a named range of a scene's timeline with its own cycle (loop or once) and an optional next clip. A scene drawn inside another (a `Scene` fill) has its clip chosen by one of the outer scene's variables, and the clip's clock starts when it's chosen; that start time is playback state, kept in `Playback`. A character is then a scene with clips (`idle`, `walk`, `cheer`), and the game sets one variable.
 - Scene clips: import an Aseprite export (sheet plus JSON tags) as a scene with a clip for each tag, using its frame durations.

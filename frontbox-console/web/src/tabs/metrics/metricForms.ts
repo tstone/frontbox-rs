@@ -5,12 +5,6 @@ import type { CounterBars } from '../../types/generated/CounterBars'
 /** How a counter's counts are shown: as counted, averaged over games, or as the share of games it counted in */
 export type MetricForm = 'total' | 'per_game' | 'share_of_games'
 
-export const FORMS: { form: MetricForm; label: string }[] = [
-  { form: 'total', label: 'Total' },
-  { form: 'per_game', label: 'Per game' },
-  { form: 'share_of_games', label: '% of games' },
-]
-
 export const RANGES: { range: BarRange; label: string; long: string }[] = [
   { range: 'Day', label: '24h', long: 'the last 24 hours' },
   { range: 'ThreeDays', label: '3d', long: 'the last 3 days' },

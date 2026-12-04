@@ -11,14 +11,13 @@ use crate::coin_door::{
 use crate::configs;
 use crate::operator_menu::OperatorMenu;
 
-pub(super) const SELECT_SOUND: &str = bundled_sounds::MENU_FWD;
+pub(super) const SELECT_SOUND: &str = bundled_sounds::MENU_SELECT;
 pub(super) const INC_SOUND: &str = bundled_sounds::MENU_UP;
 pub(super) const DEC_SOUND: &str = bundled_sounds::MENU_DOWN;
 pub(super) const BACK_SOUND: &str = bundled_sounds::MENU_BACK;
 const MENU_BEGIN_SND: &str = bundled_sounds::DOOR_OPEN;
-// frontbox comes with no sound for these two. A game's file at either path is played.
-const NOT_ALLOWED_SND: &str = "frontbox/sounds/menu-not-allowed.mp3";
-const MENU_END_SND: &str = "frontbox/sounds/menu-end.mp3";
+pub(super) const NOT_ALLOWED_SOUND: &str = bundled_sounds::MENU_NOT_ALLOWED;
+const MENU_END_SND: &str = bundled_sounds::MENU_END;
 /// How long the volume stays on the door warning after inc or dec changes it
 const VOLUME_SHOWN_FOR: Duration = Duration::from_secs(2);
 
@@ -68,6 +67,8 @@ pub struct OperatorMenuSystem {
   waiting_for_tool: bool,
   /// The value of the setting being edited, set when select keeps it
   editing: Option<ConfigDomainValue>,
+  /// The button being handled is held and repeating
+  repeating: bool,
   /// Whether inc and dec are held down, so both together restore a setting's default
   inc_held: bool,
   dec_held: bool,
@@ -85,6 +86,7 @@ impl OperatorMenuSystem {
       took_program: false,
       waiting_for_tool: false,
       editing: None,
+      repeating: false,
       inc_held: false,
       dec_held: false,
     }
@@ -213,7 +215,7 @@ impl OperatorMenuSystem {
 
   pub(super) fn navigate_back(&mut self, ctx: &SystemContext) {
     match self.page {
-      OperatorMenuPage::DoorOpen => play_sound(NOT_ALLOWED_SND, ctx),
+      OperatorMenuPage::DoorOpen => play_sound(NOT_ALLOWED_SOUND, ctx),
       OperatorMenuPage::Lines => {
         play_sound(BACK_SOUND, ctx);
         match self.parents.pop() {
@@ -235,32 +237,38 @@ impl OperatorMenuSystem {
 
   pub(super) fn navigate_inc(&mut self, ctx: &SystemContext) {
     if let Some((config, value)) = self.edited() {
-      self.editing = Some(config.domain.inc(value));
-      play_sound(INC_SOUND, ctx);
+      let stepped = config.domain.inc(value);
+      self.editing = Some(stepped);
+      self.play_step(stepped != value, INC_SOUND, ctx);
       return;
     }
     match (self.page, self.highlighted_row()) {
-      (OperatorMenuPage::DoorOpen, _) if self.change_volume(true, ctx) => {}
+      (OperatorMenuPage::DoorOpen, _) if self.change_volume(true, ctx) => {
+        play_sound(INC_SOUND, ctx)
+      }
       (OperatorMenuPage::Lines, _) => {
         let lines = menu_lines(self.active_section);
         let next = (self.highlighted + 1..lines.len()).find(|&i| lines[i].can_be_highlighted());
         if let Some(next) = next {
           self.highlighted = next;
         }
+        self.play_step(next.is_some(), INC_SOUND, ctx);
       }
-      _ => return,
+      _ => {}
     }
-    play_sound(INC_SOUND, ctx);
   }
 
   pub(super) fn navigate_dec(&mut self, ctx: &SystemContext) {
     if let Some((config, value)) = self.edited() {
-      self.editing = Some(config.domain.dec(value));
-      play_sound(DEC_SOUND, ctx);
+      let stepped = config.domain.dec(value);
+      self.editing = Some(stepped);
+      self.play_step(stepped != value, DEC_SOUND, ctx);
       return;
     }
     match (self.page, self.highlighted_row()) {
-      (OperatorMenuPage::DoorOpen, _) if self.change_volume(false, ctx) => {}
+      (OperatorMenuPage::DoorOpen, _) if self.change_volume(false, ctx) => {
+        play_sound(DEC_SOUND, ctx)
+      }
       (OperatorMenuPage::Lines, _) => {
         let lines = menu_lines(self.active_section);
         let prev = (0..self.highlighted)
@@ -269,10 +277,20 @@ impl OperatorMenuSystem {
         if let Some(prev) = prev {
           self.highlighted = prev;
         }
+        self.play_step(prev.is_some(), DEC_SOUND, ctx);
       }
-      _ => return,
+      _ => {}
     }
-    play_sound(DEC_SOUND, ctx);
+  }
+
+  /// Plays `sound` for a step that moved, or the not-allowed sound for one stopped at the end of a list or a setting's
+  /// limit. A held button stays quiet there, rather than repeating it.
+  fn play_step(&self, moved: bool, sound: &str, ctx: &SystemContext) {
+    if moved {
+      play_sound(sound, ctx);
+    } else if !self.repeating {
+      play_sound(NOT_ALLOWED_SOUND, ctx);
+    }
   }
 
   fn set_held(&mut self, button: MenuButton, held: bool) {
@@ -376,6 +394,7 @@ impl System for OperatorMenuSystem {
       if !pressed.repeated {
         self.set_held(pressed.button, true);
       }
+      self.repeating = pressed.repeated;
       let both_held = self.inc_held && self.dec_held;
       match pressed.button {
         MenuButton::Back => self.navigate_back(ctx),

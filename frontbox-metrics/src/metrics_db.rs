@@ -227,6 +227,18 @@ impl MetricsDb {
     self.bars_at(metrics, range, fine, &Local::now())
   }
 
+  /// [`bars`](Self::bars) for the same length of time just before: the range that ends where the one ending now
+  /// starts, to compare with. [`BarRange::All`] has nothing before it, so it's the same as `bars`.
+  pub fn previous_bars(&self, metrics: &[&str], range: BarRange, fine: bool) -> StoreResult<Bars> {
+    let now = Local::now();
+    if range == BarRange::All {
+      return self.bars_at(metrics, range, fine, &now);
+    }
+    let (_, current) = bars::edges(range, fine, &now, None);
+    let before = current[0].clone() - chrono::TimeDelta::milliseconds(1);
+    self.bars_at(metrics, range, fine, &before)
+  }
+
   /// [`bars`](Self::bars), ending at `now`
   pub fn bars_at<Tz: TimeZone>(
     &self,
@@ -787,6 +799,13 @@ mod tests {
     let all = store.bars(&["sling"], BarRange::All, false).unwrap();
     assert_eq!(all.width, crate::BarWidth::Hour);
     assert_eq!(all.counters[0].counts, [9]);
+
+    // the 3 days before end where these start, and hold nothing
+    let previous = store
+      .previous_bars(&["sling"], BarRange::ThreeDays, false)
+      .unwrap();
+    assert_eq!(previous.edges[24], bars.edges[0]);
+    assert_eq!(previous.counters[0].counts.iter().sum::<u64>(), 0);
     metrics.close().await;
   }
 

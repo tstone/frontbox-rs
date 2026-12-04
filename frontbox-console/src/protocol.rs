@@ -536,6 +536,9 @@ pub enum ClientMessage {
     range: BarRange,
     /// More bars, each narrower, for a large chart
     fine: bool,
+    /// The same length of time just before the range, to compare with, in place of the range itself
+    #[serde(default)]
+    previous: bool,
   },
   /// Render a moment of a scene. Answered with `SceneRendered` or `SceneRenderFailed`.
   RenderScene {

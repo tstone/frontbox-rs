@@ -14,7 +14,6 @@ import {
   barTime,
   barValues,
   categoryColors,
-  FORMS,
   formatValue,
   RANGES,
   rangeValue,
@@ -28,15 +27,14 @@ const DEAD_SWITCHES = 'Dead Switches'
 const STORAGE_KEY = 'frontbox.metrics-tab'
 
 /** What the tab remembers between visits. Sections start open, so it keeps the ones that were closed. */
-type Saved = { range: BarRange; form: MetricForm; closed: string[]; selected: string | null }
+type Saved = { range: BarRange; closed: string[]; selected: string | null }
 
 function readSaved(): Saved {
-  const fallback: Saved = { range: 'NinetyDays', form: 'total', closed: [], selected: null }
+  const fallback: Saved = { range: 'NinetyDays', closed: [], selected: null }
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')
     return {
       range: saved.range ?? fallback.range,
-      form: saved.form ?? fallback.form,
       closed: Array.isArray(saved.closed) ? saved.closed : fallback.closed,
       selected: saved.selected ?? fallback.selected,
     }
@@ -60,12 +58,11 @@ function rangeText(range: BarRange): string {
 export default function MetricsTab() {
   const saved = readSaved()
   const [range, setRange] = createSignal<BarRange>(saved.range)
-  const [form, setForm] = createSignal<MetricForm>(saved.form)
   const [closed, setClosed] = createSignal<string[]>(saved.closed)
   const [selected, setSelected] = createSignal<string | null>(saved.selected)
   // bumped by Refresh, so the bars are read again
   const [refreshed, setRefreshed] = createSignal(0)
-  createEffect(() => writeSaved({ range: range(), form: form(), closed: closed(), selected: selected() }))
+  createEffect(() => writeSaved({ range: range(), closed: closed(), selected: selected() }))
 
   // the reply goes back on the socket that asked, so ask again after reconnecting
   createEffect(() => {
@@ -152,7 +149,6 @@ export default function MetricsTab() {
                         selected={selectedCounter()?.metric ?? null}
                         onSelect={setSelected}
                         range={range()}
-                        form={form()}
                         refreshed={refreshed()}
                       />
                     </Show>
@@ -207,14 +203,6 @@ export default function MetricsTab() {
                 >
                   <For each={RANGES}>{(item) => <ToggleGroup.Item value={item.range}>{item.label}</ToggleGroup.Item>}</For>
                 </ToggleGroup.Root>
-                <ToggleGroup.Root
-                  class="segments"
-                  aria-label="Show counts as"
-                  value={[form()]}
-                  onValueChange={(details) => details.value[0] && setForm(details.value[0] as MetricForm)}
-                >
-                  <For each={FORMS}>{(item) => <ToggleGroup.Item value={item.form}>{item.label}</ToggleGroup.Item>}</For>
-                </ToggleGroup.Root>
                 <button type="button" class="refresh" title="Read the metrics again" aria-label="Refresh" onClick={refresh}>
                   <RefreshCw size={14} />
                 </button>
@@ -225,7 +213,6 @@ export default function MetricsTab() {
                     counter={counter}
                     color={colorOf(counter.category)}
                     range={range()}
-                    form={form()}
                     refreshed={refreshed()}
                   />
                 )}
@@ -270,7 +257,6 @@ function CategorySection(props: {
   selected: string | null
   onSelect: (metric: string) => void
   range: BarRange
-  form: MetricForm
   refreshed: number
 }) {
   const open = () => props.open || props.filtered
@@ -291,20 +277,12 @@ function CategorySection(props: {
     const noun = total === 1 ? 'counter' : 'counters'
     return shown === total ? `${total} ${noun}` : `${shown} of ${total} ${noun}`
   }
-  // whether a counter shows more than 0 (or "—", with no games) in the range and form. Until the bars arrive, every
-  // counter is a card.
+  // whether a counter counted anything in the range. Until the bars arrive, every counter is a card.
   const counted = (index: number) => {
-    const latest = bars.latest
-    const counter = latest?.counters[index]
-    if (!latest || !counter) return true
-    return (rangeValue(latest, counter, props.form) ?? 0) > 0
+    const counter = bars.latest?.counters[index]
+    return !counter || sum(counter.counts) > 0
   }
-  const uncountedLabel = () => {
-    const latest = bars.latest
-    if (props.form !== 'total' && latest && sum(latest.games) === 0) return `No games in ${rangeText(props.range)}`
-    const zero = props.form === 'share_of_games' ? '0%' : '0'
-    return anyCounted() ? zero : `${zero} in ${rangeText(props.range)}`
-  }
+  const uncountedLabel = () => (anyCounted() ? 'Nothing counted' : `Nothing counted in ${rangeText(props.range)}`)
   const uncounted = () => props.counters.filter((counter, index) => props.shown(counter) && !counted(index))
   const anyCounted = () => props.counters.some((counter, index) => props.shown(counter) && counted(index))
 
@@ -326,7 +304,6 @@ function CategorySection(props: {
                       counter={counter}
                       bars={bars.latest ?? null}
                       counterBars={bars.latest?.counters[index()] ?? null}
-                      form={props.form}
                       selected={props.selected === counter.metric}
                       onSelect={() => props.onSelect(counter.metric)}
                     />
@@ -364,27 +341,23 @@ function CounterCard(props: {
   counter: CounterTotal
   bars: Bars | null
   counterBars: CounterBars | null
-  form: MetricForm
   selected: boolean
   onSelect: () => void
 }) {
-  const value = () => (props.bars && props.counterBars ? rangeValue(props.bars, props.counterBars, props.form) : null)
   return (
     <button
       type="button"
       class="counter-card"
-      // nothing counted in the range, so it steps back and what did count stands out
-      classList={{ quiet: !!props.bars && !value() }}
       aria-pressed={props.selected}
       title={props.counter.desc || undefined}
       onClick={props.onSelect}
     >
       <span class="label">{props.counter.label}</span>
-      <Show when={props.bars && props.counterBars} fallback={<span class="skeleton value-skeleton" />}>
-        <span class="value mono">{formatValue(value(), props.form)}</span>
+      <Show when={props.counterBars} fallback={<span class="skeleton value-skeleton" />}>
+        {(counter) => <span class="value mono">{sum(counter().counts).toLocaleString()}</span>}
       </Show>
       <Show when={props.bars && props.counterBars} fallback={<span class="skeleton sparkline-skeleton" />}>
-        <Sparkline bars={props.bars!} counter={props.counterBars!} form={props.form} />
+        <Sparkline bars={props.bars!} counter={props.counterBars!} />
       </Show>
     </button>
   )
@@ -395,68 +368,45 @@ function CounterDetail(props: {
   /** The CSS variable of its category's hue */
   color: string
   range: BarRange
-  form: MetricForm
   refreshed: number
 }) {
-  const [bars] = createResource(
-    () =>
-      machine.connection === 'connected' && {
-        metric: props.counter.metric,
-        range: props.range,
-        refreshed: props.refreshed,
-      },
-    (query) => queryMetricBars([query.metric], query.range, true),
-  )
-  const value = () => {
-    const latest = bars.latest
-    return latest ? rangeValue(latest, latest.counters[0], props.form) : null
-  }
-  const caption = () => {
-    if (bars.latest && value() === null) return `No games in ${rangeText(props.range)}`
-    switch (props.form) {
-      case 'total':
-        return `Counted in ${rangeText(props.range)}`
-      case 'per_game':
-        return `Per game in ${rangeText(props.range)}`
-      case 'share_of_games':
-        return `Of games in ${rangeText(props.range)}`
+  const query = () =>
+    machine.connection === 'connected' && {
+      metric: props.counter.metric,
+      range: props.range,
+      refreshed: props.refreshed,
     }
+  const [bars] = createResource(query, (q) => queryMetricBars([q.metric], q.range, true))
+  // the same length of time before, to compare with. All has nothing before it.
+  const [previous] = createResource(
+    () => props.range !== 'All' && query(),
+    (q) => queryMetricBars([q.metric], q.range, false, true),
+  )
+  const counted = () => {
+    const latest = bars.latest
+    return latest ? sum(latest.counters[0].counts) : null
   }
+  const games = () => (bars.latest ? sum(bars.latest.games) : 0)
 
   return (
     <div class="counter-detail">
       <div class="figures">
-        <div>
-          <Show when={bars.latest} fallback={<span class="skeleton big-skeleton" />}>
-            <span class="big mono">{formatValue(value(), props.form)}</span>
-          </Show>
-          <p class="caption">{caption()}</p>
-        </div>
-        <div>
-          <span class="big mono">{props.counter.total.toLocaleString()}</span>
-          <p class="caption">
-            All time
-            <Show when={props.counter.reset_at}>
-              {(at) => (
-                <>
-                  {' · '}
-                  {props.counter.since_reset.toLocaleString()} since reset on {new Date(at()).toLocaleDateString()}
-                </>
-              )}
-            </Show>
-          </p>
-        </div>
+        <Figure
+          value={counted() === null ? null : counted()!.toLocaleString()}
+          caption={`Counted in ${rangeText(props.range)}`}
+        />
+        <Figure value={props.counter.total.toLocaleString()} caption={allTimeCaption(props.counter)} />
+        <Show when={props.range !== 'All'}>
+          <Figure
+            value={previous.latest && counted() !== null ? change(counted()!, sum(previous.latest.counters[0].counts)) : null}
+            caption={`Against ${beforeText(props.range)}`}
+          />
+        </Show>
       </div>
+
       <div class="chart-area">
         <Show when={bars.latest} fallback={<div class="metric-chart" />}>
-          {(latest) => (
-            <MetricChart
-              bars={latest()}
-              counter={latest().counters[0]}
-              form={props.form}
-              color={props.color}
-            />
-          )}
+          {(latest) => <MetricChart bars={latest()} counter={latest().counters[0]} form="total" color={props.color} />}
         </Show>
         <Show when={bars.loading}>
           <div class="chart-loading">
@@ -464,13 +414,128 @@ function CounterDetail(props: {
           </div>
         </Show>
       </div>
+
+      <Show when={bars.latest}>
+        {(latest) => (
+          <>
+            <div class="facts">
+              <Fact label={busiestLabel(latest())} value={busiest(latest())} />
+              <Fact label="Last counted" value={lastCounted(latest(), props.range)} />
+              <Fact label="Games played" value={games().toLocaleString()} />
+            </div>
+
+            <Show
+              when={games() > 0}
+              fallback={
+                <p class="no-games">
+                  No games were played in {rangeText(props.range)}, so there's nothing per game to show.
+                </p>
+              }
+            >
+              <div class="game-charts">
+                <For each={['per_game', 'share_of_games'] as MetricForm[]}>
+                  {(form) => (
+                    <div class="game-chart">
+                      <div class="game-chart-heading">
+                        <span class="label">{form === 'per_game' ? 'Per game' : '% of games counted in'}</span>
+                        <span class="value mono">{formatValue(rangeValue(latest(), latest().counters[0], form), form)}</span>
+                      </div>
+                      <MetricChart bars={latest()} counter={latest().counters[0]} form={form} color={props.color} compact />
+                    </div>
+                  )}
+                </For>
+              </div>
+            </Show>
+          </>
+        )}
+      </Show>
     </div>
   )
 }
 
+function Figure(props: { value: string | null; caption: string }) {
+  return (
+    <div class="figure">
+      <Show when={props.value !== null} fallback={<span class="skeleton big-skeleton" />}>
+        <span class="big mono">{props.value}</span>
+      </Show>
+      <p class="caption">{props.caption}</p>
+    </div>
+  )
+}
+
+function Fact(props: { label: string; value: string }) {
+  return (
+    <div class="fact">
+      <span class="label">{props.label}</span>
+      <span class="value">{props.value}</span>
+    </div>
+  )
+}
+
+function allTimeCaption(counter: CounterTotal): string {
+  if (counter.reset_at === null) return 'All time'
+  return `All time · ${counter.since_reset.toLocaleString()} since reset on ${new Date(counter.reset_at).toLocaleDateString()}`
+}
+
+/** "the 90 days before", for "the last 90 days" */
+function beforeText(range: BarRange): string {
+  return rangeText(range).replace(/^the last /, 'the ') + ' before'
+}
+
+/** How a count changed from the one before it, as "+18%", "−12%", or "New" when there was none before */
+function change(now: number, before: number): string {
+  if (before === 0) return now === 0 ? '—' : 'New'
+  const percent = Math.round(((now - before) / before) * 100)
+  return percent > 0 ? `+${percent}%` : percent < 0 ? `−${-percent}%` : 'Same'
+}
+
+const BUSIEST: Record<Bars['width'], string> = {
+  Hour: 'Busiest hour',
+  ThreeHours: 'Busiest 3 hours',
+  Day: 'Busiest day',
+  Week: 'Busiest week',
+  Month: 'Busiest month',
+  Year: 'Busiest year',
+}
+
+function busiestLabel(bars: Bars): string {
+  return BUSIEST[bars.width]
+}
+
+/** The bar that counted the most, and what it counted */
+function busiest(bars: Bars): string {
+  const counts = bars.counters[0].counts
+  const most = Math.max(...counts)
+  if (most <= 0) return '—'
+  return `${barTime(bars, counts.indexOf(most))} · ${most.toLocaleString()}`
+}
+
+/** When the counter last counted in the range, as "Today", "Yesterday", or "12 days ago" with the bar's time */
+function lastCounted(bars: Bars, range: BarRange): string {
+  const counts = bars.counters[0].counts
+  const bar = counts.findLastIndex((count) => count > 0)
+  if (bar < 0) return `Not in ${rangeText(range)}`
+  const days = Math.floor((startOfToday() - startOfDay(bars.edges[bar])) / DAY)
+  const ago = days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : `${days} days ago`
+  return `${ago} · ${barTime(bars, bar)}`
+}
+
+const DAY = 24 * 60 * 60 * 1000
+
+function startOfDay(millis: number): number {
+  const day = new Date(millis)
+  day.setHours(0, 0, 0, 0)
+  return day.getTime()
+}
+
+function startOfToday(): number {
+  return startOfDay(Date.now())
+}
+
 /** A small bar chart with a tooltip on each bar */
-function Sparkline(props: { bars: Bars; counter: CounterBars; form: MetricForm }) {
-  const values = () => barValues(props.bars, props.counter, props.form)
+function Sparkline(props: { bars: Bars; counter: CounterBars }) {
+  const values = () => barValues(props.bars, props.counter, 'total')
   const tallest = () => Math.max(1, ...values().map((value) => value ?? 0))
   const HEIGHT = 28
   return (
@@ -481,7 +546,7 @@ function Sparkline(props: { bars: Bars; counter: CounterBars; form: MetricForm }
           return (
             <g>
               <title>
-                {barTime(props.bars, bar())}: {barDetail(props.bars, props.counter, props.form, bar())}
+                {barTime(props.bars, bar())}: {barDetail(props.bars, props.counter, 'total', bar())}
               </title>
               {/* the whole column takes the hover, not only the bar */}
               <rect class="hit" x={bar()} y={0} width={1} height={HEIGHT} />
