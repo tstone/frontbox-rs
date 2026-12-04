@@ -1,7 +1,10 @@
 mod configure_led_port;
 mod set_all_leds;
+mod set_color_table;
 mod set_leds;
 mod set_leds_binary;
+mod set_leds_from_table;
+mod set_leds_from_table_binary;
 mod set_multiple_leds;
 mod set_multiple_leds_binary;
 mod set_white;
@@ -9,8 +12,11 @@ mod set_white_binary;
 
 pub use configure_led_port::*;
 pub use set_all_leds::*;
+pub use set_color_table::*;
 pub use set_leds::*;
 pub use set_leds_binary::*;
+pub use set_leds_from_table::*;
+pub use set_leds_from_table_binary::*;
 pub use set_multiple_leds::*;
 pub use set_multiple_leds_binary::*;
 pub use set_white::*;
@@ -18,7 +24,7 @@ pub use set_white_binary::*;
 
 use crate::ExpAddress;
 
-/// The most LEDs a binary LED command (RB, RD, RZ) can update, since the count is a single byte in `0x00`-`0x7F`
+/// The most LEDs a binary LED command can update, since the count is a single byte in `0x00`-`0x7F`
 const MAX_BINARY_COUNT: usize = 0x7F;
 
 /// Encodes a binary LED command of the form `<prefix>@<address>:<count>{<entry>...}`

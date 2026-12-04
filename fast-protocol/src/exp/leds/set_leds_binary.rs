@@ -15,6 +15,14 @@ impl SetLedsBinaryCommand {
   pub fn new(address: ExpAddress, states: Vec<(u8, Rgb)>) -> Self {
     Self { address, states }
   }
+
+  pub fn address(&self) -> ExpAddress {
+    self.address
+  }
+
+  pub fn states(&self) -> &[(u8, Rgb)] {
+    &self.states
+  }
 }
 
 impl FastBinaryDispatch for SetLedsBinaryCommand {

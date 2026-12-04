@@ -101,10 +101,7 @@ impl<S: 'static> ShotSystem<S> {
   }
 
   fn on_switch_closed(&mut self, ctx: &SystemContext) {
-    if !ctx
-      .states
-      .is_any(&[TurnPhase::Starting, TurnPhase::Active])
-    {
+    if !ctx.states.is_any(&[TurnPhase::Starting, TurnPhase::Active]) {
       log::debug!(target: "frontbox::shot", "{} switch closed outside a turn. Not a hit.", self.name);
       return;
     }

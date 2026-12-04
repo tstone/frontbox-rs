@@ -89,7 +89,13 @@ pub(crate) fn read_hardware(
     })
     .collect::<Vec<_>>();
 
-  let expansion_boards = Hardware::resolve_expansion_boards(&boot_config.exp_network.boards);
+  let expansion_boards = Hardware::resolve_expansion_boards(&boot_config.exp_network.boards)
+    .into_iter()
+    .map(|board| ResolvedExpansionBoard {
+      firmware_version: board.breakout.is_none().then(|| "0.0.virtual".to_string()),
+      ..board
+    })
+    .collect::<Vec<_>>();
 
   Hardware::new(
     SwitchLookup::new(

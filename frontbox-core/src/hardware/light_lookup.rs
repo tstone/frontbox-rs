@@ -1,5 +1,5 @@
 use itertools::Itertools;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::{Deref, DerefMut};
 
 use crate::prelude::*;
@@ -230,28 +230,30 @@ impl LightLookup {
     color: Rgb,
     corrections: &[ColorCorrectionValues],
   ) -> Rgb {
-    let output = self
+    self
       .outputs
       .get(&(address, index))
       .copied()
-      .unwrap_or_default();
-    let channel = |channel: usize, value: u8| {
-      let ChannelCorrection { correction, gain } = output.channels[channel];
-      let values = corrections
-        .get(correction)
-        .copied()
-        .unwrap_or(ColorCorrectionValues::NONE);
-      if gain {
-        values.channel_to(channel, value, u8::MAX)
-      } else {
-        values.brightness_to(value, u8::MAX)
+      .unwrap_or_default()
+      .wire_color(color, corrections)
+  }
+
+  /// Each board, by its address, with the ways its RGB lights' colors are sent: one of each, in the order of the LEDs
+  /// first sent that way. Single-channel lights are left out, as an address they share shows a mix of brightnesses.
+  pub(crate) fn rgb_outputs_by_board(&self) -> BTreeMap<u8, Vec<LedOutput>> {
+    let mut boards: BTreeMap<u8, Vec<LedOutput>> = BTreeMap::new();
+    let rgb = self
+      .outputs
+      .iter()
+      .filter(|(_, output)| output.is_rgb())
+      .sorted_by_key(|(key, _)| **key);
+    for ((address, _), output) in rgb {
+      let outputs = boards.entry(address.board_address).or_default();
+      if !outputs.contains(output) {
+        outputs.push(*output);
       }
-    };
-    output.order.reorder(Rgb::new(
-      channel(0, color.r),
-      channel(1, color.g),
-      channel(2, color.b),
-    ))
+    }
+    boards
   }
 
   /// The index of every LED defined on a board's breakout, in order
@@ -362,14 +364,43 @@ fn channels_used(channels: LedChannels) -> Vec<LedChannel> {
 }
 
 /// How an LED address's color is sent
-#[derive(Debug, Clone, Copy, Default)]
-struct LedOutput {
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct LedOutput {
   order: ChannelOrder,
   /// Red, green, and blue, before reordering. Single-channel lights on one address can each have their own.
   channels: [ChannelCorrection; 3],
 }
 
-#[derive(Debug, Clone, Copy)]
+impl LedOutput {
+  /// `color` as it's sent: corrected, then in its channel order. `corrections` are from
+  /// [`LightLookup::resolve_corrections`].
+  pub(crate) fn wire_color(&self, color: Rgb, corrections: &[ColorCorrectionValues]) -> Rgb {
+    let channel = |channel: usize, value: u8| {
+      let ChannelCorrection { correction, gain } = self.channels[channel];
+      let values = corrections
+        .get(correction)
+        .copied()
+        .unwrap_or(ColorCorrectionValues::NONE);
+      if gain {
+        values.channel_to(channel, value, u8::MAX)
+      } else {
+        values.brightness_to(value, u8::MAX)
+      }
+    };
+    self.order.reorder(Rgb::new(
+      channel(0, color.r),
+      channel(1, color.g),
+      channel(2, color.b),
+    ))
+  }
+
+  /// Whether it's an RGB light's: no channel is a single-channel light's brightness
+  fn is_rgb(&self) -> bool {
+    self.channels.iter().all(|channel| channel.gain)
+  }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ChannelCorrection {
   /// Into [`LightLookup::corrections`]
   correction: usize,
