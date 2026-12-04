@@ -3,13 +3,8 @@
   - The music track's volume is used for ducking under callouts, so put it inside a music-volume track and keep ducking relative.
   - Callouts: `set_callout_volume` (in code) becomes a config.
 - Menu: global volume, SFX volume, music volume, callout volume all as menu options
-- Power filter board: a power screen in the operator menu (the `PowerFilters` state). Waits on the coin door work and the menu entry pattern above.
-  - Laid out for 128 x 32: two columns of three (`HV1 48.1  CAB 12.1`), with a blown output marked.
-  - With more than one board, a screen picks one first. With one board, it opens straight into it.
-  - Reads the board on opening and every 1-2s while the screen is open, then goes back to every 10s.
-  - `PowerFilterSystem` stops its 10s background reads while the door is open (HV is off, so it would report HV1/HV2 as blown) and starts them again when it closes. The power screen reads the board itself. Opened with the door still open, it says to close the door to read HV.
-- Power filter board: switching 48V on and off and the current reading wait on FAST firmware; when the board sends volts rather than ADC counts, change `ReadVoltagesCommand::parse`.
-- Framework feature where systems can declare dependencies
+- Console: a graph of which systems need which (`System::requires`, from `SystemDependenciesChecked`)
+- `System::requires` on the systems that draw with scenes (they need `SceneSystem`) and the rest not listing theirs yet
 - Some kind of process (+dependency?) view for run loop
 - MCP that works off the Tracer interface (or Tracer evolves)
 - Scenes: Feels like there needs to be game-wide variables (global)

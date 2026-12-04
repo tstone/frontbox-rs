@@ -13,7 +13,13 @@ import { pausedAt } from './timelinePause'
 /** How the activity is ordered. Shared by every system, so switching systems keeps it. */
 const [newestFirst, setNewestFirst] = createSignal(true)
 
-export default function SystemDetail(props: { system: System; parent: System | undefined; children: number }) {
+/** `onSelect` shows another system, by its id, in place of this one */
+export default function SystemDetail(props: {
+  system: System
+  parent: System | undefined
+  children: number
+  onSelect: (id: number) => void
+}) {
   // everything that happened to it, and the events it emitted
   const activity = () => (newestFirst() ? [...props.system.history].reverse() : props.system.history)
   // the latest status it reported, as of the moment the timeline is paused at
@@ -60,6 +66,33 @@ export default function SystemDetail(props: { system: System; parent: System | u
         <Show when={props.parent}>
           <dt>Found by</dt>
           <dd>{props.system.public ? 'Any system that finds its parent (public)' : 'Its parent and siblings (private)'}</dd>
+        </Show>
+        <Show when={props.system.dependencies.length > 0}>
+          <dt>Needs</dt>
+          <dd>
+            <ul class="dependencies">
+              <For each={props.system.dependencies}>
+                {(dependency) => (
+                  <li title={dependency.name}>
+                    <Show
+                      when={dependency.found}
+                      fallback={
+                        <>
+                          {shortName(dependency.name)} <span class="badge warn">Missing</span>
+                        </>
+                      }
+                    >
+                      {(id) => (
+                        <button type="button" class="system-link" onClick={() => props.onSelect(id())}>
+                          {shortName(dependency.name)}
+                        </button>
+                      )}
+                    </Show>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </dd>
         </Show>
         <dt>Children</dt>
         <dd>{props.children}</dd>

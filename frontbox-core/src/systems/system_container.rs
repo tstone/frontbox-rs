@@ -27,6 +27,7 @@ pub struct SystemContainer {
   as_any: fn(&dyn System) -> &dyn Any,
   as_any_mut: fn(&mut dyn System) -> &mut dyn Any,
   provided: ProvidedTraits,
+  required: Dependencies,
 }
 
 impl SystemContainer {
@@ -43,6 +44,7 @@ impl SystemContainer {
       as_any: |s| s as &dyn Any,
       as_any_mut: |s| s as &mut dyn Any,
       provided: Provides::<T>::collect(),
+      required: Requires::<T>::collect(),
     }
   }
 
@@ -263,6 +265,11 @@ impl SystemContainer {
     self.provided.type_ids()
   }
 
+  /// The systems it needs. See [`System::requires`].
+  pub(crate) fn required(&self) -> &Dependencies {
+    &self.required
+  }
+
   /// The system as the trait `I`, if it provides it
   pub(crate) fn cast_mut<I: ?Sized + 'static>(&mut self) -> Option<&mut I> {
     self.provided.cast_mut::<I>(self.inner.as_mut())
@@ -306,6 +313,7 @@ pub struct SpawnableSystemContainer {
   as_any: fn(&dyn System) -> &dyn Any,
   as_any_mut: fn(&mut dyn System) -> &mut dyn Any,
   provided: ProvidedTraits,
+  required: Dependencies,
 }
 
 impl SpawnableSystemContainer {
@@ -320,6 +328,7 @@ impl SpawnableSystemContainer {
       as_any: |s| s as &dyn Any,
       as_any_mut: |s| s as &mut dyn Any,
       provided: Provides::<T>::collect(),
+      required: Requires::<T>::collect(),
     }
   }
 
@@ -340,6 +349,7 @@ impl SpawnableSystemContainer {
       as_any: self.as_any,
       as_any_mut: self.as_any_mut,
       provided: self.provided,
+      required: self.required,
     }
   }
 }
@@ -360,6 +370,7 @@ pub struct ChildSystemContainer {
   as_any: fn(&dyn System) -> &dyn Any,
   as_any_mut: fn(&mut dyn System) -> &mut dyn Any,
   provided: ProvidedTraits,
+  required: Dependencies,
 }
 
 impl ChildSystemContainer {
@@ -373,6 +384,7 @@ impl ChildSystemContainer {
       as_any: |s| s as &dyn Any,
       as_any_mut: |s| s as &mut dyn Any,
       provided: Provides::<T>::collect(),
+      required: Requires::<T>::collect(),
     }
   }
 
@@ -390,6 +402,7 @@ impl ChildSystemContainer {
       as_any: self.as_any,
       as_any_mut: self.as_any_mut,
       provided: self.provided,
+      required: self.required,
     }
   }
 }

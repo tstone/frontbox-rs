@@ -79,6 +79,13 @@ function summary(record: TraceRecord): string {
     const { id, active, cause } = event.SystemActiveStateChange
     return `${systemName(id)} ${active ? 'activated' : 'deactivated'} ${activityCause(cause)}`
   }
+  if ('SystemDependenciesChecked' in event) {
+    const { id, dependencies } = event.SystemDependenciesChecked
+    const missing = dependencies.filter((dependency) => dependency.found === null).map((dependency) => shortName(dependency.name))
+    return missing.length > 0
+      ? `${systemName(id)} is missing ${missing.join(', ')}`
+      : `${systemName(id)} found every system it needs`
+  }
   if ('SystemStatusReported' in event) {
     const { id, status } = event.SystemStatusReported
     return `${systemName(id)}: ${JSON.stringify(status)}`

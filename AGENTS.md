@@ -41,6 +41,13 @@ pub fn request(&mut self, requester: u64, duration: Duration, ctx: &ServiceConte
 ctx.systems.with::<BallSaveSystem, _>(|ball_save| ball_save.request(ctx.id(), duration, ctx.into()));
 ```
 
+### A system lists the systems it needs
+
+A system that can't work without another lists it in `System::requires` (`requires.system::<CoinDoorSystem>()`, or
+`requires.provider::<dyn BallManager>()`). Once systems have spawned, a missing one is logged, shown as a warning, and
+marked on the system's page in the console. One it only uses when it's there (the ball manager's
+`AutoPlungerSystem`) isn't listed.
+
 ### A child other systems call is spawned public
 
 A child is private: only its parent and its siblings find it by a lookup. Spawn a child that other systems call

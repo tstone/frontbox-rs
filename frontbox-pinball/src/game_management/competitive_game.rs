@@ -376,6 +376,10 @@ impl CompetitiveGame {
 }
 
 impl System for CompetitiveGame {
+  fn requires(requires: &mut Requires<Self>) {
+    requires.system::<ScoreSystem>();
+  }
+
   fn description() -> Option<&'static str> {
     Some("Runs a game where players take turns, each with their own score and balls")
   }

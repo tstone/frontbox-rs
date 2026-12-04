@@ -142,6 +142,10 @@ impl Default for PowerFilterSystem {
 }
 
 impl System for PowerFilterSystem {
+  fn requires(requires: &mut Requires<Self>) {
+    requires.system::<MachineSystem>();
+  }
+
   fn description() -> Option<&'static str> {
     Some("Reads the power filter boards' voltages and fuses, and reports a blown fuse")
   }

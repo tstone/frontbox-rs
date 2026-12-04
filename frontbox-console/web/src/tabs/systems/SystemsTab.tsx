@@ -172,7 +172,12 @@ export default function SystemsTab() {
           {/* keyed, so the detail re-renders when the selection moves to a different node */}
           <Show when={selected() === STATES_NODE.id} fallback={
             <Show when={selectedSystem()} keyed fallback={<p class="empty">Select a system to see more about it.</p>}>
-              {(system) => <SystemDetail system={system} parent={parentOf(system)} children={childCount(system)} />}
+              {(system) => <SystemDetail
+                  system={system}
+                  parent={parentOf(system)}
+                  children={childCount(system)}
+                  onSelect={(id) => setSelected(`system:${id}`)}
+                />}
             </Show>
           }>
             <MachineStates />

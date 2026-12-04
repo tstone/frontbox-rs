@@ -9,7 +9,7 @@ use crate::app::run_loop::harness::Harness;
 use crate::machine::vm::{self, VirtualHardware};
 use crate::machine::{MachineMessage, MachineSystem};
 use crate::prelude::*;
-use crate::provided::{PowerFilterSystem, WatchdogSystem};
+use crate::provided::{DependencyCheckSystem, PowerFilterSystem, WatchdogSystem};
 use crate::systems::routine::Routines;
 
 /// A whole app running against virtual hardware, driven step by step by a test, with no tokio, real time or boards.
@@ -259,6 +259,7 @@ impl ScenarioBuilder {
     let systems = std::iter::once(bridge).chain(parts.systems).chain([
       SystemContainer::new(WatchdogSystem::new()),
       SystemContainer::new(PowerFilterSystem::new()),
+      SystemContainer::new(DependencyCheckSystem::new()),
     ]);
     scenario.harness.spawn_initial(systems);
     scenario.settle();

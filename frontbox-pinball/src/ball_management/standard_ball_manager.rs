@@ -779,6 +779,10 @@ impl BallManager for StandardBallManager {
 }
 
 impl System for StandardBallManager {
+  fn requires(requires: &mut Requires<Self>) {
+    requires.system::<TroughSystem>();
+  }
+
   fn description() -> Option<&'static str> {
     Some("Keeps track of how many balls are in play, and puts new ones into play from the trough")
   }

@@ -63,6 +63,10 @@ impl WatchdogSystem {
 }
 
 impl System for WatchdogSystem {
+  fn requires(requires: &mut Requires<Self>) {
+    requires.system::<MachineSystem>();
+  }
+
   fn description() -> Option<&'static str> {
     Some("Pings the FAST hardware so it keeps 48V on. Without it, no coils can fire.")
   }

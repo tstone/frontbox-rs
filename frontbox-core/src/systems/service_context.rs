@@ -98,6 +98,11 @@ impl<'a> ServiceContext<'a> {
     self.app_sender.send(AppMessage::TracerEvent(event)).ok();
   }
 
+  /// Each system that needs others, and what was found for each from where it is. See [`System::requires`].
+  pub(crate) fn check_dependencies(&self) -> Vec<CheckedSystem> {
+    check_dependencies(self.groups)
+  }
+
   // -- Systems access --
 
   /// Lookup a system by type, the nearest to `handle` first: its children, then its siblings, and so on up to the top

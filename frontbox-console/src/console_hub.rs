@@ -745,6 +745,7 @@ fn apply(snapshot: &mut Snapshot, record: &TraceRecord) {
       group: *group,
       public: *public,
       description: *description,
+      dependencies: Vec::new(),
       spawned_ms: at_ms,
       despawned_ms: None,
       history: VecDeque::from([HistoryEntry::Spawned {
@@ -769,6 +770,11 @@ fn apply(snapshot: &mut Snapshot, record: &TraceRecord) {
         );
       }
       forget_old_despawned(systems);
+    }
+    TraceEvent::SystemDependenciesChecked { id, dependencies } => {
+      if let Some(system) = running(systems, *id) {
+        system.dependencies = dependencies.clone();
+      }
     }
     TraceEvent::SystemActiveStateChange { id, active, cause } => {
       if let Some(system) = running(systems, *id) {
@@ -1145,6 +1151,29 @@ mod tests {
       .map(|s| (s.id, s.despawned_ms.is_some()))
       .collect();
     assert_eq!(despawned, [(1, false), (2, true)]);
+  }
+
+  #[test]
+  fn a_system_keeps_what_was_found_for_its_dependencies() {
+    let hub = ConsoleHub::new();
+    hub.ingest(spawned(1, None));
+    let dependencies = vec![
+      frontbox_core::prelude::CheckedDependency {
+        name: "CoinDoorSystem",
+        found: Some(2),
+      },
+      frontbox_core::prelude::CheckedDependency {
+        name: "SoundSystem",
+        found: None,
+      },
+    ];
+    hub.ingest(TraceEvent::SystemDependenciesChecked {
+      id: 1,
+      dependencies: dependencies.clone(),
+    });
+
+    let state = hub.state.lock().unwrap();
+    assert_eq!(state.snapshot.systems[0].dependencies, dependencies);
   }
 
   #[test]

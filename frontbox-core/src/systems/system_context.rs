@@ -124,6 +124,16 @@ impl<'a> SystemContext<'a> {
     }
   }
 
+  /// Each system that needs others, and what was found for each from where it is. See [`System::requires`].
+  pub(crate) fn check_dependencies(&self) -> Vec<CheckedSystem> {
+    self.ctx.check_dependencies()
+  }
+
+  /// Send something to tracers only
+  pub(crate) fn trace(&self, event: TraceEvent) {
+    self.ctx.trace(event);
+  }
+
   /// Whether a tracer is attached, so a reported status would be seen
   pub(crate) fn is_traced(&self) -> bool {
     self.ctx.base.traced

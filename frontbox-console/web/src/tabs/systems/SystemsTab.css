@@ -90,6 +90,28 @@
   word-break: break-all;
 }
 
+.detail .dependencies {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.detail .system-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.detail .system-link:hover {
+  text-decoration: underline;
+}
+
 
 /* ---- despawned systems, shown when asked for ---- */
 

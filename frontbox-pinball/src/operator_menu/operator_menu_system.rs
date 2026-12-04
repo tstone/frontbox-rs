@@ -252,6 +252,10 @@ impl OperatorMenuSystem {
 }
 
 impl System for OperatorMenuSystem {
+  fn requires(requires: &mut Requires<Self>) {
+    requires.system::<CoinDoorSystem>();
+  }
+
   fn description() -> Option<&'static str> {
     Some("Runs the operator menu while the coin door is open")
   }
@@ -311,21 +315,13 @@ impl System for OperatorMenuSystem {
   }
 }
 
-/// What's missing for the menu to work, if anything: it relies on a [`CoinDoorSystem`] for the door and its buttons.
-/// Checked when the door opens, as a system added after the menu isn't there yet when the menu spawns.
+/// What's missing for the menu to work, if anything: the [`CoinDoorSystem`] it relies on has no buttons named. Checked
+/// when the door opens, as a system added after the menu isn't there yet when the menu spawns. A missing
+/// `CoinDoorSystem` is reported as a missing dependency (see `requires`).
 fn setup_problem(ctx: &SystemContext) -> Option<&'static str> {
-  let has_buttons = ctx
-    .systems
-    .with::<CoinDoorSystem, _>(|door| door.has_menu_buttons());
-  match has_buttons {
-    Some(true) => None,
-    Some(false) => {
-      Some("The operator menu has no buttons: name them with CoinDoorSystem::menu_buttons")
-    }
-    None => {
-      Some("The operator menu has no buttons: there's no CoinDoorSystem to send their presses")
-    }
-  }
+  let door = ctx.systems.get::<CoinDoorSystem>()?;
+  (!door.has_menu_buttons())
+    .then_some("The operator menu has no buttons: name them with CoinDoorSystem::menu_buttons")
 }
 
 /// Plays `name` from the app's resources. A game's file at the same path replaces the one frontbox comes with.
@@ -457,14 +453,7 @@ mod tests {
   }
 
   #[test]
-  fn it_reports_a_missing_coin_door_system_or_one_without_menu_buttons() {
-    let mut context = TestContext::default();
-    assert!(
-      setup_problem(&context.sys_ctx())
-        .unwrap()
-        .contains("no CoinDoorSystem")
-    );
-
+  fn it_reports_a_coin_door_system_without_menu_buttons() {
     let mut context = TestContext::default();
     context.insert_system(CoinDoorSystem::new("door"));
     assert!(
