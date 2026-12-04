@@ -3,7 +3,6 @@
   - The music track's volume is used for ducking under callouts, so put it inside a music-volume track and keep ducking relative.
   - Callouts: `set_callout_volume` (in code) becomes a config.
 - Menu: global volume, SFX volume, music volume, callout volume all as menu options
-- Boot: some Neuron revisions' EXP board doesn't respect `ER:` even on firmware that should have it. Figure out how to identify these older versions.
 - Power filter board: a power screen in the operator menu (the `PowerFilters` state). Waits on the coin door work and the menu entry pattern above.
   - Laid out for 128 x 32: two columns of three (`HV1 48.1  CAB 12.1`), with a blown output marked.
   - With more than one board, a screen picks one first. With one board, it opens straight into it.
@@ -37,6 +36,8 @@
 - Motor and servo support: new MotorDefinition w/ FAST protocol + Machine support for motor commands
 - Low-voltage drivers over the EXP bus, on a FAST FP-LUM-0709: one LED channel as a PWM output for things that aren't lights (motors, relays, etc.), owned by a system and kept out of light management so scenes can't turn them on. Core's boot check should count these as using a channel too, so a light and an output can't share one.
 - Alphanumeric/NeoSeg support
+- Can rename ports of the power filter board, in case they're used for something else (shows up in console)
+- FAST firmware can be upgraded from the console easily
 - Scenes support firing coils and moving motors/servos
 - Menu: fire a coil from its settings' edit screen
 - FAST has a built in "show" feature. Would it be possible to enable a simpler subset of Scenes to work with this?

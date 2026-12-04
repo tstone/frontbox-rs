@@ -88,17 +88,11 @@ impl Hardware {
   pub fn resolve_expansion_boards(expansion_boards: &Vec<ExpBoard>) -> Vec<ResolvedExpansionBoard> {
     let mut resolved_boards = Vec::new();
     for board in expansion_boards {
-      if board.model == FastExpansionBoardModels::Neuron {
-        log::warn!(
-          target: "frontbox::hardware",
-          "Remapping Neuron LED ports to default 32-LED configuration for backwards compatibility"
-        );
-      }
-
-      // Known bug: Older versions of the Neuron have an internal Exp board which does not respect ER:
-      let port_count_override = match board.model {
-        FastExpansionBoardModels::Neuron => Some(32),
-        _ => None,
+      // A Neuron before PCB revision 7 answers ER: as if it took it, but keeps each port at 32 LEDs
+      let port_count_override = if board.has_fixed_led_ports() {
+        Some(32)
+      } else {
+        None
       };
 
       // sum up actual LEDs present and calculate index offsets
@@ -182,11 +176,13 @@ impl Hardware {
     // only ports too long for a u8 are caught here; resolve_expansion_boards checks the port fits on its breakout
     let length = match port_count_override {
       Some(length) if port_led_total_count > length as usize => panic!(
-        "LED port {} on board {:X} has {} LEDs, but only supports {}",
+        "LED port {} on board {:X} has {} LEDs, but only supports {}: a Neuron before PCB revision {} can't resize its \
+         ports. Check the revision printed on the board (FP-CPU-2000-<revision>) matches the one given to `ExpBoard::neuron`",
         port_idx + 1,
         board.address,
         port_led_total_count,
-        length
+        length,
+        NEURON_RESIZABLE_LED_PORTS_REVISION
       ),
       Some(length) => length,
       None => u8::try_from(port_led_total_count).unwrap_or_else(|_| {
@@ -416,7 +412,8 @@ mod tests {
 
   #[test]
   fn undefined_neuron_ports_keep_fixed_length() {
-    let board = ExpBoard::neuron().wire_led_port(2, LedPort::ws2812().leds(vec![&*STRIP_32]));
+    let board =
+      ExpBoard::neuron("FP-CPU-2000-6").wire_led_port(2, LedPort::ws2812().leds(vec![&*STRIP_32]));
 
     assert_eq!(layout(board), vec![(0, 32), (32, 32), (64, 32), (96, 32)]);
   }
@@ -516,8 +513,18 @@ mod tests {
   #[test]
   #[should_panic(expected = "only supports 32")]
   fn panics_when_neuron_port_exceeds_fixed_length() {
-    let board = ExpBoard::neuron().wire_led_port(1, LedPort::ws2812().leds(vec![&*STRIP_64]));
+    let board =
+      ExpBoard::neuron("FP-CPU-2000-6").wire_led_port(1, LedPort::ws2812().leds(vec![&*STRIP_64]));
 
     Hardware::resolve_expansion_boards(&vec![board]);
+  }
+
+  #[test]
+  fn a_neuron_from_revision_7_sizes_its_ports_to_their_leds() {
+    let board = ExpBoard::neuron("FP-CPU-2000-7")
+      .wire_led_port(1, LedPort::ws2812().leds(vec![&*STRIP_64]))
+      .wire_led_port(3, LedPort::ws2812().leds(vec![&*STRIP_32]));
+
+    assert_eq!(layout(board), vec![(0, 64), (64, 0), (64, 32), (96, 0)]);
   }
 }

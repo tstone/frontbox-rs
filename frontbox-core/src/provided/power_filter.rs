@@ -13,7 +13,7 @@ use crate::provided::{FuseBlown, FusesRestored, PowerFilterStatus, PowerFilters}
 ///
 /// ```rust
 /// # use frontbox_core::prelude::*;
-/// let exp_network = ExpNetwork::new(vec![ExpBoard::neuron().wire_power_filter(1)]);
+/// let exp_network = ExpNetwork::new(vec![ExpBoard::neuron("FP-CPU-2000-6").wire_power_filter(1)]);
 /// ```
 pub struct PowerFilterSystem {
   timer: Option<u64>,
@@ -211,7 +211,7 @@ mod tests {
   fn app() -> App {
     App::new(BootConfig {
       config_path: None,
-      exp_network: ExpNetwork::new(vec![ExpBoard::neuron().wire_power_filter(1)]),
+      exp_network: ExpNetwork::new(vec![ExpBoard::neuron("FP-CPU-2000-6").wire_power_filter(1)]),
       ..Default::default()
     })
   }

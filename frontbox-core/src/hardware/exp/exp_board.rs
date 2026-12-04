@@ -42,7 +42,13 @@ pub struct ExpBoard {
   pub model: FastExpansionBoardModels,
   /// The breakout a power filter board is wired to, if any
   pub power_filter: Option<u8>,
+  /// The revision printed on the PCB, where it's known (the Neuron's; see [`ExpBoard::neuron`])
+  pub pcb_revision: Option<u8>,
 }
+
+/// The first Neuron PCB revision whose LED ports can be resized with `ER:`. Earlier ones answer `ER:` as if they took
+/// it, on any firmware, but keep each port at 32 LEDs.
+pub const NEURON_RESIZABLE_LED_PORTS_REVISION: u8 = 7;
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -80,7 +86,16 @@ impl ExpBoard {
       led_ports: HashMap::new(),
       model,
       power_filter: None,
+      pcb_revision: None,
     }
+  }
+
+  /// Whether every LED port is fixed at 32 LEDs, because `ER:` can't resize them: a Neuron before revision 7
+  pub fn has_fixed_led_ports(&self) -> bool {
+    self.model == FastExpansionBoardModels::Neuron
+      && self
+        .pcb_revision
+        .is_none_or(|revision| revision < NEURON_RESIZABLE_LED_PORTS_REVISION)
   }
 
   /// Wire a FAST Smart Power Filter Board (FP-PWR-0007) to one of the board's breakouts, numbered as on the PCB. On
@@ -103,8 +118,21 @@ impl ExpBoard {
     self
   }
 
-  pub fn neuron() -> Self {
-    Self::new("48", Some(4), None, FastExpansionBoardModels::Neuron)
+  /// The Neuron's own LED ports and breakouts. `silkscreen` is the model and revision printed on its PCB
+  /// (`"FP-CPU-2000-7"`): revisions differ in ways the board can't be asked about. From revision 7, a port can have up
+  /// to 128 LEDs, as on other EXP boards; before it, each port is fixed at 32.
+  pub fn neuron(silkscreen: &str) -> Self {
+    let revision = silkscreen
+      .strip_prefix("FP-CPU-2000-")
+      .and_then(|revision| revision.parse::<u8>().ok())
+      .unwrap_or_else(|| {
+        panic!(
+          "\"{silkscreen}\" isn't a Neuron's silkscreen. Give the model and revision printed on its PCB, as \"FP-CPU-2000-7\""
+        )
+      });
+    let mut board = Self::new("48", Some(4), None, FastExpansionBoardModels::Neuron);
+    board.pcb_revision = Some(revision);
+    board
   }
 
   /// 2 DC motors, 128 LEDs
@@ -222,7 +250,7 @@ mod tests {
 
   #[test]
   fn ports_are_stored_zero_based() {
-    let board = ExpBoard::neuron()
+    let board = ExpBoard::neuron("FP-CPU-2000-6")
       .wire_led_port(2, LedPort::ws2812())
       .wire_led_port(1, LedPort::ws2812());
     assert!(board.led_ports.contains_key(&0));
@@ -232,7 +260,7 @@ mod tests {
   #[test]
   #[should_panic(expected = "already occupied")]
   fn panics_on_duplicate_port() {
-    ExpBoard::neuron()
+    ExpBoard::neuron("FP-CPU-2000-6")
       .wire_led_port(1, LedPort::ws2812())
       .wire_led_port(1, LedPort::ws2812());
   }
@@ -240,12 +268,25 @@ mod tests {
   #[test]
   #[should_panic(expected = "starting at 1")]
   fn panics_on_port_zero() {
-    ExpBoard::neuron().wire_led_port(0, LedPort::ws2812());
+    ExpBoard::neuron("FP-CPU-2000-6").wire_led_port(0, LedPort::ws2812());
   }
 
   #[test]
   #[should_panic(expected = "has ports 1-4")]
   fn panics_on_port_past_hardware_count() {
-    ExpBoard::neuron().wire_led_port(5, LedPort::ws2812());
+    ExpBoard::neuron("FP-CPU-2000-6").wire_led_port(5, LedPort::ws2812());
+  }
+
+  #[test]
+  fn a_neuron_before_revision_7_has_fixed_led_ports() {
+    assert!(ExpBoard::neuron("FP-CPU-2000-6").has_fixed_led_ports());
+    assert!(!ExpBoard::neuron("FP-CPU-2000-7").has_fixed_led_ports());
+    assert!(!ExpBoard::fp_exp0081(JumperState::Open, JumperState::Open).has_fixed_led_ports());
+  }
+
+  #[test]
+  #[should_panic(expected = "isn't a Neuron's silkscreen")]
+  fn a_silkscreen_without_a_revision_panics() {
+    ExpBoard::neuron("FP-CPU-2000");
   }
 }
