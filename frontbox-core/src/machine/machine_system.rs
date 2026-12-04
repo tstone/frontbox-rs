@@ -481,10 +481,11 @@ impl System for MachineSystem {
       self.send_color_table_entries(self.color_tables.entries());
     } else if let Some(ConfigChanged(key)) = event.downcast_ref::<ConfigChanged>() {
       self.update_drivers_on_config_change(key, ctx);
-      if ctx
-        .lights
-        .corrections()
-        .any(|correction| correction.uses_config(key))
+      if *key == COLOR_TABLES.display().key
+        || ctx
+          .lights
+          .corrections()
+          .any(|correction| correction.uses_config(key))
       {
         self.refresh_color_tables(ctx);
       }

@@ -3,6 +3,7 @@ use std::time::Duration;
 use fast_protocol::exp::prelude::*;
 use fast_protocol::net::prelude::*;
 use fast_protocol::{FirmwareVersion, ProcessedResponse, SwitchState};
+use itertools::Itertools;
 
 use crate::machine::neuron::BootError;
 use crate::machine::serial_interface::{SerialError, SerialInterface};
@@ -96,6 +97,7 @@ pub async fn connect(setup: &NeuronSetup) -> Result<NeuronConnection, BootError>
     &setup.expansion_boards
   ))?;
   configure_led_ports(&mut exp_port, &setup.expansion_boards).await;
+  turn_off_leds(&mut exp_port, &setup.expansion_boards).await;
 
   // the steps that only warn carry on past a lost port, so check nothing was lost along the way
   if !io_port.is_connected() || !exp_port.is_connected() {
@@ -464,6 +466,32 @@ pub async fn resolve_io_network(
   })
 }
 
+/// Turn off every LED (RA), one breakout at a time. Besides starting the lights dark, after a reset a board ignores LEDs
+/// set from its color table (RC) until it's been sent a color directly (RA or RD). FAST doesn't document this, but on
+/// firmware 0.48 RT then RC after a reset leaves the LEDs dark, and one RA first lets them show.
+pub async fn turn_off_leds(
+  exp_port: &mut SerialInterface,
+  expansion_boards: &Vec<ResolvedExpansionBoard>,
+) {
+  for address in expansion_boards.iter().flat_map(led_breakouts) {
+    exp_port
+      .dispatch(&SetAllLedsCommand::new(address, Rgb::black()))
+      .await;
+  }
+}
+
+/// The breakouts a board's LEDs are on: a port's breakout is its index / 4, as in `Hardware::resolve_expansion_boards`
+fn led_breakouts(board: &ResolvedExpansionBoard) -> Vec<ExpAddress> {
+  board
+    .led_ports
+    .iter()
+    .enumerate()
+    .filter(|(_, port)| port.length > 0)
+    .map(|(port_index, _)| ExpAddress::new(board.address, Some(port_index as u8 / 4)))
+    .dedup()
+    .collect()
+}
+
 /// Configure the LED ports on every expansion board. A port that can't be configured only misaddresses its own LEDs,
 /// so this warns rather than failing.
 pub async fn configure_led_ports(
@@ -540,6 +568,26 @@ mod tests {
   }
 
   const MINIMUM: FirmwareVersion = FirmwareVersion::new(0, 48);
+
+  #[test]
+  fn leds_are_turned_off_on_each_breakout_with_leds() {
+    static LAMP: std::sync::LazyLock<LedDefinition> =
+      std::sync::LazyLock::new(|| LedDefinition::single("boot_lamp").build());
+    // ports 2 and 6 (numbered from 1) are on breakouts 0 and 1, and no other port has LEDs
+    let board = Hardware::resolve_expansion_boards(&vec![
+      ExpBoard::fp_exp0081(JumperState::Open, JumperState::Open)
+        .wire_led_port(2, LedPort::ws2812().leds(vec![&LAMP]))
+        .wire_led_port(6, LedPort::ws2812().leds(vec![&LAMP])),
+    ])
+    .remove(0);
+    assert_eq!(
+      led_breakouts(&board),
+      [
+        ExpAddress::new(board.address, Some(0)),
+        ExpAddress::new(board.address, Some(1)),
+      ]
+    );
+  }
 
   #[test]
   fn a_board_at_the_minimum_or_newer_passes() {

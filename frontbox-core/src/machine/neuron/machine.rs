@@ -1,5 +1,7 @@
 use std::time::{Duration, Instant};
 
+use itertools::Itertools;
+
 use crate::machine::driver_triggers::DriverTriggers;
 use crate::machine::neuron::BootError;
 use crate::machine::neuron::boot::{self, NeuronSetup};
@@ -127,13 +129,22 @@ impl Neuron {
   }
 
   /// Read a power filter board through a passthrough to the breakout it's on. The passthrough is always closed after,
-  /// so the port goes back to the expansion boards even if the board didn't answer. Nothing else is sent on the port
-  /// in the meantime, so lights wait for it.
+  /// so the port goes back to the expansion boards even if the board didn't answer, and each other board is made the
+  /// active one in turn so it takes commands again. Nothing else is sent on the port in the meantime, so lights wait
+  /// for it.
   async fn read_power_filter(&mut self, address: ExpAddress) -> Option<PowerFilterReading> {
     let Some(breakout) = address.breakout else {
       log::warn!(target: "frontbox::power_filter", "A power filter board is on a breakout, but {address} names none");
       return None;
     };
+    let other_boards: Vec<u8> = self
+      .setup
+      .expansion_boards
+      .iter()
+      .filter(|board| board.breakout.is_none() && board.address != address.board_address)
+      .map(|board| board.address)
+      .unique()
+      .collect();
     let port = &mut self.exp_port;
     port
       .dispatch(&SetActiveBoardCommand::new(address.board_address))
@@ -163,6 +174,14 @@ impl Neuron {
     };
 
     port.dispatch(&ClosePassthroughCommand).await;
+    // After a passthrough on one board, the other boards ignore every command, even those addressed to them, until
+    // one of them is made the active board. FAST doesn't document this; on firmware 0.48 a passthrough on the
+    // Neuron (48) left an FP-EXP-0081 (84) dark until `EA:84`, after which both took commands again.
+    for board_address in other_boards {
+      port
+        .dispatch(&SetActiveBoardCommand::new(board_address))
+        .await;
+    }
     reading
   }
 

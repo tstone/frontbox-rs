@@ -40,7 +40,7 @@ pub mod prelude {
   pub use crate::hardware_defs;
   pub use crate::location::*;
   pub use crate::machine::{
-    BootSwitchMisalignmentFound, ContextDrivers, ContextLights, ContextSwitches,
+    BootSwitchMisalignmentFound, COLOR_TABLES, ContextDrivers, ContextLights, ContextSwitches,
     MachineDisconnected, MachineReconnected, MachineSystem, MisalignedSwitch, PowerFilterRead,
     PowerFilterReading, SwitchClosed, SwitchOpened,
   };
