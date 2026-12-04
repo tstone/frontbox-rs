@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::io::Cursor;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Instant;
 
 use frontbox_core::connection_retry_wait;
@@ -14,7 +14,7 @@ use tokio::time::MissedTickBehavior;
 use super::connection::Connection;
 use super::output::{ActiveCallout, Output};
 use super::output_device::{Opened, OutputDevice};
-use super::sound_manager_message::{SceneSound, SoundManagerMessage, Volumes};
+use super::sound_manager_message::{MusicTrack, SceneSound, SoundManagerMessage, Volumes};
 use crate::callout::{CalloutQueue, CalloutRequest};
 use crate::{CalloutCompleted, SoundKey};
 
@@ -367,9 +367,10 @@ impl SoundManager {
       output.set_volumes(volumes);
     }
   }
-  fn play_music(&mut self, path: PathBuf, crossfade: Duration) {
+
+  fn play_music(&mut self, track: MusicTrack, crossfade: Duration) {
     let music = MusicRequest {
-      path,
+      track,
       crossfade,
       from: 0.0,
     };
@@ -381,8 +382,8 @@ impl SoundManager {
     } else {
       log::info!(
         target: "frontbox::sound",
-        "🎵 No audio output yet, music {} will start once there is one",
-        music.path.display()
+        "🎵 No audio output yet, music '{}' will start once there is one",
+        music.track.name
       );
       self.music = Some(music);
     }
@@ -394,7 +395,7 @@ impl SoundManager {
       return;
     };
     self.music = output
-      .start_music(&music.path, music.crossfade, music.from)
+      .start_music(&music.track, music.crossfade, music.from)
       .then_some(music);
   }
 
@@ -443,7 +444,7 @@ impl SoundManager {
 
 /// Music asked for, and where to pick it up on the next output
 struct MusicRequest {
-  path: PathBuf,
+  track: MusicTrack,
   /// Into the music, and between each loop
   crossfade: Duration,
   /// Seconds into the track

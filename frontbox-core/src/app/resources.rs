@@ -1,5 +1,5 @@
 use std::any::{Any, TypeId};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
@@ -90,6 +90,7 @@ impl Resources {
       ResourceError::BadName {
         resource: R::NAME,
         name,
+        folder: R::FOLDER,
         extensions: R::EXTENSIONS
       }
     );
@@ -173,7 +174,10 @@ impl Resources {
     if let Some(root) = &self.root
       && !R::EXTENSIONS.is_empty()
     {
-      scan(root, "", R::EXTENSIONS, &mut names);
+      match R::FOLDER {
+        "" => scan(root, "", R::EXTENSIONS, &mut names),
+        folder => scan(&root.join(folder), &format!("{folder}/"), R::EXTENSIONS, &mut names),
+      }
     }
     names.sort();
     names.dedup();
@@ -192,6 +196,7 @@ impl Resources {
       return Err(ResourceError::BadName {
         resource: R::NAME,
         name: name.into(),
+        folder: R::FOLDER,
         extensions: R::EXTENSIONS,
       });
     }
@@ -354,6 +359,10 @@ pub trait Resource: 'static {
   /// The extensions of the files one can be loaded from, in lowercase. Empty for a resource that's only added by code.
   const EXTENSIONS: &'static [&'static str] = &[];
 
+  /// The folder in the content folder its files are kept in, such as `music`, for a resource whose files have
+  /// extensions another's have too. Each one's name starts with it (`music/title.mp3`). Empty for anywhere.
+  const FOLDER: &'static str = "";
+
   /// The total [`Self::size`] of loaded files kept at once. Past it, the others are let go of, and loaded again when
   /// next asked for. Those in use stay alive for whatever holds them.
   const KEPT_SIZE: u64 = u64::MAX;
@@ -407,6 +416,8 @@ pub enum ResourceError {
   BadName {
     resource: &'static str,
     name: String,
+    /// The resource's [`Resource::FOLDER`]
+    folder: &'static str,
     extensions: &'static [&'static str],
   },
   Read {
@@ -452,14 +463,26 @@ impl fmt::Display for ResourceError {
         resource,
         name,
         extensions: [],
+        ..
       } => write!(f, "\"{name}\" can't be the name of any {resource}"),
       Self::BadName {
         resource,
         name,
+        folder: "",
         extensions,
       } => write!(
         f,
         "\"{name}\" can't be the name of any {resource}, which is a path within the content folder ending in .{}",
+        extensions.join(" or .")
+      ),
+      Self::BadName {
+        resource,
+        name,
+        folder,
+        extensions,
+      } => write!(
+        f,
+        "\"{name}\" can't be the name of any {resource}, which is a path within the content folder's \"{folder}\" folder ending in .{}",
         extensions.join(" or .")
       ),
       Self::Read {
@@ -537,8 +560,16 @@ fn keep(loaded: &mut HashMap<String, Loaded>, name: &str, added: Loaded, limit: 
 fn is_name<R: Resource>(name: &str) -> bool {
   match R::EXTENSIONS.is_empty() {
     true => !name.is_empty(),
-    false => is_inside(name) && has_extension(name, R::EXTENSIONS),
+    false => is_inside(name) && is_in_folder::<R>(name) && has_extension(name, R::EXTENSIONS),
   }
+}
+
+/// Whether a name is in the resource's [`Resource::FOLDER`], if it has one
+fn is_in_folder<R: Resource>(name: &str) -> bool {
+  R::FOLDER.is_empty()
+    || name
+      .strip_prefix(R::FOLDER)
+      .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// Whether a name is a relative, `/`-separated path that can't escape the folder on any OS. Names come from scene files,
@@ -555,8 +586,26 @@ fn has_extension(name: &str, extensions: &[&str]) -> bool {
     .is_some_and(|(_, extension)| extensions.contains(&extension.to_ascii_lowercase().as_str()))
 }
 
-/// Recursively collects the names of files with one of `extensions`. Symlinks aren't followed, to avoid cycles.
+/// Recursively collects the names of files with one of `extensions`, `prefix` being the name of `folder`. Symlinks are
+/// followed, as a folder kept elsewhere (such as music kept out of git) can be linked in, but a folder already visited
+/// isn't visited again, so a link back up can't loop.
 fn scan(folder: &Path, prefix: &str, extensions: &[&str], names: &mut Vec<String>) {
+  scan_once(folder, prefix, extensions, names, &mut HashSet::new());
+}
+
+fn scan_once(
+  folder: &Path,
+  prefix: &str,
+  extensions: &[&str],
+  names: &mut Vec<String>,
+  visited: &mut HashSet<PathBuf>,
+) {
+  let Ok(canonical) = fs::canonicalize(folder) else {
+    return;
+  };
+  if !visited.insert(canonical) {
+    return;
+  }
   let Ok(entries) = fs::read_dir(folder) else {
     return;
   };
@@ -565,8 +614,15 @@ fn scan(folder: &Path, prefix: &str, extensions: &[&str], names: &mut Vec<String
       continue;
     };
     let name = format!("{prefix}{file_name}");
-    match entry.file_type() {
-      Ok(kind) if kind.is_dir() => scan(&entry.path(), &format!("{name}/"), extensions, names),
+    // what a link points at
+    match fs::metadata(entry.path()) {
+      Ok(kind) if kind.is_dir() => scan_once(
+        &entry.path(),
+        &format!("{name}/"),
+        extensions,
+        names,
+        visited,
+      ),
       Ok(kind) if kind.is_file() && has_extension(&name, extensions) => names.push(name),
       _ => {}
     }
@@ -966,5 +1022,74 @@ mod tests {
     resources.get::<Notes>("b.txt").unwrap();
     assert!(!kept("a.txt") && kept("b.txt") && !kept("c.txt"));
     assert_eq!(*a, "1234", "one in use stays alive");
+  }
+
+  /// Text files kept in the `songs` folder
+  struct Songs;
+
+  impl Resource for Songs {
+    type Item = ();
+    const NAME: &'static str = "song";
+    const EXTENSIONS: &'static [&'static str] = &["txt"];
+    const FOLDER: &'static str = "songs";
+  }
+
+  #[test]
+  fn a_resource_with_a_folder_only_has_the_files_in_it() {
+    let folder = Folder::new();
+    folder.write("songs/a.txt", b"");
+    folder.write("songs/live/b.txt", b"");
+    folder.write("notes/c.txt", b"");
+    folder.write("songs.txt", b"");
+    let resources = Resources::new(&folder.0);
+
+    assert_eq!(resources.names::<Songs>(), ["songs/a.txt", "songs/live/b.txt"]);
+    assert!(resources.find::<Songs>("songs/a.txt").is_ok());
+    assert_eq!(
+      resources.find::<Songs>("notes/c.txt").unwrap_err().to_string(),
+      "\"notes/c.txt\" can't be the name of any song, which is a path within the content folder's \"songs\" folder ending in .txt"
+    );
+    assert!(matches!(
+      resources.find::<Songs>("songs.txt"),
+      Err(ResourceError::BadName { .. })
+    ));
+  }
+
+  /// A link at `link` to `target`, or `None` where the OS won't make one. Windows without Developer Mode can't make a
+  /// symlink, so there it's a junction, which is followed the same way.
+  fn symlink_dir(target: &Path, link: &Path) -> Option<()> {
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, link).is_ok();
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_dir(target, link).is_ok()
+      || std::process::Command::new("cmd")
+        .arg("/C")
+        .arg("mklink")
+        .arg("/J")
+        .arg(link)
+        .arg(target)
+        .output()
+        .is_ok_and(|output| output.status.success());
+    made.then_some(())
+  }
+
+  #[test]
+  fn a_linked_folder_is_listed_and_a_link_back_up_doesnt_loop() {
+    let content = Folder::new();
+    let elsewhere = Folder::new();
+    elsewhere.write("a.txt", b"");
+    if symlink_dir(&elsewhere.0, &content.0.join("songs")).is_none() {
+      eprintln!("skipped: can't make a symlink here");
+      return;
+    }
+    symlink_dir(&content.0, &elsewhere.0.join("up")).unwrap();
+    let resources = Resources::new(&content.0);
+
+    assert_eq!(resources.names::<Songs>(), ["songs/a.txt"]);
+    assert_eq!(resources.names::<Notes>(), ["songs/a.txt"]);
+    assert_eq!(
+      resources.find::<Songs>("songs/a.txt").unwrap(),
+      Found::File(content.0.join("songs/a.txt"))
+    );
   }
 }

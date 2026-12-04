@@ -1,5 +1,3 @@
-use std::path::{Path, PathBuf};
-
 use frontbox_core::prelude::*;
 use kira::clock::{ClockHandle, ClockTime};
 use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle};
@@ -18,7 +16,8 @@ const FADE_OUT_EASING: Easing = Easing::InPowi(4);
 /// With one, each pass is a separate sound: the next starts `crossfade` into the track while the last `crossfade` of
 /// the one before plays, and they crossfade. The track's first `crossfade` only plays on the first pass.
 pub(super) struct Music {
-  path: PathBuf,
+  /// The track's name in the app's resources
+  name: String,
   sound: StaticSoundData,
   crossfade: f64,
   /// The pass that started most recently
@@ -32,7 +31,7 @@ impl Music {
   pub fn start(
     track: &mut TrackHandle,
     clock: &ClockHandle,
-    path: &Path,
+    name: &str,
     sound: StaticSoundData,
     crossfade: Duration,
     from: f64,
@@ -57,7 +56,7 @@ impl Music {
     };
 
     let mut music = Self {
-      path: path.to_path_buf(),
+      name: name.to_string(),
       sound,
       crossfade,
       playing: Pass {
@@ -142,8 +141,8 @@ impl Music {
       }
       Err(e) => log::error!(
         target: "frontbox::sound",
-        "🎵 Failed to schedule the next pass of music {}: {:?}",
-        self.path.display(),
+        "🎵 Failed to schedule the next pass of music '{}': {:?}",
+        self.name,
         e
       ),
     }
@@ -303,7 +302,7 @@ mod tests {
       Music::start(
         &mut self.track,
         &self.clock,
-        Path::new("music.wav"),
+        "music/test.wav",
         sound,
         Duration::from_millis(500),
         0.0,

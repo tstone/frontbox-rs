@@ -8,8 +8,6 @@
 - RandSystem (interface) that manages seed per game.
 - Config overrides that last for the duration of a game (e.g. tournament mode)
 - Revisit SwitchCombo system. Holding a button should be a thing, and why is there 'quit_game_combo"
-- Music as a resource: a music track is an item looked up by name, like a scene. Lotko's music is kept out of git, at an absolute path on the machine (`/userdata/home/armsom/music`), and `Resources` has one content folder, so it needs a second folder for music (a `BootConfig` path) or a way to put files from outside the content folder in it.
-  - A track is an audio file, plus an optional RON file beside it (`district.track`): title, loop start and end, BPM, whether the jukebox lists it. Later, its stems.
 - `MusicSystem`: holds the current track. Systems request a track with a priority (`request(ctx.id(), track, priority, ctx)`, `release(ctx.id(), ctx)`), and the highest request plays, falling back to the next when it's released. Takes over what lotko's `ModeManager::crossfade_music` does by hand, and pausing while the operator menu has the game. `SoundSystem` stays the player under it.
 - `JukeboxSystem`: a `MenuProgram` that lists every music track and plays one at a time, holding `MachineProgram`. Publishes `Jukebox(Option<JukeboxView>)`, drawn by `JukeboxScreenSystem`.
 - Scene clips, for a character or object that animates on its own. A clip is a named range of a scene's timeline with its own cycle (loop or once) and an optional next clip. A scene drawn inside another (a `Scene` fill) has its clip chosen by one of the outer scene's variables, and the clip's clock starts when it's chosen; that start time is playback state, kept in `Playback`. A character is then a scene with clips (`idle`, `walk`, `cheer`), and the game sets one variable.
@@ -17,7 +15,8 @@
 - Scene editor: objects. A library of scenes to place inside the open one, double-click to edit one in place, and a clip picker on each one placed.
 - Scene transitions (cut, cross-fade, wipe, push) between two playbacks. A `Scene` fill draws one scene inside another, so a transition is a scene with two of them.
 - Menu: ease left/right between sections (a scene transition, see above)
-- Sound: music loop point support
+- Sound: music loop point support. A track (`Music`, `music/district.mp3`) gets an optional RON file beside it (`music/district.track`) with its loop start and end; later its title, BPM, whether the jukebox lists it, and its stems.
+- Console: the sound picker lists the music folder's tracks too, as `Sounds` takes any audio file in the content folder. Leave `music/` out of it, or say what each is.
 - Proper BPM sync between music+scenes: a playback clock that follows music
 - Revisit if `Synchronize` event still makes sense or not 
 - Console: a clip's sounds follow their volume while they play. A `ClipSound` has one volume, read at its start, and the editor plays it on the machine with `PlaySound`, so a fade is only heard in the machine preview. The clip could carry each sound's volume at each of its frames.

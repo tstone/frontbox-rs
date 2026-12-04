@@ -1,8 +1,10 @@
+use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use frontbox_core::prelude::*;
 use frontbox_scene::PlaybackId;
+use kira::sound::static_sound::StaticSoundData;
 
 use crate::SoundKey;
 use crate::callout::CalloutRequest;
@@ -30,11 +32,30 @@ pub(crate) enum SoundManagerMessage {
   PlayCallout(CalloutRequest),
   /// The operator's volumes
   SetVolumes(Volumes),
-  PlayMusic(PathBuf, Duration),
+  /// A music track, crossfading into it and between its loops over the time given
+  PlayMusic(MusicTrack, Duration),
   StopMusic(Duration),
   /// Fade the music out over the time given, keeping where it was to pick up from
   PauseMusic(Duration),
   ResumeMusic,
+}
+
+/// A music track by its name in the app's resources, and where it was found
+#[derive(Debug, Clone)]
+pub(crate) struct MusicTrack {
+  pub name: String,
+  pub found: Found<Arc<[u8]>>,
+}
+
+impl MusicTrack {
+  /// Reads and decodes it, which takes a while for a long track
+  pub fn load(&self) -> Result<StaticSoundData, String> {
+    let loaded = match &self.found {
+      Found::File(path) => StaticSoundData::from_file(path),
+      Found::Added(bytes) => StaticSoundData::from_cursor(Cursor::new(bytes.clone())),
+    };
+    loaded.map_err(|error| format!("{error:?}"))
+  }
 }
 
 /// The sound layer of a scene's playback that plays a sound

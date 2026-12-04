@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::path::Path;
 use std::time::Instant;
 
 use cpal::StreamError;
@@ -12,7 +11,7 @@ use kira::track::{TrackBuilder, TrackHandle};
 use kira::{AudioManager, Decibels, ResourceLimitReached, StartTime, Tween};
 
 use super::music::Music;
-use super::sound_manager_message::{SceneSound, Volumes};
+use super::sound_manager_message::{MusicTrack, SceneSound, Volumes};
 use crate::SoundKey;
 use crate::callout::CalloutRequest;
 
@@ -273,13 +272,13 @@ impl Output {
       .set_volume(volume_decibels(volumes.callouts), Tween::default());
   }
 
-  /// Crossfade into the music at `path` from `from` seconds in, looping it until it's stopped. The crossfade is also
-  /// used between each loop. Returns whether it plays.
-  pub fn start_music(&mut self, path: &Path, crossfade: Duration, from: f64) -> bool {
-    let sound = match StaticSoundData::from_file(path) {
+  /// Crossfade into `track` from `from` seconds in, looping it until it's stopped. The crossfade is also used between
+  /// each loop. Returns whether it plays.
+  pub fn start_music(&mut self, track: &MusicTrack, crossfade: Duration, from: f64) -> bool {
+    let sound = match track.load() {
       Ok(sound) => sound,
       Err(e) => {
-        log::error!(target: "frontbox::sound", "🎵 Failed to load music {}: {:?}", path.display(), e);
+        log::error!(target: "frontbox::sound", "🎵 Failed to load music '{}': {}", track.name, e);
         return false;
       }
     };
@@ -292,21 +291,21 @@ impl Output {
     match Music::start(
       &mut self.music_track,
       &self.clock,
-      path,
+      &track.name,
       sound,
       crossfade,
       from,
       fade_in,
     ) {
       Ok(music) => {
-        log::info!(target: "frontbox::sound", "🎵 Playing music {}", path.display());
+        log::info!(target: "frontbox::sound", "🎵 Playing music '{}'", track.name);
         if let Some(mut old_music) = self.active_music.replace(music) {
           old_music.crossfade_out(crossfade);
         }
         true
       }
       Err(e) => {
-        log::error!(target: "frontbox::sound", "🎵 Failed to play music {}: {:?}", path.display(), e);
+        log::error!(target: "frontbox::sound", "🎵 Failed to play music '{}': {:?}", track.name, e);
         false
       }
     }

@@ -9,8 +9,10 @@ use tokio::sync::mpsc;
 
 use crate::callout::CalloutRequest;
 use crate::sound_manager::SoundManagerMessage::*;
-use crate::sound_manager::{OutputDevice, SceneSound, SoundManager, SoundManagerMessage, Volumes};
-use crate::{CalloutCompleted, SoundKey, configs};
+use crate::sound_manager::{
+  MusicTrack, OutputDevice, SceneSound, SoundManager, SoundManagerMessage, Volumes,
+};
+use crate::{CalloutCompleted, Music, SoundKey, configs};
 
 pub struct SoundSystem {
   device_name: &'static str,
@@ -29,6 +31,8 @@ pub struct SoundSystem {
   content_loaded: HashSet<String>,
   /// Sounds from the app's resources asked for before the system spawned and had them
   load_on_spawn: Vec<String>,
+  /// Music asked for before the system spawned and had the app's resources, and its crossfade
+  music_on_spawn: Option<(String, Duration)>,
   /// The scene time each playback was at on the last tick, so each start it passes is played once
   playback_times: HashMap<PlaybackId, f32>,
   /// The volume last sent for each sound layer that has played, so a change is sent once
@@ -56,6 +60,7 @@ impl SoundSystem {
       resources: Arc::default(),
       content_loaded: HashSet::new(),
       load_on_spawn: Vec::new(),
+      music_on_spawn: None,
       playback_times: HashMap::new(),
       scene_volumes: HashMap::new(),
     }
@@ -108,18 +113,31 @@ impl SoundSystem {
     self.callouts_pending > 0
   }
 
-  /// Play the music at `path` over and over until it's stopped or other music replaces it. `crossfade` is how long it
-  /// takes to fade in from music already playing, and how long each loop crossfades into the next. Each loop starts
-  /// `crossfade` into the track, so its first `crossfade` only plays the first time. With no crossfade, it loops start to
-  /// end with no gap.
-  pub fn play_music(&mut self, path: impl AsRef<Path>, crossfade: Duration) {
-    let _ = self
-      .tx
-      .send(PlayMusic(path.as_ref().to_path_buf(), crossfade));
+  /// Play the music track named `name` ([`Music`]), such as `music/district.mp3`, over and over until it's stopped or
+  /// other music replaces it. `crossfade` is how long it takes to fade in from music already playing, and how long each
+  /// loop crossfades into the next. Each loop starts `crossfade` into the track, so its first `crossfade` only plays the
+  /// first time. With no crossfade, it loops start to end with no gap.
+  pub fn play_music(&mut self, name: &str, crossfade: Duration) {
+    if self.manager_channels.is_some() {
+      // the app's resources aren't known until it spawns
+      self.music_on_spawn = Some((name.to_string(), crossfade));
+      return;
+    }
+    match self.resources.find::<Music>(name) {
+      Ok(found) => {
+        let track = MusicTrack {
+          name: name.to_string(),
+          found,
+        };
+        let _ = self.tx.send(PlayMusic(track, crossfade));
+      }
+      Err(err) => log::error!(target: "frontbox::sound", "🎵 Can't play music: {}", err),
+    }
   }
 
   /// Fade out the music over `fade`
   pub fn stop_music(&mut self, fade: Duration) {
+    self.music_on_spawn = None;
     let _ = self.tx.send(StopMusic(fade));
   }
 
@@ -282,6 +300,9 @@ impl System for SoundSystem {
     {
       self.load_from_content(&name);
     }
+    if let Some((name, crossfade)) = self.music_on_spawn.take() {
+      self.play_music(&name, crossfade);
+    }
     let device = match ctx.platform {
       PlatformKind::Hardware => OutputDevice::Named(self.device_name),
       PlatformKind::Virtual => OutputDevice::SystemDefault,
@@ -348,7 +369,8 @@ mod tests {
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let folder = std::env::temp_dir().join(format!("frontbox-sound-{}-{id}", std::process::id()));
     std::fs::create_dir_all(folder.join("sounds")).unwrap();
-    for name in ["sounds/a.wav", "sounds/b.wav"] {
+    std::fs::create_dir_all(folder.join("music")).unwrap();
+    for name in ["sounds/a.wav", "sounds/b.wav", "music/theme.mp3"] {
       std::fs::write(folder.join(name), b"").unwrap();
     }
     folder
@@ -700,6 +722,38 @@ mod tests {
     player.set_variable("level", 0.25, &context.sys_ctx());
     tick(&context, Duration::from_millis(100));
     assert_eq!(volume_changes(&mut rx), []);
+  }
+
+  #[test]
+  fn music_is_played_by_its_name_in_the_music_folder() {
+    let (context, mut rx) = context();
+    context.sys_ctx().systems.with::<SoundSystem, _>(|sound| {
+      sound.play_music("music/theme.mp3", Duration::from_secs(1));
+      sound.play_music("music/missing.mp3", Duration::ZERO);
+      sound.play_music("sounds/a.wav", Duration::ZERO);
+    });
+    let Ok(PlayMusic(track, crossfade)) = rx.try_recv() else {
+      panic!("the track is played");
+    };
+    assert_eq!(track.name, "music/theme.mp3");
+    assert!(matches!(&track.found, Found::File(path) if path.ends_with("music/theme.mp3")));
+    assert_eq!(crossfade, Duration::from_secs(1));
+    assert!(
+      rx.try_recv().is_err(),
+      "one that isn't there, or isn't in the music folder, isn't played"
+    );
+  }
+
+  #[test]
+  fn music_asked_for_before_spawning_waits_for_it() {
+    let mut sound = SoundSystem::new("test");
+    sound.play_music("music/theme.mp3", Duration::ZERO);
+    assert_eq!(
+      sound.music_on_spawn,
+      Some(("music/theme.mp3".to_string(), Duration::ZERO))
+    );
+    sound.stop_music(Duration::ZERO);
+    assert_eq!(sound.music_on_spawn, None, "unless it's stopped first");
   }
 
   #[test]
