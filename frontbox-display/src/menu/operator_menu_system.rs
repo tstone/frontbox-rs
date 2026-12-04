@@ -130,7 +130,7 @@ impl OperatorMenuSystem {
     match (self.page, row) {
       (MenuPage::Confirm, MenuRow::Action(_, _, action)) => {
         self.page = MenuPage::Lines;
-        action(ctx.into());
+        action(ctx);
       }
       (_, MenuRow::Section(section)) => {
         self.parents.push((self.active_section, self.selected));
@@ -139,7 +139,7 @@ impl OperatorMenuSystem {
       (_, MenuRow::Config(_)) => self.page = MenuPage::Edit,
       (_, MenuRow::Screen(MenuScreen::About)) => self.page = MenuPage::About,
       (_, MenuRow::Action(_, true, _)) => self.page = MenuPage::Confirm,
-      (_, MenuRow::Action(_, false, action)) => action(ctx.into()),
+      (_, MenuRow::Action(_, false, action)) => action(ctx),
       (_, MenuRow::Heading(_)) => {}
     }
   }
@@ -289,6 +289,8 @@ impl System for OperatorMenuSystem {
   }
 }
 
+/// The names of the coin door switch and the four menu buttons on it
+#[derive(Debug, Clone, Copy)]
 pub struct MenuSwitches {
   pub coin_door: &'static str,
   pub back_btn: &'static str,

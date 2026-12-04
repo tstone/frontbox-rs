@@ -613,11 +613,9 @@ fn game_types(ctx: &SystemContext) -> Vec<(&'static str, Option<&'static str>)> 
 
 /// A game holds the slot. Not while it's paused, as something else holds it then.
 fn is_game_in_progress(ctx: &SystemContext) -> bool {
-  ctx.states.is_any(&[
-    GamePhase::Starting,
-    GamePhase::Active,
-    GamePhase::Ending,
-  ])
+  ctx
+    .states
+    .is_any(&[GamePhase::Starting, GamePhase::Active, GamePhase::Ending])
 }
 
 fn play_moment(scene: &Option<PlayableScene<Completes>>, ctx: &SystemContext) {

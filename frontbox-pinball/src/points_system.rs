@@ -78,11 +78,9 @@ impl System for PointsSystem {
 
   /// Not while the game is paused, when the display is the operator menu's
   fn is_active(&self, ctx: &SystemContext) -> bool {
-    ctx.states.is_any(&[
-      GamePhase::Starting,
-      GamePhase::Active,
-      GamePhase::Ending,
-    ])
+    ctx
+      .states
+      .is_any(&[GamePhase::Starting, GamePhase::Active, GamePhase::Ending])
   }
 
   fn on_spawn(&mut self, ctx: &SystemContext) {

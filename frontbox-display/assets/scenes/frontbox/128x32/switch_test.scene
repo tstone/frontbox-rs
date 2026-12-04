@@ -1,0 +1,142 @@
+Scene(
+  version: 2,
+  variables: {
+    "switch": Text("Press a switch"),
+    "state": Text(""),
+    "state_color": Value("closed"),
+  },
+  values: {
+    "closed": Color(Fixed(92, 214, 92, 255)),
+    "open": Color(Fixed(254, 67, 93, 255)),
+  },
+  layers: [
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Background",
+        fill: (
+          base: Solid(Fixed(0, 0, 0, 255)),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Bar",
+        fill: (
+          base: Solid(Fixed(26, 39, 82, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 5.5)),
+          ],
+          base: Rect(
+            width: Fixed(124.0),
+            height: Fixed(7.0),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Title",
+        fill: (
+          base: Solid(Fixed(157, 205, 220, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(63.5, 5.5)),
+          ],
+          base: Text(
+            text: Fixed("Switch Test"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(121.0),
+            height: Fixed(7.0),
+            align: Left,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Back",
+        fill: (
+          base: Solid(Fixed(157, 205, 220, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(63.5, 5.5)),
+          ],
+          base: Text(
+            text: Fixed("Back: exit"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(121.0),
+            height: Fixed(7.0),
+            align: Right,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Switch",
+        fill: (
+          base: Solid(Fixed(255, 255, 255, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 16.5)),
+          ],
+          base: Text(
+            text: Variable("switch"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(124.0),
+            height: Fixed(7.0),
+            align: Center,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "State",
+        fill: (
+          base: Solid(Variable("state_color")),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 25.5)),
+          ],
+          base: Text(
+            text: Variable("state"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(124.0),
+            height: Fixed(7.0),
+            align: Center,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+          ),
+        ),
+      ),
+    ),
+  ],
+)

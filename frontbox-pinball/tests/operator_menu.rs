@@ -7,7 +7,9 @@ use std::time::Duration;
 use frontbox_core::machine::DriverTrigger;
 use frontbox_core::prelude::*;
 use frontbox_core::testing::Scenario;
-use frontbox_display::menu::{MenuSwitches, OperatorMenuSystem};
+use frontbox_display::menu::{
+  MenuPage, MenuSwitches, OperatorMenuSystem, SwitchChange, SwitchTestSystem, SwitchTestView,
+};
 use frontbox_pinball::*;
 
 // The machine: a two-ball trough, a start button, a sling, a coin door, and the four menu buttons on it
@@ -58,8 +60,22 @@ static POP_COIL: LazyLock<DriverDefinition> = LazyLock::new(|| {
     .mode(DriverMode::pulse().build())
     .build()
 });
-static MENU: LazyLock<MenuSection> =
-  LazyLock::new(|| MenuSection::root().section(MenuSection::new("Audio")));
+const MENU_SWITCHES: MenuSwitches = MenuSwitches {
+  coin_door: DOOR,
+  back_btn: BACK,
+  select_btn: SELECT,
+  inc_btn: INC,
+  dec_btn: DEC,
+};
+static MENU: LazyLock<MenuSection> = LazyLock::new(|| {
+  MenuSection::root()
+    .section(MenuSection::new("Audio"))
+    .action("Switch Test", |ctx| {
+      ctx
+        .systems
+        .with::<SwitchTestSystem, _>(|test| test.start(ctx.into()));
+    })
+});
 
 fn start() -> Scenario {
   boot(app(
@@ -111,23 +127,11 @@ fn app(ball_manager: StandardBallManager, team_systems: Vec<ChildSystemContainer
   app
     .system(ball_manager)
     .system(GameSelectSystem::new("Standard"))
-    .system(CompetitiveGame::new(
-      2,
-      team_systems,
-      SwitchQ::name(START),
-    ))
+    .system(CompetitiveGame::new(2, team_systems, SwitchQ::name(START)))
     .system(CreditsSystem::new(SwitchQ::name(START)))
     .system(PlayfieldDrivers::new(DriverQ::name(SLING)))
-    .system(OperatorMenuSystem::new(
-      MenuSwitches {
-        coin_door: DOOR,
-        back_btn: BACK,
-        select_btn: SELECT,
-        inc_btn: INC,
-        dec_btn: DEC,
-      },
-      &MENU,
-    ));
+    .system(OperatorMenuSystem::new(MENU_SWITCHES, &MENU))
+    .system(SwitchTestSystem::new(MENU_SWITCHES));
   app
 }
 
@@ -359,4 +363,86 @@ fn a_ball_save_picks_up_where_it_was_after_a_pause() {
 
   drain(&mut s);
   assert_eq!(saves.take(), [1]);
+}
+
+/// The operator opens the menu and starts the switch test from it
+fn start_switch_test(s: &mut Scenario) {
+  pause(s);
+  s.hit_switch(INC);
+  s.hit_switch(SELECT);
+}
+
+fn switch_test(s: &mut Scenario) -> Option<SwitchTestView> {
+  s.act(|ctx| {
+    ctx
+      .systems
+      .with::<SwitchTestSystem, _>(|test| test.view())
+      .flatten()
+  })
+}
+
+fn menu_page(s: &mut Scenario) -> Option<MenuPage> {
+  s.act(|ctx| {
+    ctx
+      .systems
+      .with::<OperatorMenuSystem, _>(|menu| menu.view().map(|view| view.page))
+      .flatten()
+  })
+}
+
+#[test]
+fn a_tool_started_from_the_menu_takes_over_from_it_and_hands_back() {
+  let mut s = start();
+  s.hit_switch(START);
+  start_switch_test(&mut s);
+  assert_eq!(holder(&mut s), Some("SwitchTestSystem"));
+  assert_eq!(menu_page(&mut s), None, "the menu draws nothing meanwhile");
+  assert_eq!(
+    switch_test(&mut s).unwrap().last,
+    None,
+    "the press that started it isn't reported"
+  );
+  assert!(s.act(|ctx| ctx.states.is(GamePhase::Paused)));
+
+  s.close_switch(SLING);
+  assert_eq!(
+    switch_test(&mut s).unwrap().last,
+    Some(SwitchChange {
+      name: SLING,
+      closed: true
+    })
+  );
+  s.open_switch(SLING);
+  s.hit_switch(INC);
+  assert_eq!(switch_test(&mut s).unwrap().last.unwrap().name, INC);
+
+  s.hit_switch(BACK);
+  assert_eq!(holder(&mut s), Some("OperatorMenuSystem"));
+  assert_eq!(switch_test(&mut s), None);
+  assert_eq!(
+    menu_page(&mut s),
+    Some(MenuPage::Lines),
+    "back where it was, not a step further back"
+  );
+  assert!(s.act(|ctx| ctx.states.is(GamePhase::Paused)));
+
+  s.hit_switch(BACK);
+  assert_eq!(holder(&mut s), Some("CompetitiveGame"));
+}
+
+#[test]
+fn a_tool_keeps_running_with_the_door_closed_and_hands_back_to_the_game() {
+  let mut s = start();
+  s.hit_switch(START);
+  start_switch_test(&mut s);
+
+  s.close_switch(DOOR);
+  assert_eq!(holder(&mut s), Some("SwitchTestSystem"));
+  assert!(s.act(|ctx| ctx.states.is(GamePhase::Paused)));
+  s.hit_switch(SLING);
+  assert_eq!(switch_test(&mut s).unwrap().last.unwrap().name, SLING);
+
+  s.hit_switch(BACK);
+  assert_eq!(holder(&mut s), Some("CompetitiveGame"));
+  assert!(s.act(|ctx| ctx.states.is(GamePhase::Active)));
 }

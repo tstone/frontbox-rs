@@ -47,10 +47,18 @@ impl MenuSection {
     self
   }
 
+  /// A row that runs `action` when selected. It's given the context of the system running the menu, so it can look
+  /// up another system and call it, such as a tool that takes over from the menu:
+  ///
+  /// ```rust,ignore
+  /// MenuSection::new("Tests").action("Switch Test", |ctx| {
+  ///   ctx.systems.with::<SwitchTestSystem, _>(|test| test.start(ctx.into()));
+  /// })
+  /// ```
   pub fn action(
     mut self,
     text: &'static str,
-    action: impl Fn(&ServiceContext<'_>) + Send + Sync + 'static,
+    action: impl Fn(&SystemContext<'_>) + Send + Sync + 'static,
   ) -> Self {
     self
       .rows
@@ -62,7 +70,7 @@ impl MenuSection {
   pub fn action_with_confirm(
     mut self,
     text: &'static str,
-    action: impl Fn(&ServiceContext<'_>) + Send + Sync + 'static,
+    action: impl Fn(&SystemContext<'_>) + Send + Sync + 'static,
   ) -> Self {
     self
       .rows
@@ -99,12 +107,12 @@ pub enum MenuRow {
   /// Groups the rows after it, and can't be selected
   Heading(String),
   Screen(MenuScreen),
-  /// The text, whether it asks to confirm before running, and what it runs. It's given a `ServiceContext` so it doesn't
-  /// act as whichever display's system ran it.
+  /// The text, whether it asks to confirm before running, and what it runs, with the context of the system running
+  /// the menu
   Action(
     &'static str,
     bool,
-    Arc<dyn Fn(&ServiceContext<'_>) + Send + Sync + 'static>,
+    Arc<dyn Fn(&SystemContext<'_>) + Send + Sync + 'static>,
   ),
 }
 

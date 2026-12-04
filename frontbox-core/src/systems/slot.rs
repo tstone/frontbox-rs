@@ -70,8 +70,12 @@
 //!
 //! A previous holder doesn't hold the slot: `holds` is false for it, and a `claim` from it is refused like anyone
 //! else's. If its `is_active` follows the slot, it gets `on_deactivate` when it's taken over from and `on_reactivate`
-//! when the slot comes back. Nothing else tells it, and it isn't asked: a system that shouldn't pick up where it was
-//! (a game that should end rather than go on) decides that in `on_reactivate`, or gives up its place while it waits.
+//! when the slot comes back. It isn't asked: a system that shouldn't pick up where it was (a game that should end
+//! rather than go on) decides that in `on_reactivate`, or gives up its place while it waits.
+//!
+//! [`SlotChanged<S>`] goes to every active system, as any event does, and the slot has already changed by then. So a
+//! system whose `is_active` follows the slot doesn't hear the change that takes the slot from it (it's inactive), and
+//! does hear the one that gives it back ([`SlotChange::ReturnedToPrevious`]), after its `on_reactivate`.
 //!
 //! - A previous holder that calls `release` comes off the list, and no longer gets the slot back. The holder keeps it,
 //!   so no [`SlotChanged<S>`] is broadcast.
@@ -525,6 +529,16 @@ mod tests {
     fn on_reactivate(&mut self, _ctx: &SystemContext) {
       self.0.lock().unwrap().push("reactivated");
     }
+
+    fn on_event(&mut self, event: &dyn Event, _ctx: &SystemContext) {
+      if let Some(changed) = event.downcast_ref::<SlotChanged<Mode>>() {
+        self.0.lock().unwrap().push(match changed.change {
+          SlotChange::TakenOver => "heard taken over",
+          SlotChange::ReturnedToPrevious => "heard returned",
+          _ => "heard another change",
+        });
+      }
+    }
   }
 
   #[test]
@@ -553,7 +567,11 @@ mod tests {
       .slots
       .release::<Mode>();
     h.settle();
-    assert_eq!(*log.lock().unwrap(), ["deactivated", "reactivated"]);
+    assert_eq!(
+      *log.lock().unwrap(),
+      ["deactivated", "reactivated", "heard returned"],
+      "inactive by the time the take over is broadcast, and active again for the return"
+    );
   }
 
   #[test]

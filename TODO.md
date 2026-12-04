@@ -1,9 +1,10 @@
 - Coin door:
-  - Entering a tool from the menu (coil test, power, switch test) calls the tool's public `start`, which takes over the `MachineProgram` slot from the menu, so the door can be closed and the tool keeps running (HV back on for coil tests). Back has the tool release the slot, which hands it back to the menu. The menu side is built: it draws nothing and leaves the buttons to the tool meanwhile, and stops waiting if the door closes.
-  - The operator menu's `MenuRow::Action` closures get a `ServiceContext`, which can't look up systems. A row that starts a tool needs the menu's `SystemContext`, as `MenuActivity` gets `GameSelectSystem`'s.
+  - The other tools started from the menu (coil test, power), built like `SwitchTestSystem`: a public `start` that takes over the `MachineProgram` slot from the menu, a menu row whose action calls it, and back releasing the slot. The door can be closed and the tool keeps running (HV back on for coil tests).
+  - A tool hears the release of the select press that started it, and maybe the press itself, depending on which of the two was added first (not checked). `SwitchTestSystem` is given the menu's switches and skips select until it's let go. Every tool needs the same, so find one place for it.
+  - With the door closed and a tool still running, opening the door again shows the door warning over the tool, and select has the menu take over from it. Not tried.
   - Decide: a slam tilt during a pause is logged and counted, but doesn't end the game.
   - lotko: check each `on_deactivate` that assumes the turn or game is over (`DmdFlavorPanel` drops its art), as a pause deactivates them too. Clear on the event that says it's over (`TurnStarting`, as `BallSaveSystem` does) instead.
-- Menu: switch test mode
+- Switch test: list the switches that are closed, paged with inc and dec, and show a switch's board and pin. It shows only the switch that changed last.
 - Menu: fire a coil from its settings' edit screen
 - Sound: SFX, music, and callout volumes as configs next to `configs::VOLUME`, for the menu.
   - SFX play on kira's main track, so they need a sub-track of their own to have a volume.
@@ -15,12 +16,13 @@
   - Reads the board on opening and every 1-2s while the screen is open, then goes back to every 10s.
   - `PowerFilterSystem` stops its 10s background reads while the door is open (HV is off, so it would report HV1/HV2 as blown) and starts them again when it closes. The power screen reads the board itself. Opened with the door still open, it says to close the door to read HV.
 - Power filter board: switching 48V on and off and the current reading wait on FAST firmware; when the board sends volts rather than ADC counts, change `ReadVoltagesCommand::parse`.
+- Some kind of process view for run loop
+- MCP that works off the Tracer interface (or Tracer evolves)
 - Scenes: Feels like there needs to be game-wide variables (global)
 - FreePlay becomes the "you passed this score threshold and earn a game"/knocker hit
 - MatchSystem that plays a scene, with a builder for its name (as `AttractSystem` has). Its bundled scene (`frontbox/128x32/match.scene`) reads `match`, and `player_1` to `player_4` (each score's last two digits); the numbers cycling before the match lands are keyframes in the scene.
 - RandSystem (interface) that manages seed per game.
 - Config overrides that last for the duration of a game (e.g. tournament mode)
-- MCP that works off the Tracer interface (or Tracer evolves)
 - Menu: editing a setting saves on every press, with no way back. Restore a setting's default from its edit screen, and repeat inc/dec while the button is held.
 - Menu: metrics show on the DMD menu
 - Operator metrics can be reset (e.g. when a coil is replaced) lifetime vs current
