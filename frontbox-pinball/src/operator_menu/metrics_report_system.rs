@@ -144,6 +144,7 @@ impl MetricsReportSystem {
         let counter = totals.iter().find(|counter| counter.metric == *metric)?;
         MetricsReportView::Counter(CounterView {
           label: counter.label.clone(),
+          hue: counter.hue,
           count: counter.since_reset,
           reset: counter.reset_at.map(|at| CounterReset {
             at,
@@ -507,6 +508,8 @@ impl MetricsReportRow {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CounterView {
   pub label: String,
+  /// Which of the admin palette's data hues its category is charted in, from 1 to 8 (`CounterTotal::hue`)
+  pub hue: u8,
   /// Since it was last reset, or over all time if it never was
   pub count: u64,
   /// When it was last reset, and its total over all time. None if it never was.

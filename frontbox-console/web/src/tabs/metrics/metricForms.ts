@@ -118,27 +118,3 @@ export function barDetail(bars: Bars, counter: CounterBars, form: MetricForm, ba
         : 'No games'
   }
 }
-
-/** Frontbox's own categories, each with the data hue (`--series-N`) it's always shown in */
-const CATEGORY_SERIES: Record<string, number> = {
-  Switches: 1, // blue, as switches are elsewhere in the console
-  Drivers: 2, // orange, as drivers are elsewhere in the console
-  'Ball Management': 3,
-  Machine: 4,
-  Games: 6,
-}
-
-/** The hues a game's own categories take, unused ones first. Red is left out, as it reads as something wrong. */
-const OTHER_SERIES = [5, 7, 3, 6, 4, 1, 2]
-
-/** The CSS variable of the hue each category's charts are drawn in. Frontbox's own keep theirs, and a game's own take
- * the others in order of their names, so a category keeps its hue whatever is shown or filtered. */
-export function categoryColors(categories: string[]): Map<string, string> {
-  const others = categories.filter((category) => !CATEGORY_SERIES[category]).sort()
-  return new Map(
-    categories.map((category) => {
-      const series = CATEGORY_SERIES[category] ?? OTHER_SERIES[others.indexOf(category) % OTHER_SERIES.length]
-      return [category, `--series-${series}`]
-    }),
-  )
-}

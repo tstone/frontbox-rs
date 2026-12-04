@@ -7,6 +7,7 @@ use chrono::{DateTime, Local, TimeZone};
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 
 use crate::bars::{self, BarRange, Bars, CounterBars};
+use crate::hues;
 use crate::{MetricKind, MetricsBatch, MetricsReset, MetricsStore, StoreResult};
 
 /// The version of the tables below. Bump it when they change, and convert older files in [`MetricsDb::open`].
@@ -119,6 +120,7 @@ impl MetricsDb {
         total,
         since_reset: reset.map_or(total, |(_, at_reset)| total.saturating_sub(at_reset)),
         reset_at: reset.map(|(at, _)| at),
+        hue: 0,
       });
     }
     counters.sort_by(|a, b| {
@@ -128,6 +130,11 @@ impl MetricsDb {
         &b.label,
       ))
     });
+    let categories: Vec<Option<&str>> = counters.iter().map(|c| c.category.as_deref()).collect();
+    let hues = hues::category_hues(&categories);
+    for (counter, hue) in counters.iter_mut().zip(hues) {
+      counter.hue = hue;
+    }
     Ok(counters)
   }
 
@@ -431,6 +438,8 @@ pub struct CounterTotal {
   /// When it was last reset, in milliseconds since the Unix epoch
   #[cfg_attr(feature = "ts", ts(type = "number | null"))]
   pub reset_at: Option<u64>,
+  /// Which of the admin palette's data hues its category is charted in, from 1 to 8 (`doc/admin-colors.md`)
+  pub hue: u8,
 }
 
 /// How much a counter counted in an hour

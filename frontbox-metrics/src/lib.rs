@@ -114,6 +114,7 @@
 
 mod bars;
 mod counter;
+mod hues;
 mod metric_definition;
 mod metrics_collection;
 mod metrics_db;

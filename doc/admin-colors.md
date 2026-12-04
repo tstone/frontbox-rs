@@ -33,8 +33,9 @@ violet, red), which is checked to tell neighbors apart with color blindness, in 
 hue wherever it's shown and whatever else is filtered out:
 
 - Switches are blue and drivers orange, as on the Events tab
-- On the Metrics tab, frontbox's own categories have fixed hues (`metricForms.ts`), and a game's own take the rest in
-  order of their names. Red is left for last, as it reads as something wrong.
+- Metrics categories get their hue from the machine (`frontbox-metrics/src/hues.rs`), so the console and the DMD
+  agree: frontbox's own categories have fixed hues, and a game's own take the rest in order of their names. Red is
+  left for last, as it reads as something wrong.
 
-The DMD's metrics bars are cyan `0, 175, 231`. Whether they should take their category's hue instead is best decided
-by looking at it on the panel: an LED DMD shows colors differently from a monitor.
+The DMD draws the hues in their dark-mode values (`DATA_HUES` in `DmdMetricsReportScreenSystem`), as its ground is
+black.

@@ -15,4 +15,8 @@ since_reset: number,
 /**
  * When it was last reset, in milliseconds since the Unix epoch
  */
-reset_at: number | null, };
+reset_at: number | null, 
+/**
+ * Which of the admin palette's data hues its category is charted in, from 1 to 8 (`doc/admin-colors.md`)
+ */
+hue: number, };

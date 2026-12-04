@@ -134,8 +134,8 @@ impl GameSelectSystem {
   }
 
   /// Work the menu with these buttons while it's open: `previous` and `next` move the highlight (the flipper buttons,
-  /// say), and `choose` picks the highlighted one (the start button). They do nothing while it's closed, and
-  /// something else opens it (`menu_opens_when_held`, or `open_menu`).
+  /// say), and `choose` picks the highlighted one (the start button, or several with `SwitchQ::or`). They do nothing
+  /// while it's closed, and something else opens it (`menu_opens_when_held`, or `open_menu`).
   pub fn menu_switches(mut self, previous: SwitchQ, next: SwitchQ, choose: SwitchQ) -> Self {
     self.menu_switches = Some(MenuSwitches {
       previous,

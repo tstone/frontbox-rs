@@ -4,6 +4,7 @@ Scene(
     "position": Vec2(64.0, 17.0),
     "width": Float(4.0),
     "height": Float(12.0),
+    "color": Color(70, 141, 223, 255),
   },
   layers: [
     Display(
@@ -11,7 +12,7 @@ Scene(
       layer: (
         name: "Bar",
         fill: (
-          base: Solid(Fixed(0, 175, 231, 255)),
+          base: Solid(Variable("color")),
         ),
         region: (
           transform: [

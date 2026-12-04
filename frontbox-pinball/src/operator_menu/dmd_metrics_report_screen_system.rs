@@ -22,6 +22,17 @@ const BARS_BOTTOM: f32 = 23.0;
 const BARS_HEIGHT: f32 = 12.0;
 /// How long each line of a counter's totals shows before the next takes its turn
 const TOTALS_TURN: Duration = Duration::from_secs(3);
+/// The admin palette's data hues on a dark ground, from 1 to 8, as in the console (`doc/admin-colors.md`)
+const DATA_HUES: [[u8; 3]; 8] = [
+  [0x46, 0x8d, 0xdf],
+  [0xdc, 0x6f, 0x3e],
+  [0x38, 0xa5, 0x89],
+  [0xcb, 0x91, 0x38],
+  [0xd7, 0x5b, 0x8b],
+  [0x39, 0xa8, 0x3d],
+  [0x98, 0x8b, 0xe3],
+  [0xe0, 0x6c, 0x6b],
+];
 
 /// Shows the metrics report on the DMD while it runs. It only draws: [`MetricsReportSystem`] takes the buttons and
 /// reads the metrics, and this shows the [`MetricsReport`] state it publishes.
@@ -38,7 +49,8 @@ const TOTALS_TURN: Duration = Duration::from_secs(3);
 ///   the range) take turns with what it counted per game over the range (Avg, and the share of Games it counted in,
 ///   once a game has been played in it) and, for a reset counter, with when it was reset and its total over all time
 ///   (Reset, and Life).
-/// - `bar`: `position` (its center), `width` and `height`, one for each bar with a count
+/// - `bar`: `position` (its center), `width`, `height`, and `color` (its category's hue, as in the console), one for
+///   each bar with a count
 /// - `day_mark`: `position`, in the gap before each bar that starts at midnight
 ///
 /// ```rust,ignore
@@ -292,6 +304,7 @@ fn counter_parts(counter: &CounterView, line_shown: usize) -> Vec<Part> {
       .max(1.0);
     // bars a pixel wide (90 days) have no gap between them
     let width = if pitch >= 2.0 { pitch - 1.0 } else { pitch };
+    let [r, g, b] = DATA_HUES[(counter.hue.max(1) as usize - 1).min(DATA_HUES.len() - 1)];
     let x = left_edge + bar as f32 * pitch;
     parts.push(
       Part::new(Fragment::Bar, 0)
@@ -300,7 +313,8 @@ fn counter_parts(counter: &CounterView, line_shown: usize) -> Vec<Part> {
           Vec2::new(x + width / 2.0, BARS_BOTTOM - height / 2.0),
         )
         .variable("width", width)
-        .variable("height", height),
+        .variable("height", height)
+        .variable("color", Rgba([r, g, b, 255])),
     );
   }
   parts
@@ -465,6 +479,12 @@ const BAR_SENDS: Sends = Sends {
       values: &[],
       about: "The bar's height in pixels",
     },
+    SentVariable {
+      name: "color",
+      sent_as: VariableType::Color,
+      values: &[],
+      about: "The hue of the counter's category, as the console charts it",
+    },
   ],
 };
 
@@ -494,6 +514,7 @@ mod tests {
   fn counter(counts: Vec<u64>, day_starts: Vec<usize>) -> CounterView {
     CounterView {
       label: "Ball Saves".into(),
+      hue: 3,
       count: 1234,
       reset: None,
       bars: MetricBars {

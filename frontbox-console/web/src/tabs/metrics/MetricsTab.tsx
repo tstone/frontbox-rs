@@ -13,7 +13,6 @@ import {
   barDetail,
   barTime,
   barValues,
-  categoryColors,
   formatValue,
   RANGES,
   rangeValue,
@@ -85,9 +84,11 @@ export default function MetricsTab() {
     }
     return [...byCategory.entries()]
   })
-  const colors = createMemo(() => categoryColors(groups().map(([category]) => category)))
-  // the CSS variable of a category's hue
-  const colorOf = (category: string | null) => colors().get(category ?? UNCATEGORIZED) ?? '--series-1'
+  // the CSS variable of a category's hue, which the machine picks so the DMD charts it the same
+  const colorOf = (category: string | null) => {
+    const counter = metricTotals()?.counters.find((counter) => counter.category === category)
+    return `--series-${counter?.hue || 1}`
+  }
 
   // the counter shown large: the one picked, or the first until one is
   const selectedCounter = createMemo(() => {
@@ -140,7 +141,7 @@ export default function MetricsTab() {
                     <Show when={counters.some((counter) => matches(counter.label, counter.metric))}>
                       <CategorySection
                         name={category}
-                        color={colorOf(category)}
+                        color={colorOf(counters[0].category)}
                         counters={counters}
                         shown={(counter) => matches(counter.label, counter.metric)}
                         filtered={!!filter().trim()}
