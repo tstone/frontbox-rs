@@ -26,6 +26,11 @@ impl PowerOutput {
     self as usize
   }
 
+  /// One of the two high voltage outputs, for coils, which a coin door interlock cuts
+  pub fn is_high_voltage(self) -> bool {
+    matches!(self, PowerOutput::HighVoltage1 | PowerOutput::HighVoltage2)
+  }
+
   /// Its name as the board's documentation gives it
   pub fn label(self) -> &'static str {
     match self {

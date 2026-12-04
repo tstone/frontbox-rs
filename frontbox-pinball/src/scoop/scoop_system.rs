@@ -6,7 +6,7 @@ use frontbox_core::prelude::*;
 use frontbox_scene::{Completes, PlayableScene, ScenePlayer, SceneSystemExt};
 
 use crate::scoop::{ScoopBallEntered, ScoopEjectStarted, ScoopEjected, ScoopEntry};
-use crate::{BallManagerExt, BallSearching, PlayerTilted, TurnEnding};
+use crate::{BallManager, BallManagerExt, BallSearching, PlayerTilted, TurnEnding};
 
 /// A "scoop" (saucer, kickout hole): a hole with an occupancy switch and a coil that kicks it back out.
 ///
@@ -68,6 +68,8 @@ use crate::{BallManagerExt, BallSearching, PlayerTilted, TurnEnding};
 /// ## Ball counts
 /// A ball resting in the scoop is reported to ball management as 'held'. It's still in play, so a drain while it's held
 /// doesn't end the turn, but a ball search doesn't look for it.
+///
+/// A ball already in the scoop when it spawns is reported then, so add it after the ball manager.
 pub struct ScoopSystem<S> {
   handle: SystemHandle,
   /// For logs
@@ -332,6 +334,10 @@ impl<S: 'static> ScoopSystem<S> {
 impl<S: 'static> System for ScoopSystem<S> {
   fn description() -> Option<&'static str> {
     Some("A scoop on the playfield: notes when a ball lands in it, and kicks it back out")
+  }
+
+  fn requires(requires: &mut Requires<Self>) {
+    requires.provider::<dyn BallManager>();
   }
 
   fn on_spawn(&mut self, ctx: &SystemContext) {

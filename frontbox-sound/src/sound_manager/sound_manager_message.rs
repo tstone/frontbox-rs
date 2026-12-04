@@ -30,4 +30,7 @@ pub(crate) enum SoundManagerMessage {
   SetVolume(Option<f32>),
   PlayMusic(PathBuf, Duration),
   StopMusic(Duration),
+  /// Fade the music out over the time given, keeping where it was to pick up from
+  PauseMusic(Duration),
+  ResumeMusic,
 }

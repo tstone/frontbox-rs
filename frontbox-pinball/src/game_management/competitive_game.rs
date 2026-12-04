@@ -6,6 +6,10 @@ use crate::*;
 /// The game type registered unless `game_types` names others
 pub const STANDARD_GAME_TYPE: &str = "Standard";
 
+/// How long the music takes to fade out when the game pauses
+#[cfg(feature = "sound")]
+const MUSIC_PAUSE_FADE: Duration = Duration::from_millis(300);
+
 static PLAYER_GROUP_NAMES: [&str; 6] = [
   "player1", "player2", "player3", "player4", "player5", "player6",
 ];
@@ -406,10 +410,18 @@ impl System for CompetitiveGame {
   fn on_deactivate(&mut self, ctx: &SystemContext) {
     // only a started game goes inactive, when the slot is taken from it
     ctx.states.set(GamePhase::Paused);
+    #[cfg(feature = "sound")]
+    if let Some(mut sound) = ctx.systems.get::<frontbox_sound::SoundSystem>() {
+      sound.pause_music(MUSIC_PAUSE_FADE);
+    }
   }
 
   fn on_reactivate(&mut self, ctx: &SystemContext) {
     ctx.states.set(self.game_phase);
+    #[cfg(feature = "sound")]
+    if let Some(mut sound) = ctx.systems.get::<frontbox_sound::SoundSystem>() {
+      sound.resume_music();
+    }
   }
 
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {

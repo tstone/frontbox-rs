@@ -9,19 +9,7 @@ Scene(
       layer: (
         name: "Bar",
         fill: (
-          base: Gradient(
-            stops: [
-              (
-                at: Fixed(0.0),
-                color: Fixed(26, 39, 82, 255),
-              ),
-              (
-                at: Fixed(1.0),
-                color: Fixed(0, 2, 28, 255),
-              ),
-            ],
-            style: Linear,
-          ),
+          base: Solid(Fixed(26, 39, 82, 255)),
         ),
         region: (
           transform: [

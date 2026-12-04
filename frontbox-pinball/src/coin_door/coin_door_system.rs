@@ -1,4 +1,5 @@
 use frontbox_core::prelude::*;
+use frontbox_core::provided::VoltageDropping;
 
 use crate::coin_door::{
   CoinDoor, MenuButton, MenuButtonPressed, MenuButtonReleased, MenuButtonSwitches,
@@ -23,6 +24,10 @@ const REPEATS_BEFORE_FAST: u32 = 10;
 /// those rather than reading switches. While inc or dec is held on its own, its press is sent again and again
 /// (`MenuButtonPressed::repeated`): after half a second, then faster the longer it's held.
 ///
+/// On a machine whose coin door has an interlock that cuts the high voltage while it's open, list it in the
+/// `VoltageDropping` routine. It halts the routine while the door is open and only high voltage outputs have lost
+/// their voltage, so the power filter board doesn't report their fuses as blown.
+///
 /// ## Setup
 /// ```rust,ignore
 /// // at the root
@@ -32,6 +37,9 @@ const REPEATS_BEFORE_FAST: u32 = 10;
 ///   inc: INC,
 ///   dec: DEC,
 /// })
+///
+/// // with an interlock on the door
+/// app.routine::<VoltageDropping>(routine![CoinDoorSystem]);
 /// ```
 pub struct CoinDoorSystem {
   /// Closed while the door is shut
@@ -131,6 +139,21 @@ impl System for CoinDoorSystem {
       button: repeat.button,
       repeated: true,
     });
+  }
+
+  fn on_routine(&mut self, routine: &dyn Event, ctx: &SystemContext) {
+    if let Some(dropping) = routine.downcast_ref::<VoltageDropping>() {
+      // the interlock cut it
+      let cut = ctx.states.is(CoinDoor::Open)
+        && dropping
+          .outputs
+          .iter()
+          .all(|output| output.is_high_voltage());
+      match cut {
+        true => ctx.routines.halt::<VoltageDropping>(),
+        false => ctx.routines.complete_step::<VoltageDropping>(),
+      }
+    }
   }
 
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
@@ -239,6 +262,49 @@ mod tests {
     presses(&mut context);
     tick(&mut door, &context, 1000);
     assert_eq!(presses(&mut context), []);
+  }
+
+  static DOOR_SWITCH: std::sync::LazyLock<SwitchDefinition> =
+    std::sync::LazyLock::new(|| SwitchDefinition::new("door").build());
+
+  #[test]
+  fn the_high_voltage_cut_while_the_door_is_open_isnt_a_blown_fuse() {
+    use frontbox_core::provided::FuseBlown;
+    use frontbox_core::testing::Scenario;
+
+    let mut app = App::new(BootConfig {
+      config_path: None,
+      io_network: IoNetwork::new(vec![
+        IoBoard::custom(8, 8, DriverVoltage::High).wire_switch(0, &DOOR_SWITCH),
+      ]),
+      exp_network: ExpNetwork::new(vec![ExpBoard::neuron("FP-CPU-2000-6").wire_power_filter(1)]),
+      ..Default::default()
+    });
+    app
+      .system(CoinDoorSystem::new("door"))
+      .routine::<VoltageDropping>(routine![CoinDoorSystem]);
+    let mut s = Scenario::new(app).closed(["door"]).start();
+    let blown = s.record(|e: &FuseBlown| e.output);
+
+    s.open_switch("door");
+    s.blow_fuse(PowerOutput::HighVoltage1);
+    s.blow_fuse(PowerOutput::HighVoltage2);
+    s.advance(Duration::from_secs(60));
+    assert!(blown.take().is_empty());
+
+    // a fuse that isn't on the high voltage is reported, door open or not
+    s.blow_fuse(PowerOutput::Cabinet);
+    s.advance(Duration::from_secs(13));
+    assert!(!blown.take().is_empty());
+
+    // with the door closed, the high voltage without voltage is a blown fuse
+    s.replace_fuse(PowerOutput::Cabinet);
+    s.close_switch("door");
+    s.advance(Duration::from_secs(13));
+    assert_eq!(
+      blown.take(),
+      [PowerOutput::HighVoltage1, PowerOutput::HighVoltage2]
+    );
   }
 
   #[test]

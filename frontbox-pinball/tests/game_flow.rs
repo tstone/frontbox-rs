@@ -966,6 +966,34 @@ fn holding_a_flipper_puts_off_a_ball_search() {
 }
 
 #[test]
+fn a_ball_on_its_way_to_the_plunge_lane_is_not_searched_for() {
+  let mut g = Game::start();
+  let searches = g.record(|e: &RoutineStarted<BallSearching>| e.routine.round);
+  // the delay goes round while no ball is loose, and runs out just after the trough counts the ball as gone
+  g.advance(Duration::from_millis(13_900));
+  g.hit_switch(START);
+  g.in_trough -= 1;
+  g.scenario.open_switch(TROUGH[g.in_trough]);
+  g.advance(Duration::from_secs(3)); // still rolling to the lane
+  assert!(searches.take().is_empty());
+}
+
+#[test]
+fn a_ball_just_plunged_is_not_searched_for() {
+  let mut g = Game::start();
+  let searches = g.record(|e: &RoutineStarted<BallSearching>| e.routine.round);
+  g.hit_switch(START);
+  g.eject_into_lane();
+  // the delay goes round while the ball waits in the lane, and runs out just after it's plunged
+  g.advance(Duration::from_millis(14_000));
+  g.open_switch(PLUNGE);
+  g.advance(Duration::from_secs(3)); // on its way up the lane
+  assert!(searches.take().is_empty());
+  g.advance(Duration::from_secs(14));
+  assert_eq!(searches.take(), [1], "a whole delay after it entered play");
+}
+
+#[test]
 fn a_ball_waiting_in_the_plunge_lane_is_not_searched_for() {
   let mut g = Game::start();
   g.hit_switch(START);

@@ -126,6 +126,17 @@ impl SoundSystem {
     let _ = self.tx.send(StopMusic(fade));
   }
 
+  /// Fade out the music over `fade`, and keep where it was for [`resume_music`](Self::resume_music). Music asked for
+  /// while paused waits for it too.
+  pub fn pause_music(&mut self, fade: Duration) {
+    let _ = self.tx.send(PauseMusic(fade));
+  }
+
+  /// Pick the music up where [`pause_music`](Self::pause_music) left it
+  pub fn resume_music(&mut self) {
+    let _ = self.tx.send(ResumeMusic);
+  }
+
   /// Play a sound from the app's resources at `volume`, from `skip` seconds in, and cut off after `length` seconds if
   /// given, loading it first if it hasn't been. `playback` is the scene playback that plays it, if one does.
   fn play_from_content(

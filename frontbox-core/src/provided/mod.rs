@@ -14,8 +14,25 @@ use crate::machine::PowerFilterReading;
 use crate::prelude::*;
 use fast_protocol::PowerOutput;
 
+/// Run by [`PowerFilterSystem`] when outputs of a power filter board have had no voltage for a few reads in a row,
+/// before it reports [`FuseBlown`] for them. An output whose feed is cut on purpose reads the same as one with a blown
+/// fuse, so a participant that knows the voltage is meant to be off (a coin door interlock cutting the high voltage
+/// while the door is open) halts it, and no fuse is reported. The outputs are read again, and reported if they're
+/// still without voltage once nothing halts it.
+///
+/// ```rust,ignore
+/// app.routine::<VoltageDropping>(routine![CoinDoorSystem]);
+/// ```
+#[derive(serde::Serialize, Event, Debug, Clone)]
+pub struct VoltageDropping {
+  /// Where the board is: the expansion board and the breakout on it
+  pub address: ExpAddress,
+  /// The outputs without voltage
+  pub outputs: Vec<PowerOutput>,
+}
+
 /// Emitted by [`PowerFilterSystem`] when an output of a power filter board loses its voltage, most likely to a blown
-/// fuse. An output whose feed is cut (e.g. by a coin door interlock) reads the same.
+/// fuse, and no participant of [`VoltageDropping`] said it was meant to
 #[derive(serde::Serialize, Event, Debug, Clone)]
 pub struct FuseBlown {
   /// Where the board is: the expansion board and the breakout on it
