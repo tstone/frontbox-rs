@@ -483,13 +483,12 @@ impl System for LayeredLightManager {
       self.prior_render.clear();
       self.prior_drivers.clear();
     } else if let Some(ConfigChanged(key)) = event.downcast_ref::<ConfigChanged>()
-      && (*key == COLOR_TABLES.display().key
-        || ctx
-          .lights
-          .corrections()
-          .any(|correction| correction.uses_config(key)))
+      && ctx
+        .lights
+        .corrections()
+        .any(|correction| correction.uses_config(key))
     {
-      // the same colors are now sent differently (corrected, or by table entry or not), so send them all again
+      // the same colors are now sent differently (corrected), so send them all again
       self.prior_render.clear();
     }
   }
@@ -1421,42 +1420,6 @@ ff0000
       assert_eq!(
         s.hardware().led_color(led.exp, led.index),
         Some(Rgb::new(255, 255, 255))
-      );
-    }
-
-    #[test]
-    fn turning_color_tables_off_sets_lights_by_color_again() {
-      let mut s = Scenario::new(app(Some("ff0000\n00ff00\n"))).start();
-      let address = s.act(|ctx| ctx.lights.values().next().unwrap().address.clone());
-      s.act(|ctx| {
-        ctx.light_manager().unwrap().declare(
-          ctx.id(),
-          0,
-          &[(address.clone(), Rgba([0, 255, 0, 255]))],
-          LightMode::Solid,
-        )
-      });
-      s.advance(Duration::from_millis(10));
-      let led = address.led().unwrap();
-      assert_eq!(
-        s.hardware().led(led.exp, led.index),
-        Some(VirtualLed::Entry(1))
-      );
-
-      s.act(|ctx| ctx.config.set(&COLOR_TABLES, false));
-      s.emit(ConfigChanged(COLOR_TABLES.display().key));
-      s.advance(Duration::from_millis(10));
-      assert_eq!(
-        s.hardware().led(led.exp, led.index),
-        Some(VirtualLed::Color(Rgb::new(0, 255, 0)))
-      );
-
-      s.act(|ctx| ctx.config.set(&COLOR_TABLES, true));
-      s.emit(ConfigChanged(COLOR_TABLES.display().key));
-      s.advance(Duration::from_millis(10));
-      assert_eq!(
-        s.hardware().led(led.exp, led.index),
-        Some(VirtualLed::Entry(1))
       );
     }
 

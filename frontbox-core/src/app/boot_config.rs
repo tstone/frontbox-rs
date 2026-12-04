@@ -64,6 +64,11 @@ pub struct BootConfig {
   ///
   /// Defaults to [`DEFAULT_LIGHT_RADIUS`]
   pub light_radius: f32,
+  /// Whether LEDs showing a color of the game's palette are set from the EXP boards' color tables, in half the bytes.
+  /// `false` sets every LED by its color, for hardware the tables don't work on.
+  ///
+  /// Defaults to `true`
+  pub color_tables: bool,
 }
 
 impl Default for BootConfig {
@@ -76,6 +81,7 @@ impl Default for BootConfig {
       content_path: Some(PathBuf::from("content")),
       system_interval: Duration::from_millis(83), // 12 fps
       light_radius: DEFAULT_LIGHT_RADIUS,
+      color_tables: true,
       // watchdog_interval: Duration::from_millis(1500),
       platform: Platform::Virtual,
     }
