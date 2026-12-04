@@ -1,6 +1,7 @@
 use frontbox_core::prelude::*;
 
 use crate::coin_door::{CoinDoor, MenuButton, MenuButtonPressed, MenuButtonReleased};
+use crate::operator_menu::SwitchTest;
 
 /// A switch test: while it runs, it reports each switch that closes or opens, so an operator can press switches by
 /// hand and see that each one is wired and working. It's a tool started from the operator menu, which it takes the
@@ -11,7 +12,7 @@ use crate::coin_door::{CoinDoor, MenuButton, MenuButtonPressed, MenuButtonReleas
 ///
 /// Closing the coin door ends it too.
 ///
-/// It draws nothing: [`view`](Self::view) says what to show, and
+/// It draws nothing: it publishes what to show as the [`SwitchTest`] state, and
 /// [`SwitchTestScreenSystem`](crate::operator_menu::SwitchTestScreenSystem) shows it.
 ///
 /// ```rust,ignore
@@ -54,14 +55,20 @@ impl SwitchTestSystem {
     self.last = None;
     self.changes = 0;
     self.select_held_from_start = true;
+    self.publish(ctx);
   }
 
   /// What the test shows, or `None` while it isn't running
-  pub fn view(&self) -> Option<SwitchTestView> {
+  fn view(&self) -> Option<SwitchTestView> {
     self.running.then_some(SwitchTestView {
       last: self.last,
       changes: self.changes,
     })
+  }
+
+  /// Sets [`SwitchTest`] to what the test shows now. Called after anything that can change it.
+  fn publish(&self, ctx: &SystemContext) {
+    ctx.states.set(SwitchTest(self.view()));
   }
 
   fn end(&mut self, ctx: &SystemContext) {
@@ -105,12 +112,14 @@ impl System for SwitchTestSystem {
   }
 
   /// Something took the slot over from the test
-  fn on_deactivate(&mut self, _ctx: &SystemContext) {
+  fn on_deactivate(&mut self, ctx: &SystemContext) {
     self.running = false;
+    self.publish(ctx);
   }
 
-  fn on_reactivate(&mut self, _ctx: &SystemContext) {
+  fn on_reactivate(&mut self, ctx: &SystemContext) {
     self.running = true;
+    self.publish(ctx);
   }
 
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
@@ -133,11 +142,12 @@ impl System for SwitchTestSystem {
     } else if let Some(event) = event.downcast_ref::<SwitchOpened>() {
       self.changed(&event.switch, false);
     }
+    self.publish(ctx);
   }
 }
 
-/// What a running switch test shows, from [`SwitchTestSystem::view`]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What a running switch test shows, in the [`SwitchTest`] state
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct SwitchTestView {
   /// The switch that changed last. `None` until one does.
   pub last: Option<SwitchChange>,
@@ -146,7 +156,7 @@ pub struct SwitchTestView {
 }
 
 /// A switch closing or opening
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct SwitchChange {
   /// The switch's name
   pub name: &'static str,

@@ -42,7 +42,7 @@
 //!     .initials_entry(LEFT_FLIPPER.q(), RIGHT_FLIPPER.q(), START_BUTTON.q()),
 //! );
 //! app.routine::<GameEnding>(routine![LeaderboardsSystem]);
-//! app.system(InitialsEntrySystem::new());
+//! app.system(InitialsEntryScreenSystem::new());
 //! ```
 //!
 //! ### During a Game
@@ -81,9 +81,9 @@
 //! letter changes, `MENU_FWD` as one is accepted, and `MENU_BACK` as `<` is accepted. A game's file at the same path
 //! replaces it.
 //!
-//! What's being entered is an [`InitialsEntry`], which is the same whatever the machine shows it on. A system for the
-//! machine's display reads it from [`LeaderboardsSystem::entry`] and draws it: `InitialsEntrySystem`, with a scene.
-//! Initials can be entered with nothing drawing them.
+//! What's being entered is published as the [`InitialsEntry`] state, which is the same whatever the machine shows it
+//! on. A system for the machine's display reads it and draws it: `InitialsEntryScreenSystem`, with a scene. Initials
+//! can be entered with nothing drawing them.
 //!
 //! A game that takes initials some other way leaves out `initials_entry`, and does it itself:
 //!
@@ -100,17 +100,38 @@
 //! so changing a board's defaults or size takes effect without touching the file. An earned entry has to beat a
 //! value to rank above it; on a tie the older entry stays ahead.
 
-mod initials_entry;
-mod initials_entry_system;
+mod initials_entry_screen_system;
+mod initials_input;
 mod leaderboard;
 mod leaderboards_system;
 
-pub use initials_entry::*;
-pub use initials_entry_system::*;
+pub use initials_entry_screen_system::*;
+pub use initials_input::*;
 pub use leaderboard::*;
 pub use leaderboards_system::*;
 
 use frontbox_core::prelude::*;
+
+/// The initials a player is entering, set by [`LeaderboardsSystem`]. `None` while no one is. Read it with
+/// `ctx.states.get::<InitialsEntry>()`, or watch `StateChanged<InitialsEntry>`. It's the same whatever the machine
+/// shows it on: a system for the machine's display reads it and draws it.
+#[derive(State, Serialize, Debug, Default, Clone, PartialEq, Eq)]
+pub struct InitialsEntry(pub Option<InitialsEntryView>);
+
+/// What's shown of a player's initials as they enter them, in the [`InitialsEntry`] state
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+pub struct InitialsEntryView {
+  /// Whose initials these are, 0 for player 1
+  pub player: u8,
+  /// What the player made, which their initials go on: "Grand Champion", or "Team Grand Champion" on the board kept
+  /// for teams
+  pub titles: Vec<String>,
+  /// What's shown at each position: the accepted letters, then the one being chosen (which can be [`BACK`]). `None`
+  /// for a position not reached yet.
+  pub letters: [Option<char>; INITIALS_LENGTH],
+  /// Which initial is being chosen, from 0
+  pub cursor: usize,
+}
 
 /// Emitted when a player's initials are in, whether they entered them all or ran out of time. They're on the boards
 /// by now for a player on their own, and once the last teammate's are in for a team.

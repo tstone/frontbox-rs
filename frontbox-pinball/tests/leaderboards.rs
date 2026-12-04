@@ -82,8 +82,11 @@ fn start(name: &str) -> Scenario {
 
 fn entering(s: &mut Scenario) -> Option<u8> {
   s.act(|ctx| {
-    let leaderboards = ctx.systems.expect::<LeaderboardsSystem>();
-    leaderboards.entry().map(|entry| entry.player())
+    ctx
+      .states
+      .get::<InitialsEntry>()
+      .0
+      .map(|entry| entry.player)
   })
 }
 
@@ -120,10 +123,7 @@ fn the_game_ends_once_each_player_has_entered_initials() {
   s.close_switch(RIGHT);
   s.advance(Duration::from_millis(700));
   s.open_switch(RIGHT);
-  let held = s.act(|ctx| {
-    let leaderboards = ctx.systems.expect::<LeaderboardsSystem>();
-    leaderboards.entry().unwrap().letters()[0]
-  });
+  let held = s.act(|ctx| ctx.states.get::<InitialsEntry>().0.unwrap().letters[0]);
   assert!(held > Some('B'), "the letter kept changing: {held:?}");
   s.advance(Duration::from_secs(1));
   for _ in 0..INITIALS_LENGTH {

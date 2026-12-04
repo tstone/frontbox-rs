@@ -1,4 +1,3 @@
-- Working and drawing systems are paired by three naming patterns, and the drawing side reads the working one three ways: `GameSelectSystem`/`ProgramMenuSystem` (the `ProgramMenu` state), `OperatorMenuSystem`/`DmdOperatorMenuSystem` and `SwitchTestSystem`/`SwitchTestScreenSystem` (`view()`), `LeaderboardsSystem`/`InitialsEntrySystem` (`entry()`). Their scene builders differ too (`page_scene`, `scene`, `fragments`). Pick one pattern, so the drawing system's name and how it reads can be guessed from the working one.
 - Sound: SFX, music, and callout volumes as configs next to `configs::VOLUME`, for the menu. On its own branch.
   - SFX play on kira's main track, so they need a sub-track of their own to have a volume.
   - The music track's volume is used for ducking under callouts, so put it inside a music-volume track and keep ducking relative.
@@ -42,7 +41,7 @@
 - Menu: fire a coil from its settings' edit screen
 - FAST has a built in "show" feature. Would it be possible to enable a simpler subset of Scenes to work with this?
 - With track names known from jukebox, could we scroll them on the display whenever it changes (probably game specific)
-- Menu: show the `MenuSection` tree in other places. The console's config view can list the whole tree at once, and an alphanumeric display needs its own drawing system reading `OperatorMenuSystem::view`, as `DmdOperatorMenuSystem` does.
+- Menu: show the `MenuSection` tree in other places. The console's config view can list the whole tree at once, and an alphanumeric display needs its own drawing system reading the `OperatorMenu` state, as `DmdOperatorMenuScreenSystem` does.
 - DMD: snap eased positions to whole pixels (`Transform::Snap(step)` or a display setting); the menu selection slide shimmers.
 - DMD: anchoring or scaling so a single scene works on displays of different resolutions
 - DMD: bundled framework scenes for sizes other than 128 x 32.

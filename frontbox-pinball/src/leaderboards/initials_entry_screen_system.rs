@@ -2,7 +2,7 @@ use frontbox_core::prelude::*;
 use frontbox_display::prelude::*;
 
 use crate::scenes::open_scene;
-use crate::{InitialsEntry, LeaderboardsSystem};
+use crate::{InitialsEntry, InitialsEntryView};
 
 const INITIALS_ENTRY_SCENE: &str = "frontbox/128x32/initials_entry.scene";
 /// How long each thing the player made is named, when they made more than one
@@ -10,29 +10,32 @@ const TITLE_TIME: Duration = Duration::from_secs(2);
 
 /// Shows initials being entered: `frontbox/128x32/initials_entry.scene` unless [`scene`](Self::scene) names another,
 /// with the player, what they made (each in turn, when it's more than one), and their initials so far. It only draws:
-/// `LeaderboardsSystem` takes the initials, and this shows whichever it's taking. The scene names the display it's drawn
-/// on. A game replaces it by putting its own file under the same name in its content folder, or by naming another
-/// scene.
+/// `LeaderboardsSystem` takes the initials, and this shows the [`InitialsEntry`] state it publishes. The scene names
+/// the display it's drawn on. A game replaces it by putting its own file under the same name in its content folder, or
+/// by naming another scene.
 ///
 /// ```rust,ignore
-/// app.system(InitialsEntrySystem::new().z(10));
+/// app.system(InitialsEntryScreenSystem::new().z(10));
 /// ```
-pub struct InitialsEntrySystem {
+pub struct InitialsEntryScreenSystem {
   scene: &'static str,
   z: i8,
   player: Option<ScenePlayer>,
+  /// The entry shown, from the last `InitialsEntry`
+  entry: Option<InitialsEntryView>,
   /// The variables last sent, so they're only sent again when they change
   sent: Vec<(String, Value)>,
   /// Whose initials are shown, from 0, and for how long they have been
   showing: Option<(u8, Duration)>,
 }
 
-impl InitialsEntrySystem {
+impl InitialsEntryScreenSystem {
   pub fn new() -> Self {
     Self {
       scene: INITIALS_ENTRY_SCENE,
       z: 0,
       player: None,
+      entry: None,
       sent: Vec::new(),
       showing: None,
     }
@@ -50,33 +53,13 @@ impl InitialsEntrySystem {
     self.z = z;
     self
   }
-}
 
-impl Default for InitialsEntrySystem {
-  fn default() -> Self {
-    Self::new()
-  }
-}
-
-impl System for InitialsEntrySystem {
-  fn description() -> Option<&'static str> {
-    Some("Shows a player's initials as they enter them for the leaderboards")
-  }
-
-  fn on_spawn(&mut self, ctx: &SystemContext) {
-    self.player = open_scene(&ctx.resources, self.scene, ENTRY_SENDS, self.z)
-      .map(|scene| ScenePlayer::new(PlayableScene::new(scene)));
-  }
-
-  fn on_tick(&mut self, delta: Duration, ctx: &SystemContext) {
+  /// Shows the entry, `delta` on from when it was last drawn, or nothing while there isn't one
+  fn draw(&mut self, delta: Duration, ctx: &SystemContext) {
     let Some(scene) = &mut self.player else {
       return;
     };
-    let entry = ctx
-      .systems
-      .get::<LeaderboardsSystem>()
-      .and_then(|leaderboards| leaderboards.entry().cloned());
-    let Some(entry) = entry else {
+    let Some(entry) = &self.entry else {
       if self.showing.take().is_some() {
         scene.stop(ctx);
         self.sent.clear();
@@ -85,12 +68,12 @@ impl System for InitialsEntrySystem {
     };
 
     let shown_for = match self.showing {
-      Some((player, shown_for)) if player == entry.player() => shown_for + delta,
+      Some((player, shown_for)) if player == entry.player => shown_for + delta,
       _ => Duration::ZERO,
     };
-    self.showing = Some((entry.player(), shown_for));
+    self.showing = Some((entry.player, shown_for));
 
-    let variables = entry_variables(&entry, shown_for);
+    let variables = entry_variables(entry, shown_for);
     if variables != self.sent {
       for (name, value) in &variables {
         scene.set_variable(name.clone(), value.clone(), ctx);
@@ -101,30 +84,61 @@ impl System for InitialsEntrySystem {
   }
 }
 
+impl Default for InitialsEntryScreenSystem {
+  fn default() -> Self {
+    Self::new()
+  }
+}
+
+impl System for InitialsEntryScreenSystem {
+  fn description() -> Option<&'static str> {
+    Some("Shows a player's initials as they enter them for the leaderboards")
+  }
+
+  fn on_spawn(&mut self, ctx: &SystemContext) {
+    self.player = open_scene(&ctx.resources, self.scene, ENTRY_SENDS, self.z)
+      .map(|scene| ScenePlayer::new(PlayableScene::new(scene)));
+    self.entry = ctx.states.get::<InitialsEntry>().0;
+    self.draw(Duration::ZERO, ctx);
+  }
+
+  fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
+    if let Some(changed) = event.downcast_ref::<StateChanged<InitialsEntry>>() {
+      self.entry = changed.to.0.clone();
+      self.draw(Duration::ZERO, ctx);
+    }
+  }
+
+  /// What the player made takes turns being named
+  fn on_tick(&mut self, delta: Duration, ctx: &SystemContext) {
+    self.draw(delta, ctx);
+  }
+}
+
 /// What the entry scene is sent for `entry`, which has been showing for `shown_for`
-fn entry_variables(entry: &InitialsEntry, shown_for: Duration) -> Vec<(String, Value)> {
-  let placements = entry.placements();
-  let title = if placements.is_empty() {
+fn entry_variables(entry: &InitialsEntryView, shown_for: Duration) -> Vec<(String, Value)> {
+  let titles = &entry.titles;
+  let title = if titles.is_empty() {
     String::new()
   } else {
-    let at = (shown_for.as_millis() / TITLE_TIME.as_millis()) as usize % placements.len();
-    placements[at].title()
+    let at = (shown_for.as_millis() / TITLE_TIME.as_millis()) as usize % titles.len();
+    titles[at].clone()
   };
 
   let mut variables = vec![
     (
       "player".to_string(),
-      Value::from(format!("Player {}", entry.player() + 1)),
+      Value::from(format!("Player {}", entry.player + 1)),
     ),
     ("title".to_string(), Value::from(title)),
   ];
-  for (at, letter) in entry.letters().into_iter().enumerate() {
+  for (at, letter) in entry.letters.into_iter().enumerate() {
     let n = at + 1;
     let letter = letter.map(String::from).unwrap_or_default();
     variables.push((format!("letter_{n}"), Value::from(letter)));
     variables.push((
       format!("letter_{n}_current"),
-      Value::Bool(at == entry.cursor()),
+      Value::Bool(at == entry.cursor),
     ));
   }
   variables
@@ -190,7 +204,7 @@ mod tests {
   use frontbox_scene::SceneSystem;
 
   use super::*;
-  use crate::{GameEndReason, GameEnding, Leaderboard};
+  use crate::{GameEndReason, GameEnding, Leaderboard, LeaderboardsSystem};
 
   static SCORES: LazyLock<Leaderboard<u64>> = LazyLock::new(|| {
     Leaderboard::highest("High Scores", 2)
@@ -239,13 +253,19 @@ mod tests {
       }],
       reason: GameEndReason::Completed,
     };
-    leaderboards.on_routine(&game, &context.sys_ctx());
-    let entry = leaderboards.entry().unwrap().clone();
-    context.insert_system(leaderboards);
-
-    let mut shown = InitialsEntrySystem::new();
+    let mut shown = InitialsEntryScreenSystem::new();
     shown.on_spawn(&context.sys_ctx());
-    shown.on_tick(Duration::ZERO, &context.sys_ctx());
+    assert!(!shown.player.as_ref().unwrap().is_started());
+
+    // a state is set by a system that's been spawned, which this stands in for
+    struct Owner;
+    impl System for Owner {}
+    let owner = context.insert_system(Owner);
+    leaderboards.on_routine(&game, &context.svc_ctx().for_system(owner));
+    for changed in context.apply_states() {
+      shown.on_event(changed.event.as_ref(), &context.sys_ctx());
+    }
+    let entry = context.sys_ctx().states.get::<InitialsEntry>().0.unwrap();
     assert!(shown.player.as_ref().unwrap().is_started());
     assert_eq!(*text(&shown.sent, "player"), Value::from("Player 1"));
     assert_eq!(*text(&shown.sent, "letter_1"), Value::from("A"));

@@ -54,20 +54,38 @@ A system that has something to show a player (a menu, initials being entered) do
 and publishes what's going on. A second system reads that and draws it. A machine with a different display swaps the
 second system's scenes, or the second system, and keeps everything else.
 
+Pair | Working system | State | Drawing system
+--- | --- | --- | ---
+Program menu | `GameSelectSystem` | `ProgramMenu` | `ProgramMenuScreenSystem`
+Operator menu | `OperatorMenuSystem` | `OperatorMenu` | `DmdOperatorMenuScreenSystem`
+Switch test | `SwitchTestSystem` | `SwitchTest` | `SwitchTestScreenSystem`
+Initials entry | `LeaderboardsSystem` | `InitialsEntry` | `InitialsEntryScreenSystem`
+Points | `ScoreSystem`, the game manager | `Scores`, `GameSession` | `PointsScreenSystem`
+
 - The working system is named for what it does (`GameSelectSystem`, `LeaderboardsSystem`, `OperatorMenuSystem`),
   and never mentions a display.
-- It publishes a state (`ProgramMenu`), or has a method that returns what to show (`LeaderboardsSystem::entry`).
+- It publishes what's shown as a state, named for what it is (`ProgramMenu`, `OperatorMenu`), and sets it after
+  anything that changes it. The state's default is what's shown while nothing is: `OperatorMenu(None)` while the door
+  is closed. When the state only exists while something is shown, it's `Option` of a plain-data view
+  (`OperatorMenu(Option<OperatorMenuView>)`). It has no public method for what to show.
 - It takes its own input, with the switches named by a builder (`menu_switches`, `initials_entry`). A held button or
   a combo is a `SwitchCombo` it owns (`menu_opens_when_held`), not a second system the app has to add.
 - The operator menu and the tools it starts are the exception: `CoinDoorSystem` names the door's switches once, and
   they listen for its events (`MenuButtonPressed`).
-- The drawing system reads no switches and changes nothing. It draws by playing scenes, which name the display they
-  draw on, so it isn't tied to one: it's named for what it shows (`ProgramMenuSystem`, `InitialsEntrySystem`), comes
-  with bundled scenes, and has a builder for each scene's name so a game can name its own (`page_scene`).
-- Only a drawing system that lays things out for one display in code (a row height in pixels, how many rows fit) is
-  named for that display (`DmdOperatorMenuSystem`).
+- The drawing system reads no switches and changes nothing. It reads the state, never the working system, and draws
+  when `StateChanged` says it changed (and on spawn and reactivate, from `ctx.states.get`), not by checking each tick.
+  A tick is only for what moves with time while the state stays the same (titles taking turns).
+- It's named `{State}ScreenSystem` for the state it shows (`SwitchTestScreenSystem`). One that shows more than one
+  state is named for what's on the display (`PointsScreenSystem`).
+- It draws by playing scenes, which name the display they draw on, so it isn't tied to one. It comes with bundled
+  scenes, and has a builder for each scene's name so a game can name its own: `scene` when there's one,
+  `{part}_scene` when there are more (`page_scene`, `transition_scene`), and `scene_folder` for a set read from a
+  folder by name.
+- Only a drawing system that lays things out for one display in code (a row height in pixels, how many rows fit) has
+  that display before its name (`DmdOperatorMenuScreenSystem`).
 - A scene for a moment (the menu opening) is an optional builder on the working system, taking a scene that
-  completes (`menu_opened_scene`).
+  completes (`menu_opened_scene`). So is a single scene shown while the working system's own state holds
+  (the plunge lane's `ball_present_scene`): a second system for one scene isn't worth it.
 
 ### Events and timers
 

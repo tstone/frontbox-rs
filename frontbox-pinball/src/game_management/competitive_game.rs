@@ -192,6 +192,7 @@ impl CompetitiveGame {
       .game_type(selected)
       .map_or(TeamLayout::Separate, GameType::layout);
     self.session = Some(GameSession::new(self.max_players, layout));
+    self.publish_session(ctx);
     self.set_game_phase(GamePhase::Starting, ctx);
 
     ctx.metrics.begin_game();
@@ -245,6 +246,13 @@ impl CompetitiveGame {
     ctx.for_system(self.handle).states.set(game_phase);
   }
 
+  /// Sets the [`GameSession`] state to the game's session, or an empty one with no game. Called after anything that
+  /// changes it.
+  fn publish_session(&self, ctx: &ServiceContext) {
+    let session = self.session.clone().unwrap_or_default();
+    ctx.for_system(self.handle).states.set(session);
+  }
+
   fn is_game_started(&self) -> bool {
     self.session.is_some()
   }
@@ -268,6 +276,7 @@ impl CompetitiveGame {
     let player = session.current_player();
     if session.use_extra_ball(player) {
       let remaining = session.extra_balls(player);
+      self.publish_session(ctx);
       log::info!(target: "frontbox::game_manager", "Using an extra ball, {} unused", remaining);
       ctx.metrics.inc(&metrics::EXTRA_BALLS);
       ctx.metrics.flush();
@@ -286,9 +295,11 @@ impl CompetitiveGame {
     let session = self.session.as_mut().unwrap();
     session.increment_current_player_turn();
     session.advance_turn();
+    let (player, turn) = (session.current_player(), session.current_player_turn());
+    self.publish_session(ctx);
 
     // Verify we haven't gone over the turn limit
-    if session.current_player_turn() >= max_turn_count {
+    if turn >= max_turn_count {
       self.start_game_ending(GameEndReason::Completed, ctx);
       return;
     }
@@ -296,8 +307,8 @@ impl CompetitiveGame {
     log::info!(
       target: "frontbox::game_manager",
       "Advancing turn (player: {}, turn: {})",
-      session.current_player(),
-      session.current_player_turn()
+      player,
+      turn
     );
 
     self.start_turn(TurnStartReason::Ordered, ctx);
@@ -332,7 +343,10 @@ impl CompetitiveGame {
       sys_ctx.systems.despawn(group);
     }
     self.session = None;
-    sys_ctx.systems.with::<ScoreSystem, _>(ScoreSystem::reset);
+    self.publish_session(ctx);
+    sys_ctx
+      .systems
+      .with::<ScoreSystem, _>(|score| score.reset(ctx));
     self.set_game_phase(GamePhase::None, ctx);
     sys_ctx
       .systems
@@ -449,6 +463,7 @@ impl GameManager for CompetitiveGame {
 
     let (team_count, player_count) = (session.team_count(), session.player_count());
     let team = session.player(player).map_or(0, |p| p.team);
+    self.publish_session(ctx);
 
     // each group is only active during its players' turns
     let svc_ctx = ctx.for_system(self.handle);
@@ -475,7 +490,7 @@ impl GameManager for CompetitiveGame {
     self.player_groups.push(player_group);
     svc_ctx
       .systems
-      .with::<ScoreSystem, _>(|score| score.set_team_count(team_count));
+      .with::<ScoreSystem, _>(|score| score.set_team_count(team_count, ctx));
     svc_ctx.emit(PlayerAdded {
       player,
       team,
@@ -606,6 +621,7 @@ impl GameManager for CompetitiveGame {
 
     session.grant_extra_ball(player);
     let count = session.extra_balls(player);
+    self.publish_session(ctx);
     log::info!(target: "frontbox::game_manager", "Extra ball granted, {} unused", count);
     ctx
       .for_system(self.handle)

@@ -47,7 +47,7 @@ const MENU_TIMEOUT: Duration = Duration::from_secs(30);
 /// `highlight_next` and `highlight_previous` move through them, `choose` picks the highlighted one, and `close_menu`
 /// leaves things as they were, as does 30 seconds with no button pressed. No player can be added while it's open.
 ///
-/// `GameSelectSystem` draws nothing: it publishes `ProgramMenu`, and another system shows it (`ProgramMenuSystem`, with
+/// `GameSelectSystem` draws nothing: it publishes `ProgramMenu`, and another system shows it (`ProgramMenuScreenSystem`, with
 /// scenes that name the display). The buttons are `GameSelectSystem`'s, though: `menu_opens_when_held` names what
 /// opens the menu, and `menu_switches` what works it while it's open.
 ///
@@ -66,7 +66,7 @@ const MENU_TIMEOUT: Duration = Duration::from_secs(30);
 ///       SwitchQ::name("start"),
 ///     ),
 /// );
-/// app.system(ProgramMenuSystem::new().z(10));
+/// app.system(ProgramMenuScreenSystem::new().z(10));
 /// ```
 ///
 /// A scene plays as the menu opens, as the highlight moves, as a program is chosen, and as the menu closes without

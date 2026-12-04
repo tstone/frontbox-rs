@@ -25,7 +25,7 @@
 //! - A player picks a game type, or something the app lists with `GameSelectSystem::menu_program` (a jukebox),
 //!   from the menu. It opens with nothing holding the slot (e.g. from a held button, with
 //!   `GameSelectSystem::menu_opens_when_held`). It runs the menu and publishes it as the `ProgramMenu`
-//!   state, and a system for the machine's display shows it (`ProgramMenuSystem`).
+//!   state, and a system for the machine's display shows it (`ProgramMenuScreenSystem`).
 //!
 //! # Overview: Game Start
 //! When the first player is added (e.g. by `CreditsSystem`, on a start press), `GameSelectSystem` passes them to the game manager, which starts the game and starts the `GameStarting` routine at the root.
@@ -172,7 +172,7 @@ mod leaderboards;
 pub mod metrics;
 mod moment_scene;
 mod operator_menu;
-mod points_system;
+mod points_screen_system;
 mod scenes;
 mod scoop;
 mod shot;
@@ -189,7 +189,7 @@ pub use game_management::*;
 pub use game_select::*;
 pub use leaderboards::*;
 pub use operator_menu::*;
-pub use points_system::*;
+pub use points_screen_system::*;
 pub use scoop::*;
 pub use shot::*;
 pub use tilt::*;

@@ -384,21 +384,11 @@ fn start_switch_test(s: &mut Scenario) {
 }
 
 fn switch_test(s: &mut Scenario) -> Option<SwitchTestView> {
-  s.act(|ctx| {
-    ctx
-      .systems
-      .with::<SwitchTestSystem, _>(|test| test.view())
-      .flatten()
-  })
+  s.act(|ctx| ctx.states.get::<SwitchTest>().0)
 }
 
 fn menu_page(s: &mut Scenario) -> Option<OperatorMenuPage> {
-  s.act(|ctx| {
-    ctx
-      .systems
-      .with::<OperatorMenuSystem, _>(|menu| menu.view().map(|view| view.page))
-      .flatten()
-  })
+  s.act(|ctx| ctx.states.get::<OperatorMenu>().0.map(|view| view.page))
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use crate::Placement;
+use crate::{InitialsEntryView, Placement};
 
 /// How many initials a player enters
 pub const INITIALS_LENGTH: usize = 3;
@@ -10,11 +10,11 @@ pub const BACK: char = '<';
 /// from the second initial on.
 const CHARACTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ";
 
-/// A player's initials as they're being entered: the letters accepted so far, and the one being chosen. It's the same
-/// whatever the machine shows it on. [`LeaderboardsSystem`](crate::LeaderboardsSystem) runs one for each player who
-/// made a board, and a system for the machine's display draws it.
+/// A player's initials as they're being entered: the letters accepted so far, and the one being chosen.
+/// [`LeaderboardsSystem`](crate::LeaderboardsSystem) runs one for each player who made a board, and publishes its
+/// [`view`](Self::view) as the [`InitialsEntry`](crate::InitialsEntry) state.
 #[derive(Debug, Clone)]
-pub struct InitialsEntry {
+pub(crate) struct InitialsInput {
   player: u8,
   placements: Vec<Placement>,
   accepted: Vec<char>,
@@ -22,7 +22,7 @@ pub struct InitialsEntry {
   choosing: char,
 }
 
-impl InitialsEntry {
+impl InitialsInput {
   /// Entry for `player` (0 for player 1), who made `placements`
   pub fn new(player: u8, placements: Vec<Placement>) -> Self {
     Self {
@@ -39,6 +39,7 @@ impl InitialsEntry {
   }
 
   /// What the player made, which their initials go on
+  #[cfg(test)]
   pub fn placements(&self) -> &[Placement] {
     &self.placements
   }
@@ -46,6 +47,16 @@ impl InitialsEntry {
   /// Which initial is being chosen, from 0
   pub fn cursor(&self) -> usize {
     self.accepted.len()
+  }
+
+  /// What's shown of the entry
+  pub fn view(&self) -> InitialsEntryView {
+    InitialsEntryView {
+      player: self.player,
+      titles: self.placements.iter().map(Placement::title).collect(),
+      letters: self.letters(),
+      cursor: self.cursor(),
+    }
   }
 
   /// What's shown at each position: the accepted letters, then the one being chosen (which can be [`BACK`]). `None`
@@ -111,12 +122,12 @@ impl InitialsEntry {
 mod tests {
   use super::*;
 
-  fn entry() -> InitialsEntry {
-    InitialsEntry::new(0, Vec::new())
+  fn entry() -> InitialsInput {
+    InitialsInput::new(0, Vec::new())
   }
 
   /// Steps forward from `A` to `letter`, and accepts it
-  fn choose(entry: &mut InitialsEntry, letter: char) -> Option<String> {
+  fn choose(entry: &mut InitialsInput, letter: char) -> Option<String> {
     for _ in 0..CHARACTERS.find(letter).unwrap() {
       entry.next();
     }

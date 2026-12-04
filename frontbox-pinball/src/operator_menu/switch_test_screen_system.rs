@@ -1,13 +1,15 @@
 use frontbox_core::prelude::*;
 use frontbox_scene::prelude::*;
 
-use crate::operator_menu::{SwitchTestSystem, SwitchTestView};
+use crate::operator_menu::{SwitchTest, SwitchTestView};
+use crate::scenes::open_scene;
 
 const SWITCH_TEST_SCENE: &str = "frontbox/128x32/switch_test.scene";
 
 /// Shows the switch test while it runs: `frontbox/128x32/switch_test.scene` unless [`scene`](Self::scene) names
 /// another, with the switch that changed last, and whether it closed or opened, each in its own color. It only draws:
-/// [`SwitchTestSystem`] runs the test, and this shows its [`view`](SwitchTestSystem::view).
+/// [`SwitchTestSystem`](crate::operator_menu::SwitchTestSystem) runs the test, and this shows the [`SwitchTest`] state
+/// it publishes.
 ///
 /// The scene names the display it's drawn on. A game changes how the test looks by putting its own file under the
 /// scene's name in its content folder, or by naming another scene.
@@ -20,8 +22,6 @@ pub struct SwitchTestScreenSystem {
   scene: &'static str,
   z: i8,
   player: Option<ScenePlayer>,
-  /// The view last shown. `None` while the test isn't running.
-  last: Option<SwitchTestView>,
 }
 
 impl SwitchTestScreenSystem {
@@ -30,7 +30,6 @@ impl SwitchTestScreenSystem {
       scene: SWITCH_TEST_SCENE,
       z: i8::MAX,
       player: None,
-      last: None,
     }
   }
 
@@ -45,47 +44,9 @@ impl SwitchTestScreenSystem {
     self.z = z;
     self
   }
-}
 
-impl Default for SwitchTestScreenSystem {
-  fn default() -> Self {
-    Self::new()
-  }
-}
-
-impl System for SwitchTestScreenSystem {
-  fn description() -> Option<&'static str> {
-    Some("Shows the switch test while an operator runs it")
-  }
-
-  fn on_spawn(&mut self, ctx: &SystemContext) {
-    match Scene::open(&ctx.resources, self.scene) {
-      Ok(mut scene) => {
-        SWITCH_TEST_SENDS.log_mismatches(self.scene, &scene);
-        scene
-          .layers
-          .iter_mut()
-          .filter_map(SceneLayer::as_display_mut)
-          .for_each(|layer| layer.z = self.z);
-        self.player = Some(ScenePlayer::new(PlayableScene::new(scene)));
-      }
-      Err(error) => log::error!(
-        target: "frontbox::display",
-        "The switch test can't be drawn: {error}{}",
-        frontbox_display::bundle_hint(self.scene)
-      ),
-    }
-  }
-
-  fn on_tick(&mut self, _delta: Duration, ctx: &SystemContext) {
-    let view = ctx
-      .systems
-      .with::<SwitchTestSystem, _>(|test| test.view())
-      .flatten();
-    if view == self.last {
-      return;
-    }
-    self.last = view;
+  /// Shows `view`, or nothing for `None`
+  fn draw(&mut self, view: Option<SwitchTestView>, ctx: &SystemContext) {
     let Some(player) = &mut self.player else {
       return;
     };
@@ -102,6 +63,30 @@ impl System for SwitchTestScreenSystem {
     };
     player.set_variable("state_color", Value::named(color), ctx);
     player.start(ctx);
+  }
+}
+
+impl Default for SwitchTestScreenSystem {
+  fn default() -> Self {
+    Self::new()
+  }
+}
+
+impl System for SwitchTestScreenSystem {
+  fn description() -> Option<&'static str> {
+    Some("Shows the switch test while an operator runs it")
+  }
+
+  fn on_spawn(&mut self, ctx: &SystemContext) {
+    self.player = open_scene(&ctx.resources, self.scene, SWITCH_TEST_SENDS, self.z)
+      .map(|scene| ScenePlayer::new(PlayableScene::new(scene)));
+    self.draw(ctx.states.get::<SwitchTest>().0, ctx);
+  }
+
+  fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
+    if let Some(changed) = event.downcast_ref::<StateChanged<SwitchTest>>() {
+      self.draw(changed.to.0, ctx);
+    }
   }
 }
 

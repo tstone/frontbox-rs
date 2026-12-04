@@ -19,9 +19,9 @@ const PROGRAM_MENU_SCENE: &str = "frontbox/128x32/program_menu.scene";
 /// [`carousel`](Self::carousel).
 ///
 /// ```rust,ignore
-/// app.system(ProgramMenuSystem::new().z(10));
+/// app.system(ProgramMenuScreenSystem::new().z(10));
 /// ```
-pub struct ProgramMenuSystem {
+pub struct ProgramMenuScreenSystem {
   page_scene: &'static str,
   z: i8,
   carousel: Carousel,
@@ -29,7 +29,7 @@ pub struct ProgramMenuSystem {
   shown: Option<(usize, Vec<(String, Value)>)>,
 }
 
-impl ProgramMenuSystem {
+impl ProgramMenuScreenSystem {
   pub fn new() -> Self {
     Self {
       page_scene: PROGRAM_MENU_SCENE,
@@ -93,13 +93,13 @@ impl ProgramMenuSystem {
   }
 }
 
-impl Default for ProgramMenuSystem {
+impl Default for ProgramMenuScreenSystem {
   fn default() -> Self {
     Self::new()
   }
 }
 
-impl System for ProgramMenuSystem {
+impl System for ProgramMenuScreenSystem {
   fn description() -> Option<&'static str> {
     Some("Shows the program menu while it's open")
   }
@@ -268,7 +268,7 @@ mod tests {
     context.insert_system(SceneSystem::new());
     context.set_resources(crate::scenes::bundle());
 
-    let mut system = ProgramMenuSystem::new();
+    let mut system = ProgramMenuScreenSystem::new();
     system.on_spawn(&context.sys_ctx());
     assert!(!system.carousel.is_shown());
 

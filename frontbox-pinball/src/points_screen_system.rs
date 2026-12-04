@@ -2,7 +2,7 @@ use frontbox_core::prelude::*;
 use frontbox_display::prelude::*;
 
 use crate::scenes::open_scene;
-use crate::{GameManagerExt, GamePhase, GameSession, ScoreExt};
+use crate::{GamePhase, GameSession, Scores};
 
 const POINTS_SCENE: &str = "frontbox/128x32/points.scene";
 const TRANSITION_SCENE: &str = "frontbox/128x32/player_transition.scene";
@@ -16,10 +16,13 @@ const PLAYERS: u8 = 4;
 /// the displays they're drawn on. A game replaces either by putting its own file under the same name in its content
 /// folder, or by naming another scene.
 ///
+/// It only draws: it shows the [`GameSession`] state the game manager publishes, with each team's score from the
+/// [`Scores`] state `ScoreSystem` publishes.
+///
 /// ```rust,ignore
-/// app.system(PointsSystem::new());
+/// app.system(PointsScreenSystem::new());
 /// ```
-pub struct PointsSystem {
+pub struct PointsScreenSystem {
   points_scene: &'static str,
   transition_scene: &'static str,
   z: i8,
@@ -31,7 +34,7 @@ pub struct PointsSystem {
   player: Option<u8>,
 }
 
-impl PointsSystem {
+impl PointsScreenSystem {
   pub fn new() -> Self {
     Self {
       points_scene: POINTS_SCENE,
@@ -63,57 +66,13 @@ impl PointsSystem {
     self.z = z;
     self
   }
-}
 
-impl Default for PointsSystem {
-  fn default() -> Self {
-    Self::new()
-  }
-}
-
-impl System for PointsSystem {
-  fn description() -> Option<&'static str> {
-    Some("Shows each player's score and ball during a game")
-  }
-
-  /// Not while the game is paused, when the display is the operator menu's
-  fn is_active(&self, ctx: &SystemContext) -> bool {
-    ctx
-      .states
-      .is_any(&[GamePhase::Starting, GamePhase::Active, GamePhase::Ending])
-  }
-
-  fn on_spawn(&mut self, ctx: &SystemContext) {
-    let open = |name, sends, z| {
-      open_scene(&ctx.resources, name, sends, z)
-        .map(|scene| ScenePlayer::new(PlayableScene::new(scene)))
-    };
-    self.points = open(self.points_scene, POINTS_SENDS, self.z);
-    self.transition = open(
-      self.transition_scene,
-      TRANSITION_SENDS,
-      self.z.saturating_sub(1),
-    );
-  }
-
-  /// A new game starts with no transition, and its points all sent afresh. So does a game picking up after a pause.
-  fn on_reactivate(&mut self, _ctx: &SystemContext) {
-    self.sent.clear();
-    self.player = None;
-  }
-
-  fn on_tick(&mut self, _delta: Duration, ctx: &SystemContext) {
-    let scores = ctx
-      .score_system()
-      .map(|score| score.scores())
-      .unwrap_or_default();
-    let read = ctx.game_manager().and_then(|game| {
-      let state = game.session()?;
-      Some((state.current_player(), points_variables(state, &scores)))
-    });
-    let Some((player, variables)) = read else {
-      return;
-    };
+  /// Shows the points as the game session and scores stand, and the transition if another player is up
+  fn draw(&mut self, ctx: &SystemContext) {
+    let session = ctx.states.get::<GameSession>();
+    let Scores(scores) = ctx.states.get::<Scores>();
+    let player = session.current_player();
+    let variables = points_variables(&session, &scores);
 
     if self.player.is_some_and(|last| last != player)
       && let Some(transition) = &mut self.transition
@@ -137,6 +96,55 @@ impl System for PointsSystem {
       self.sent = variables;
     }
     points.start(ctx);
+  }
+}
+
+impl Default for PointsScreenSystem {
+  fn default() -> Self {
+    Self::new()
+  }
+}
+
+impl System for PointsScreenSystem {
+  fn description() -> Option<&'static str> {
+    Some("Shows each player's score and ball during a game")
+  }
+
+  /// Not while the game is paused, when the display is the operator menu's
+  fn is_active(&self, ctx: &SystemContext) -> bool {
+    ctx
+      .states
+      .is_any(&[GamePhase::Starting, GamePhase::Active, GamePhase::Ending])
+  }
+
+  fn on_spawn(&mut self, ctx: &SystemContext) {
+    let open = |name, sends, z| {
+      open_scene(&ctx.resources, name, sends, z)
+        .map(|scene| ScenePlayer::new(PlayableScene::new(scene)))
+    };
+    self.points = open(self.points_scene, POINTS_SENDS, self.z);
+    self.transition = open(
+      self.transition_scene,
+      TRANSITION_SENDS,
+      self.z.saturating_sub(1),
+    );
+    // spawned with a game already running
+    if self.is_active(ctx) {
+      self.draw(ctx);
+    }
+  }
+
+  /// A new game starts with no transition, and its points all sent afresh. So does a game picking up after a pause.
+  fn on_reactivate(&mut self, ctx: &SystemContext) {
+    self.sent.clear();
+    self.player = None;
+    self.draw(ctx);
+  }
+
+  fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
+    if event.is::<StateChanged<GameSession>>() || event.is::<StateChanged<Scores>>() {
+      self.draw(ctx);
+    }
   }
 }
 
@@ -298,6 +306,49 @@ mod tests {
       state.add_player();
     });
     state
+  }
+
+  /// Stands in for the game manager and `ScoreSystem`, which set the states
+  struct Owner;
+  impl System for Owner {}
+
+  /// Sets `session` and `scores` as `owner`, and hands the points the `StateChanged` events, as the run loop would
+  fn publish(
+    context: &mut TestContext,
+    points: &mut PointsScreenSystem,
+    owner: SystemHandle,
+    session: &GameSession,
+    scores: &[u64],
+  ) {
+    let ctx = context.svc_ctx().for_system(owner);
+    ctx.states.set(session.clone());
+    ctx.states.set(Scores(scores.to_vec()));
+    for changed in context.apply_states() {
+      points.on_event(changed.event.as_ref(), &context.sys_ctx());
+    }
+  }
+
+  #[test]
+  fn the_points_are_drawn_as_the_session_and_scores_change() {
+    let mut context = TestContext::default();
+    context.insert_system(frontbox_scene::SceneSystem::new());
+    context.set_resources(crate::scenes::bundle());
+    let owner = context.insert_system(Owner);
+    let mut points = PointsScreenSystem::new();
+    points.on_spawn(&context.sys_ctx());
+
+    let mut session = game(2);
+    publish(&mut context, &mut points, owner, &session, &[100, 250]);
+    assert!(points.points.as_ref().unwrap().is_started());
+    assert_eq!(variable(&points.sent, "score"), &Value::Int(100));
+    assert!(!points.transition.as_ref().unwrap().is_started());
+
+    // player 2 is up
+    session.advance_turn();
+    publish(&mut context, &mut points, owner, &session, &[100, 250]);
+    assert_eq!(variable(&points.sent, "player"), &Value::Int(2));
+    assert_eq!(variable(&points.sent, "score"), &Value::Int(250));
+    assert!(points.transition.as_ref().unwrap().is_started());
   }
 
   #[test]

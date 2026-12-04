@@ -7,6 +7,7 @@ use frontbox_sound::SoundSystemExt;
 use crate::coin_door::{CoinDoor, CoinDoorSystem, MenuButton, MenuButtonPressed};
 #[cfg(feature = "sound")]
 use crate::configs;
+use crate::operator_menu::OperatorMenu;
 
 const SELECT_SND: &str = bundled_sounds::MENU_FWD;
 const INC_SOUND: &str = bundled_sounds::MENU_UP;
@@ -34,13 +35,13 @@ const VOLUME_SHOWN_FOR: Duration = Duration::from_secs(2);
 /// It reads no switches. [`CoinDoorSystem`](crate::CoinDoorSystem) sets the state and sends each button press
 /// ([`MenuButtonPressed`]), so the menu does nothing without one.
 ///
-/// It draws nothing: [`view`](Self::view) says what's open, and a system for the machine's display draws it
-/// ([`DmdOperatorMenuSystem`](crate::operator_menu::DmdOperatorMenuSystem) for a DMD).
+/// It draws nothing: it publishes what's open as the [`OperatorMenu`] state, and a system for the machine's display
+/// draws it ([`DmdOperatorMenuScreenSystem`](crate::operator_menu::DmdOperatorMenuScreenSystem) for a DMD).
 ///
 /// ```rust,ignore
 /// app.system(CoinDoorSystem::new(DOOR).menu_buttons(MenuButtonSwitches { back, select, inc, dec }));
 /// app.system(OperatorMenuSystem::new(&MENU));
-/// app.system(DmdOperatorMenuSystem::new());
+/// app.system(DmdOperatorMenuScreenSystem::new());
 /// ```
 pub struct OperatorMenuSystem {
   /// Whether the coin door is open
@@ -109,7 +110,7 @@ impl OperatorMenuSystem {
   }
 
   /// What the menu shows, or `None` while it's closed, or while a tool it started runs
-  pub fn view(&self) -> Option<OperatorMenuView> {
+  fn view(&self) -> Option<OperatorMenuView> {
     (self.open && !self.waiting_for_tool).then_some(OperatorMenuView {
       section: self.active_section,
       page: self.page,
@@ -121,6 +122,11 @@ impl OperatorMenuSystem {
   /// The highlighted row, or `None` in a section without rows, where only its name is listed
   fn highlighted_row(&self) -> Option<&'static MenuRow> {
     highlighted_row(self.active_section, self.highlighted)
+  }
+
+  /// Sets [`OperatorMenu`] to what the menu shows now. Called after anything that can change it.
+  fn publish(&self, ctx: &SystemContext) {
+    ctx.states.set(OperatorMenu(self.view()));
   }
 
   fn activate_section(&mut self, section: &'static MenuSection, highlighted: usize) {
@@ -258,22 +264,26 @@ impl System for OperatorMenuSystem {
     // the door may already be open when the system starts
     if ctx.states.is(CoinDoor::Open) {
       self.door_opened(ctx);
+      self.publish(ctx);
     }
   }
 
   fn on_reactivate(&mut self, ctx: &SystemContext) {
     self.door_opened(ctx);
+    self.publish(ctx);
   }
 
   fn on_deactivate(&mut self, ctx: &SystemContext) {
     self.door_closed(ctx);
+    self.publish(ctx);
   }
 
-  fn on_tick(&mut self, delta: Duration, _ctx: &SystemContext) {
+  fn on_tick(&mut self, delta: Duration, ctx: &SystemContext) {
     if let Some((_, left)) = &mut self.volume_shown {
       *left = left.saturating_sub(delta);
       if left.is_zero() {
         self.volume_shown = None;
+        self.publish(ctx);
       }
     }
   }
@@ -283,6 +293,7 @@ impl System for OperatorMenuSystem {
       // a tool took the slot over from the menu, or gave it back
       self.waiting_for_tool =
         self.took_program && changed.to.is_none_or(|holder| holder.id != ctx.id());
+      self.publish(ctx);
       return;
     }
     if let Some(pressed) = event.downcast_ref::<MenuButtonPressed>()
@@ -295,6 +306,7 @@ impl System for OperatorMenuSystem {
         MenuButton::Inc => self.navigate_inc(ctx),
         MenuButton::Dec => self.navigate_dec(ctx),
       }
+      self.publish(ctx);
     }
   }
 }
@@ -324,10 +336,11 @@ fn play_sound(name: &str, ctx: &SystemContext) {
   let _ = (name, ctx);
 }
 
-/// What the open operator menu shows, from [`OperatorMenuSystem::view`]
-#[derive(Clone, Copy)]
+/// What the open operator menu shows, in the [`OperatorMenu`] state
+#[derive(Clone, Copy, Serialize)]
 pub struct OperatorMenuView {
-  /// The section the operator is in
+  /// The section the operator is in. Serialized as its name.
+  #[serde(serialize_with = "section_name")]
   pub section: &'static MenuSection,
   pub page: OperatorMenuPage,
   /// Index into the section's [`lines`](Self::lines)
@@ -357,9 +370,16 @@ impl PartialEq for OperatorMenuView {
   }
 }
 
+fn section_name<S: serde::Serializer>(
+  section: &&'static MenuSection,
+  serializer: S,
+) -> Result<S::Ok, S::Error> {
+  serializer.serialize_str(&section.name)
+}
+
 /// What takes the display: the warning shown when the door opens, the lines of the section, or a page for the highlighted
 /// row
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum OperatorMenuPage {
   /// The door is open and the menu isn't yet: high voltage is off, and select opens the menu
   DoorOpen,
@@ -472,6 +492,22 @@ mod tests {
     assert!(menu.view().is_some());
     menu.door_closed(&context.sys_ctx());
     assert!(menu.view().is_none());
+  }
+
+  #[test]
+  fn what_the_menu_shows_is_published_after_a_press_and_cleared_when_the_door_closes() {
+    let mut context = TestContext::default();
+    // a state is set by a system that's been spawned, which this stands in for
+    let owner = context.insert_system(Other);
+    let mut menu = door_opened(root(), &context);
+    menu.on_event(&select_pressed(), &context.svc_ctx().for_system(owner));
+    context.apply_states();
+    let shown = context.sys_ctx().states.get::<OperatorMenu>().0;
+    assert_eq!(shown.map(|view| view.page), Some(OperatorMenuPage::Lines));
+
+    menu.on_deactivate(&context.svc_ctx().for_system(owner));
+    context.apply_states();
+    assert!(context.sys_ctx().states.get::<OperatorMenu>().0.is_none());
   }
 
   #[test]

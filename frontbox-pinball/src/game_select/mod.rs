@@ -20,11 +20,11 @@
 //!    `menu_program`, such as a jukebox. It opens with nothing holding the slot, from a held button
 //!    (`menu_opens_when_held`) or `ctx.open_program_menu()`, and no player can be added while it's open. The
 //!    system moves the highlight and takes the choice, with the buttons named by `menu_switches`, and publishes
-//!    [`ProgramMenu`]. It takes the buttons but draws nothing: another system shows the state (`ProgramMenuSystem`).
+//!    [`ProgramMenu`]. It takes the buttons but draws nothing: another system shows the state (`ProgramMenuScreenSystem`).
 //!
 //! # Who reads what
 //! - Attract mode (`AttractSystem`) runs while nothing holds the slot.
-//! - The menu's scenes (`ProgramMenuSystem`) read [`ProgramMenu`].
+//! - The menu's scenes (`ProgramMenuScreenSystem`) read [`ProgramMenu`].
 //! - `CreditsSystem` reads `PlayerEntry`, and adds a player with `ctx.add_player()`.
 //! - A game manager reads [`SelectedGameType`] as a game starts: `CompetitiveGame` deals the players into the teams
 //!   that game type names.
@@ -45,11 +45,11 @@
 
 mod game_select_ext;
 mod game_select_system;
-mod program_menu_system;
+mod program_menu_screen_system;
 
 pub use game_select_ext::*;
 pub use game_select_system::*;
-pub use program_menu_system::*;
+pub use program_menu_screen_system::*;
 
 use std::collections::BTreeMap;
 

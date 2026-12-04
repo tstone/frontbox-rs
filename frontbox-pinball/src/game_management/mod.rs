@@ -10,6 +10,7 @@ mod playfield_drivers;
 mod quit_game_combo;
 mod score_ext;
 mod score_system;
+mod scores;
 mod turn_phase;
 mod turn_system;
 
@@ -23,6 +24,7 @@ pub use playfield_drivers::*;
 pub use quit_game_combo::*;
 pub use score_ext::*;
 pub use score_system::*;
+pub use scores::*;
 pub use turn_phase::*;
 pub use turn_system::*;
 
