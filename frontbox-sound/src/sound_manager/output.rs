@@ -293,6 +293,7 @@ impl Output {
       &self.clock,
       &track.name,
       sound,
+      &track.details,
       crossfade,
       from,
       fade_in,

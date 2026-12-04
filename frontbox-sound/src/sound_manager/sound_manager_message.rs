@@ -6,8 +6,8 @@ use frontbox_core::prelude::*;
 use frontbox_scene::PlaybackId;
 use kira::sound::static_sound::StaticSoundData;
 
-use crate::SoundKey;
 use crate::callout::CalloutRequest;
+use crate::{SoundKey, Track};
 
 /// What [`SoundSystem`](crate::SoundSystem) sends the [`SoundManager`](super::SoundManager) to do
 pub(crate) enum SoundManagerMessage {
@@ -40,11 +40,12 @@ pub(crate) enum SoundManagerMessage {
   ResumeMusic,
 }
 
-/// A music track by its name in the app's resources, and where it was found
+/// A music track by its name in the app's resources, where it was found, and what its track file says about it
 #[derive(Debug, Clone)]
 pub(crate) struct MusicTrack {
   pub name: String,
   pub found: Found<Arc<[u8]>>,
+  pub details: Arc<Track>,
 }
 
 impl MusicTrack {

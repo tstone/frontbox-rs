@@ -12,7 +12,7 @@ use crate::sound_manager::SoundManagerMessage::*;
 use crate::sound_manager::{
   MusicTrack, OutputDevice, SceneSound, SoundManager, SoundManagerMessage, Volumes,
 };
-use crate::{CalloutCompleted, Music, SoundKey, configs};
+use crate::{CalloutCompleted, Music, SoundKey, Track, configs};
 
 pub struct SoundSystem {
   device_name: &'static str,
@@ -114,9 +114,9 @@ impl SoundSystem {
   }
 
   /// Play the music track named `name` ([`Music`]), such as `music/district.mp3`, over and over until it's stopped or
-  /// other music replaces it. `crossfade` is how long it takes to fade in from music already playing, and how long each
-  /// loop crossfades into the next. Each loop starts `crossfade` into the track, so its first `crossfade` only plays the
-  /// first time. With no crossfade, it loops start to end with no gap.
+  /// other music replaces it, looping and turned up or down as its [`Track`] file says. `crossfade` is how long it
+  /// takes to fade in from music already playing, and how long each loop crossfades into the next, unless its track file
+  /// gives its own. With no crossfade, it loops with no gap.
   pub fn play_music(&mut self, name: &str, crossfade: Duration) {
     if self.manager_channels.is_some() {
       // the app's resources aren't known until it spawns
@@ -125,9 +125,14 @@ impl SoundSystem {
     }
     match self.resources.find::<Music>(name) {
       Ok(found) => {
+        let details = Track::of(name, &self.resources);
+        let crossfade = details
+          .crossfade
+          .map_or(crossfade, Duration::from_secs_f64);
         let track = MusicTrack {
           name: name.to_string(),
           found,
+          details,
         };
         let _ = self.tx.send(PlayMusic(track, crossfade));
       }
