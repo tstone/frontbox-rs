@@ -1,9 +1,0 @@
-[package]
-name = "frontbox-metrics-import"
-version = "0.1.0"
-edition = "2024"
-description = "Copies metrics from the folder older versions of Frontbox kept them in (stoolap) into a metrics.redb file"
-
-[dependencies]
-frontbox-metrics = { path = "../frontbox-metrics" }
-stoolap = { version = "0.4.2", default-features = false }

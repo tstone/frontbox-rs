@@ -86,9 +86,23 @@
 //!
 //! [`MetricsDb`] also answers queries: [`totals`](MetricsDb::totals),
 //! [`counts_by_hour`](MetricsDb::counts_by_hour), [`samples`](MetricsDb::samples), [`games`](MetricsDb::games), and
-//! [`games_since_counted`](MetricsDb::games_since_counted) for switches nothing hits any more. In the running machine,
-//! readers share the database the app writes to, and see each flush once it's written. Recordings since the last
-//! flush aren't in it yet.
+//! [`games_since_counted`](MetricsDb::games_since_counted) for switches nothing hits any more. A system reads them
+//! through `ctx.metrics`, which answers straight away:
+//!
+//! ```rust,ignore
+//! match ctx.metrics.totals() {
+//!   Ok(totals) => { /* show them */ }
+//!   Err(MetricsReadError::NoHistory) => { /* the app keeps no database */ }
+//!   Err(MetricsReadError::Failed(_)) => { /* logged already */ }
+//! }
+//! ```
+//!
+//! Reads take well under a millisecond, but they do touch disk, so they're for an operator looking at history, not
+//! for anything during a game. They see what has been flushed: everything up to the end of the last turn or game, and
+//! never more than [`FLUSH_INTERVAL`] behind.
+//!
+//! Tools outside the run loop, such as the console, hold a clone of the app's [`MetricsDb`] and call it from a
+//! blocking thread.
 //!
 //! ### Resets
 //!

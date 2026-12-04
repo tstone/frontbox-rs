@@ -7,7 +7,6 @@ members = [
     "frontbox-scene",
     "frontbox-lighting",
     "frontbox-metrics",
-    "frontbox-metrics-import",
     "frontbox-console",
     "frontbox-display",
     "frontbox-dmd",

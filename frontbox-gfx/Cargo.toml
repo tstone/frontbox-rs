@@ -8,7 +8,6 @@ ab_glyph = "0.2.32"
 glam = { version = "0.33.2", features = ["serde"] }
 image = "0.25.9"
 log = "0.4.29"
-num-traits = "0.2.19"
 palette = { version = "0.7.6", features = ["random"] }
 ron = "0.12.3"
 serde = { version = "1.0.229", features = ["derive"] }

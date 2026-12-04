@@ -63,4 +63,14 @@ mod tests {
 
     assert_eq!(test_ctx.base.metrics.take_batch().counts[0].count, 1);
   }
+
+  #[test]
+  fn history_is_read_through_context() {
+    let test_ctx = TestContext::default();
+    // no metrics database here
+    assert_eq!(
+      test_ctx.sys_ctx().metrics.totals(),
+      Err(MetricsReadError::NoHistory)
+    );
+  }
 }

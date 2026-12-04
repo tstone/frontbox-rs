@@ -5,7 +5,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 
-use crate::{MetricKind, MetricsBatch, MetricsReset, MetricsStore, StoreResult};
+use crate::{
+  MetricKind, MetricsBatch, MetricsReset, MetricsStore, StoreResult,
+};
 
 /// The version of the tables below. Bump it when they change, and convert older files in [`MetricsDb::open`].
 const SCHEMA_VERSION: u64 = 1;
@@ -636,6 +638,23 @@ mod tests {
     // looking back over fewer games than it's been
     let spinner = store.games_since_counted(&["spinner"], 2).unwrap();
     assert_eq!(spinner[0].games, None);
+  }
+
+  #[tokio::test]
+  async fn the_collection_reads_what_has_been_flushed() {
+    let dir = TempDir::new("read");
+    let store = MetricsDb::open(&dir.file()).unwrap();
+    let hits = Counter::new("hits", "");
+    let metrics = MetricsCollection::default();
+    metrics.begin_store_task(store.clone());
+    metrics.read_from(store.clone());
+
+    metrics.add(&hits, 3);
+    written(&metrics, &store).await;
+    metrics.add(&hits, 1); // not flushed yet
+
+    assert_eq!(metrics.totals().unwrap()[0].total, 3);
+    metrics.close().await;
   }
 
   /// Waits for everything recorded to be written, then carries on writing to the same store

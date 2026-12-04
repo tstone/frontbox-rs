@@ -213,6 +213,7 @@ impl App {
 
     app_state.traced = !self.tracers.is_empty();
     if let Some(db) = metrics_db {
+      app_state.metrics.read_from(db.clone());
       app_state.metrics.begin_store_task(db);
     }
 
