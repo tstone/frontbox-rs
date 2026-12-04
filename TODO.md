@@ -1,3 +1,4 @@
+- Working and drawing systems are paired by three naming patterns, and the drawing side reads the working one three ways: `GameSelectSystem`/`ProgramMenuSystem` (the `ProgramMenu` state), `OperatorMenuSystem`/`DmdOperatorMenuSystem` and `SwitchTestSystem`/`SwitchTestScreenSystem` (`view()`), `LeaderboardsSystem`/`InitialsEntrySystem` (`entry()`). Their scene builders differ too (`page_scene`, `scene`, `fragments`). Pick one pattern, so the drawing system's name and how it reads can be guessed from the working one.
 - Sound: SFX, music, and callout volumes as configs next to `configs::VOLUME`, for the menu. On its own branch.
   - SFX play on kira's main track, so they need a sub-track of their own to have a volume.
   - The music track's volume is used for ducking under callouts, so put it inside a music-volume track and keep ducking relative.
@@ -24,7 +25,7 @@
 - Metrics view needs charts and other cool stuff in the web console
 - Revisit SwitchCombo system. Holding a button should be a thing, and why is there 'quit_game_combo"
 - Menu: implement remaining menu sounds
-- General purpose Jukebox that both handles music in-game and plays tracks as an activity in the player's menu (or music tracks are resources)
+- General purpose Jukebox that both handles music in-game and plays tracks as a program in the player's menu (or music tracks are resources)
 - Scene transitions (cut, cross-fade, wipe, push) between two playbacks. A `Scene` fill draws one scene inside another, so a transition is a scene with two of them.
 - Menu: ease left/right between sections (a scene transition, see above)
 - Sound: music loop point support
@@ -38,7 +39,7 @@
 - Menu: fire a coil from its settings' edit screen
 - FAST has a built in "show" feature. Would it be possible to enable a simpler subset of Scenes to work with this?
 - With track names known from jukebox, could we scroll them on the display whenever it changes (probably game specific)
-- Menu: show the `MenuSection` tree in other places. The console's config view can list the whole tree at once, and an alphanumeric display needs its own drawing system reading `OperatorMenuSystem::view`, as `DmdMenuSystem` does.
+- Menu: show the `MenuSection` tree in other places. The console's config view can list the whole tree at once, and an alphanumeric display needs its own drawing system reading `OperatorMenuSystem::view`, as `DmdOperatorMenuSystem` does.
 - DMD: snap eased positions to whole pixels (`Transform::Snap(step)` or a display setting); the menu selection slide shimmers.
 - DMD: anchoring or scaling so a single scene works on displays of different resolutions
 - DMD: bundled framework scenes for sizes other than 128 x 32.
@@ -57,6 +58,7 @@
 - Setup guide/script/tool
 - Carousel can scroll vertically as well
 - Re-evaluate transforms. There may be too many that aren't really needed
+- Switches are named two ways in builders: by name (`&'static str`, as `CoinDoorSystem::new` and `MenuButtonSwitches`) and by `SwitchQ` (`GameSelectSystem::menu_switches`). Look at every builder that takes a switch and settle on one.
 - See what clippy says
 - Docs: have a Claude skill that's ready to go for people (how can this not duplicate docs?). Last, so it describes the API after the renames and cleanups above.
 - Console: event sourcing/replay - dump per game (serialize to JSON) - record timestamp as well. Needs: RandSystem, so a replayed game is deterministic.

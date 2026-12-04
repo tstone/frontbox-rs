@@ -4,7 +4,7 @@ use crate::prelude::*;
 
 /// A section of the operator menu: a name, and rows that are settings, actions, screens, or further sections. It only
 /// describes the menu. `OperatorMenuSystem` in `frontbox-pinball` moves through it and changes values, and a system for
-/// each display lays it out (`DmdMenuSystem` for a DMD).
+/// each display lays it out (`DmdOperatorMenuSystem` for a DMD).
 ///
 /// ```rust,ignore
 /// MenuSection::root()

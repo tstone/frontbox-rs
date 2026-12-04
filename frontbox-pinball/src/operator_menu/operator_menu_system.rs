@@ -18,9 +18,9 @@ const MENU_END_SND: &str = "frontbox/sounds/menu-end.mp3";
 const VOLUME_SHOWN_FOR: Duration = Duration::from_secs(2);
 
 /// The operator menu described by a [`MenuSection`], open while the coin door is (the [`CoinDoor`] state). Opening the
-/// door shows a warning that the door is open ([`MenuPage::DoorOpen`]). There, inc and dec turn the machine's volume up and down (with the
+/// door shows a warning that the door is open ([`OperatorMenuPage::DoorOpen`]). There, inc and dec turn the machine's volume up and down (with the
 /// `sound` feature) and show it for a moment, and select opens the menu. The four menu buttons move through it: inc
-/// and dec move the selection or change the setting being edited, select opens the selected row, and back returns to
+/// and dec move the highlight or change the setting being edited, select opens the highlighted row, and back returns to
 /// where it was opened from, and from the top of the menu to the warning. Closing the door closes it.
 ///
 /// The open menu is what the machine is running: it takes the [`MachineProgram`] slot from whatever has it (a game,
@@ -33,22 +33,22 @@ const VOLUME_SHOWN_FOR: Duration = Duration::from_secs(2);
 /// ([`MenuButtonPressed`]), so the menu does nothing without one.
 ///
 /// It draws nothing: [`view`](Self::view) says what's open, and a system for the machine's display draws it
-/// ([`DmdMenuSystem`](crate::operator_menu::DmdMenuSystem) for a DMD).
+/// ([`DmdOperatorMenuSystem`](crate::operator_menu::DmdOperatorMenuSystem) for a DMD).
 ///
 /// ```rust,ignore
-/// app.system(CoinDoorSystem::new(DOOR).menu_buttons(BACK, SELECT, INC, DEC));
+/// app.system(CoinDoorSystem::new(DOOR).menu_buttons(MenuButtonSwitches { back, select, inc, dec }));
 /// app.system(OperatorMenuSystem::new(&MENU));
-/// app.system(DmdMenuSystem::new());
+/// app.system(DmdOperatorMenuSystem::new());
 /// ```
 pub struct OperatorMenuSystem {
   /// Whether the coin door is open
   open: bool,
   active_section: &'static MenuSection,
-  /// The sections above the active one, each with the line that was selected in it, so going back selects it again
+  /// The sections above the active one, each with the line that was highlighted in it, so going back highlights it again
   parents: Vec<(&'static MenuSection, usize)>,
   /// Index into the active section's [`menu_lines`]
-  selected: usize,
-  page: MenuPage,
+  highlighted: usize,
+  page: OperatorMenuPage,
   /// The volume inc or dec set from the door warning, and how much longer it shows there
   volume_shown: Option<(u8, Duration)>,
   /// The menu took the [`MachineProgram`] slot, and holds it or gets it back when what took it over from the menu
@@ -65,8 +65,8 @@ impl OperatorMenuSystem {
       open: false,
       active_section: root,
       parents: Vec::new(),
-      selected: first_selectable(root),
-      page: MenuPage::Lines,
+      highlighted: first_highlightable(root),
+      page: OperatorMenuPage::Lines,
       volume_shown: None,
       took_program: false,
       waiting_for_tool: false,
@@ -94,7 +94,7 @@ impl OperatorMenuSystem {
       log::error!(target: "frontbox::coin_door", "{problem}");
     }
     self.open = true;
-    self.page = MenuPage::DoorOpen;
+    self.page = OperatorMenuPage::DoorOpen;
     play_sound(MENU_BEGIN_SND, ctx);
   }
 
@@ -107,53 +107,55 @@ impl OperatorMenuSystem {
   }
 
   /// What the menu shows, or `None` while it's closed, or while a tool it started runs
-  pub fn view(&self) -> Option<MenuView> {
-    (self.open && !self.waiting_for_tool).then_some(MenuView {
+  pub fn view(&self) -> Option<OperatorMenuView> {
+    (self.open && !self.waiting_for_tool).then_some(OperatorMenuView {
       section: self.active_section,
       page: self.page,
-      selected: self.selected,
+      highlighted: self.highlighted,
       volume: self.volume_shown.map(|(volume, _)| volume),
     })
   }
 
-  /// The selected row, or `None` in a section without rows, where only its name is listed
-  fn selected_row(&self) -> Option<&'static MenuRow> {
-    selected_row(self.active_section, self.selected)
+  /// The highlighted row, or `None` in a section without rows, where only its name is listed
+  fn highlighted_row(&self) -> Option<&'static MenuRow> {
+    highlighted_row(self.active_section, self.highlighted)
   }
 
-  fn activate_section(&mut self, section: &'static MenuSection, selected: usize) {
+  fn activate_section(&mut self, section: &'static MenuSection, highlighted: usize) {
     self.active_section = section;
-    self.selected = selected;
+    self.highlighted = highlighted;
   }
 
   pub(super) fn navigate_fwd(&mut self, ctx: &SystemContext) {
-    if self.page == MenuPage::DoorOpen {
+    if self.page == OperatorMenuPage::DoorOpen {
       play_sound(SELECT_SND, ctx);
       self.take_program(ctx);
-      self.page = MenuPage::Lines;
+      self.page = OperatorMenuPage::Lines;
       self.volume_shown = None;
       return;
     }
-    let Some(row) = self.selected_row() else {
+    let Some(row) = self.highlighted_row() else {
       return;
     };
     match (self.page, row) {
-      (MenuPage::Lines, MenuRow::Heading(_))
-      | (MenuPage::Edit | MenuPage::About | MenuPage::DoorOpen, _) => return,
+      (OperatorMenuPage::Lines, MenuRow::Heading(_))
+      | (OperatorMenuPage::Edit | OperatorMenuPage::About | OperatorMenuPage::DoorOpen, _) => {
+        return;
+      }
       _ => play_sound(SELECT_SND, ctx),
     }
     match (self.page, row) {
-      (MenuPage::Confirm, MenuRow::Action(_, _, action)) => {
-        self.page = MenuPage::Lines;
+      (OperatorMenuPage::Confirm, MenuRow::Action(_, _, action)) => {
+        self.page = OperatorMenuPage::Lines;
         action(ctx);
       }
       (_, MenuRow::Section(section)) => {
-        self.parents.push((self.active_section, self.selected));
-        self.activate_section(section, first_selectable(section));
+        self.parents.push((self.active_section, self.highlighted));
+        self.activate_section(section, first_highlightable(section));
       }
-      (_, MenuRow::Config(_)) => self.page = MenuPage::Edit,
-      (_, MenuRow::Screen(MenuScreen::About)) => self.page = MenuPage::About,
-      (_, MenuRow::Action(_, true, _)) => self.page = MenuPage::Confirm,
+      (_, MenuRow::Config(_)) => self.page = OperatorMenuPage::Edit,
+      (_, MenuRow::Screen(MenuScreen::About)) => self.page = OperatorMenuPage::About,
+      (_, MenuRow::Action(_, true, _)) => self.page = OperatorMenuPage::Confirm,
       (_, MenuRow::Action(_, false, action)) => action(ctx),
       (_, MenuRow::Heading(_)) => {}
     }
@@ -161,36 +163,36 @@ impl OperatorMenuSystem {
 
   pub(super) fn navigate_back(&mut self, ctx: &SystemContext) {
     match self.page {
-      MenuPage::DoorOpen => play_sound(NOT_ALLOWED_SND, ctx),
-      MenuPage::Lines => {
+      OperatorMenuPage::DoorOpen => play_sound(NOT_ALLOWED_SND, ctx),
+      OperatorMenuPage::Lines => {
         play_sound(BACK_SND, ctx);
         match self.parents.pop() {
-          Some((parent, selected)) => self.activate_section(parent, selected),
+          Some((parent, highlighted)) => self.activate_section(parent, highlighted),
           None => {
-            self.page = MenuPage::DoorOpen;
+            self.page = OperatorMenuPage::DoorOpen;
             self.give_back_program(ctx);
           }
         }
       }
-      MenuPage::Edit | MenuPage::About | MenuPage::Confirm => {
+      OperatorMenuPage::Edit | OperatorMenuPage::About | OperatorMenuPage::Confirm => {
         play_sound(BACK_SND, ctx);
-        self.page = MenuPage::Lines;
+        self.page = OperatorMenuPage::Lines;
       }
     }
   }
 
   pub(super) fn navigate_inc(&mut self, ctx: &SystemContext) {
-    match (self.page, self.selected_row()) {
-      (MenuPage::Edit, Some(MenuRow::Config(config))) => {
+    match (self.page, self.highlighted_row()) {
+      (OperatorMenuPage::Edit, Some(MenuRow::Config(config))) => {
         let value = ctx.config.inc(config);
         log::debug!(target: "frontbox::display", "increment: {}", config.format(value));
       }
-      (MenuPage::DoorOpen, _) if self.change_volume(true, ctx) => {}
-      (MenuPage::Lines, _) => {
+      (OperatorMenuPage::DoorOpen, _) if self.change_volume(true, ctx) => {}
+      (OperatorMenuPage::Lines, _) => {
         let lines = menu_lines(self.active_section);
-        let next = (self.selected + 1..lines.len()).find(|&i| lines[i].selectable());
+        let next = (self.highlighted + 1..lines.len()).find(|&i| lines[i].can_be_highlighted());
         if let Some(next) = next {
-          self.selected = next;
+          self.highlighted = next;
         }
       }
       _ => return,
@@ -199,16 +201,18 @@ impl OperatorMenuSystem {
   }
 
   pub(super) fn navigate_dec(&mut self, ctx: &SystemContext) {
-    match (self.page, self.selected_row()) {
-      (MenuPage::Edit, Some(MenuRow::Config(config))) => {
+    match (self.page, self.highlighted_row()) {
+      (OperatorMenuPage::Edit, Some(MenuRow::Config(config))) => {
         ctx.config.dec(config);
       }
-      (MenuPage::DoorOpen, _) if self.change_volume(false, ctx) => {}
-      (MenuPage::Lines, _) => {
+      (OperatorMenuPage::DoorOpen, _) if self.change_volume(false, ctx) => {}
+      (OperatorMenuPage::Lines, _) => {
         let lines = menu_lines(self.active_section);
-        let prev = (0..self.selected).rev().find(|&i| lines[i].selectable());
+        let prev = (0..self.highlighted)
+          .rev()
+          .find(|&i| lines[i].can_be_highlighted());
         if let Some(prev) = prev {
-          self.selected = prev;
+          self.highlighted = prev;
         }
       }
       _ => return,
@@ -320,84 +324,87 @@ fn play_sound(name: &str, ctx: &SystemContext) {
 
 /// What the open operator menu shows, from [`OperatorMenuSystem::view`]
 #[derive(Clone, Copy)]
-pub struct MenuView {
+pub struct OperatorMenuView {
   /// The section the operator is in
   pub section: &'static MenuSection,
-  pub page: MenuPage,
+  pub page: OperatorMenuPage,
   /// Index into the section's [`lines`](Self::lines)
-  pub selected: usize,
+  pub highlighted: usize,
   /// The volume, while it shows on the door warning after inc or dec changed it
   pub volume: Option<u8>,
 }
 
-impl MenuView {
+impl OperatorMenuView {
   /// The section's name, then its rows
-  pub fn lines(&self) -> Vec<MenuLine> {
+  pub fn lines(&self) -> Vec<OperatorMenuLine> {
     menu_lines(self.section)
   }
 
-  /// The selected row, or `None` in a section without rows, where only its name is listed
-  pub fn selected_row(&self) -> Option<&'static MenuRow> {
-    selected_row(self.section, self.selected)
+  /// The highlighted row, or `None` in a section without rows, where only its name is listed
+  pub fn highlighted_row(&self) -> Option<&'static MenuRow> {
+    highlighted_row(self.section, self.highlighted)
   }
 }
 
-impl PartialEq for MenuView {
+impl PartialEq for OperatorMenuView {
   fn eq(&self, other: &Self) -> bool {
     std::ptr::eq(self.section, other.section)
       && self.page == other.page
-      && self.selected == other.selected
+      && self.highlighted == other.highlighted
       && self.volume == other.volume
   }
 }
 
-/// What takes the display: the warning shown when the door opens, the lines of the section, or a page for the selected
+/// What takes the display: the warning shown when the door opens, the lines of the section, or a page for the highlighted
 /// row
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MenuPage {
+pub enum OperatorMenuPage {
   /// The door is open and the menu isn't yet: high voltage is off, and select opens the menu
   DoorOpen,
   /// The section's name and rows
   Lines,
-  /// Editing the selected setting
+  /// Editing the highlighted setting
   Edit,
   About,
-  /// Asking to confirm the selected action
+  /// Asking to confirm the highlighted action
   Confirm,
 }
 
 /// A line in the list a section shows
 #[derive(Clone, Copy)]
-pub enum MenuLine {
+pub enum OperatorMenuLine {
   /// The section's name, as a heading above its rows
   Name(&'static str),
   Row(&'static MenuRow),
 }
 
-impl MenuLine {
-  /// Whether the selection can be put on it: anything but a heading
-  pub fn selectable(&self) -> bool {
-    !matches!(self, MenuLine::Name(_) | MenuLine::Row(MenuRow::Heading(_)))
+impl OperatorMenuLine {
+  /// Whether the highlight can be put on it: anything but a heading
+  pub fn can_be_highlighted(&self) -> bool {
+    !matches!(
+      self,
+      OperatorMenuLine::Name(_) | OperatorMenuLine::Row(MenuRow::Heading(_))
+    )
   }
 }
 
 /// The section's name, then its rows
-fn menu_lines(section: &'static MenuSection) -> Vec<MenuLine> {
-  std::iter::once(MenuLine::Name(&section.name))
-    .chain(section.rows.iter().map(MenuLine::Row))
+fn menu_lines(section: &'static MenuSection) -> Vec<OperatorMenuLine> {
+  std::iter::once(OperatorMenuLine::Name(&section.name))
+    .chain(section.rows.iter().map(OperatorMenuLine::Row))
     .collect()
 }
 
-fn first_selectable(section: &'static MenuSection) -> usize {
+fn first_highlightable(section: &'static MenuSection) -> usize {
   menu_lines(section)
     .iter()
-    .position(MenuLine::selectable)
+    .position(OperatorMenuLine::can_be_highlighted)
     .unwrap_or(0)
 }
 
-/// The row at line `selected` of `section`. The first line is the section's name.
-fn selected_row(section: &'static MenuSection, selected: usize) -> Option<&'static MenuRow> {
-  selected
+/// The row at line `highlighted` of `section`. The first line is the section's name.
+fn highlighted_row(section: &'static MenuSection, highlighted: usize) -> Option<&'static MenuRow> {
+  highlighted
     .checked_sub(1)
     .and_then(|index| section.rows.get(index))
 }
@@ -445,7 +452,14 @@ mod tests {
     );
 
     let mut context = TestContext::default();
-    context.insert_system(CoinDoorSystem::new("door").menu_buttons("back", "select", "inc", "dec"));
+    context.insert_system(
+      CoinDoorSystem::new("door").menu_buttons(crate::MenuButtonSwitches {
+        back: "back",
+        select: "select",
+        inc: "inc",
+        dec: "dec",
+      }),
+    );
     assert_eq!(setup_problem(&context.sys_ctx()), None);
   }
 
@@ -462,17 +476,17 @@ mod tests {
   fn opening_the_door_shows_the_warning_until_select_is_pressed() {
     let context = TestContext::default();
     let mut menu = door_opened(root(), &context);
-    assert_eq!(menu.view().unwrap().page, MenuPage::DoorOpen);
+    assert_eq!(menu.view().unwrap().page, OperatorMenuPage::DoorOpen);
     for navigate in [
       OperatorMenuSystem::navigate_inc,
       OperatorMenuSystem::navigate_dec,
       OperatorMenuSystem::navigate_back,
     ] {
       navigate(&mut menu, &context.sys_ctx());
-      assert_eq!(menu.view().unwrap().page, MenuPage::DoorOpen);
+      assert_eq!(menu.view().unwrap().page, OperatorMenuPage::DoorOpen);
     }
     menu.navigate_fwd(&context.sys_ctx());
-    assert_eq!(menu.view().unwrap().page, MenuPage::Lines);
+    assert_eq!(menu.view().unwrap().page, OperatorMenuPage::Lines);
   }
 
   #[cfg(feature = "sound")]
@@ -498,7 +512,7 @@ mod tests {
       menu.view().unwrap().volume,
       Some(frontbox_sound::configs::MAX_VOLUME - 1)
     );
-    assert_eq!(menu.view().unwrap().page, MenuPage::DoorOpen);
+    assert_eq!(menu.view().unwrap().page, OperatorMenuPage::DoorOpen);
 
     menu.on_tick(VOLUME_SHOWN_FOR - Duration::from_millis(1), &ctx);
     assert!(menu.view().unwrap().volume.is_some());
@@ -522,9 +536,9 @@ mod tests {
     let mut menu = opened(root(), &context);
     menu.navigate_fwd(&context.sys_ctx());
     menu.navigate_back(&context.sys_ctx());
-    assert_eq!(menu.view().unwrap().page, MenuPage::Lines);
+    assert_eq!(menu.view().unwrap().page, OperatorMenuPage::Lines);
     menu.navigate_back(&context.sys_ctx());
-    assert_eq!(menu.view().unwrap().page, MenuPage::DoorOpen);
+    assert_eq!(menu.view().unwrap().page, OperatorMenuPage::DoorOpen);
   }
 
   #[test]
@@ -533,7 +547,7 @@ mod tests {
     let mut menu = opened(root(), &context);
     menu.door_closed(&context.sys_ctx());
     menu.door_opened(&context.sys_ctx());
-    assert_eq!(menu.view().unwrap().page, MenuPage::DoorOpen);
+    assert_eq!(menu.view().unwrap().page, OperatorMenuPage::DoorOpen);
   }
 
   /// Another system, holding the slot or taking it over
@@ -609,7 +623,7 @@ mod tests {
     deliver(&mut menu, &mut context);
     assert_eq!(
       menu.view().unwrap().page,
-      MenuPage::Lines,
+      OperatorMenuPage::Lines,
       "back where it was"
     );
   }
@@ -666,13 +680,13 @@ mod tests {
   impl<const N: usize> System for Numbered<N> {}
 
   #[test]
-  fn the_selection_starts_below_the_sections_name() {
+  fn the_highlight_starts_below_the_sections_name() {
     let context = TestContext::default();
     let menu = opened(root(), &context);
     let view = menu.view().unwrap();
-    assert_eq!(view.selected, 1);
+    assert_eq!(view.highlighted, 1);
     assert!(
-      matches!(view.selected_row(), Some(MenuRow::Section(section)) if section.name == "Audio")
+      matches!(view.highlighted_row(), Some(MenuRow::Section(section)) if section.name == "Audio")
     );
   }
 
@@ -691,7 +705,7 @@ mod tests {
     let view = menu.view().unwrap();
     assert_eq!(view.section.name, "Audio");
     assert_eq!(view.lines().len(), 1);
-    assert!(view.selected_row().is_none());
+    assert!(view.highlighted_row().is_none());
   }
 
   #[test]
@@ -699,11 +713,11 @@ mod tests {
     let context = TestContext::default();
     let mut menu = opened(root(), &context);
     menu.navigate_inc(&context.sys_ctx());
-    let lights = menu.selected;
+    let lights = menu.highlighted;
     menu.navigate_fwd(&context.sys_ctx());
-    assert_ne!(menu.selected, lights);
+    assert_ne!(menu.highlighted, lights);
     menu.navigate_back(&context.sys_ctx());
-    assert_eq!(menu.selected, lights);
+    assert_eq!(menu.highlighted, lights);
   }
 
   #[test]
@@ -714,7 +728,7 @@ mod tests {
     menu.navigate_inc(&context.sys_ctx());
     menu.navigate_inc(&context.sys_ctx());
     menu.navigate_fwd(&context.sys_ctx());
-    assert_eq!(menu.view().unwrap().page, MenuPage::About);
+    assert_eq!(menu.view().unwrap().page, OperatorMenuPage::About);
   }
 
   #[test]
@@ -731,12 +745,12 @@ mod tests {
     let mut menu = opened(root, &context);
 
     menu.navigate_fwd(&context.sys_ctx());
-    assert_eq!(menu.view().unwrap().page, MenuPage::Confirm);
+    assert_eq!(menu.view().unwrap().page, OperatorMenuPage::Confirm);
     assert!(!ran.load(Ordering::Relaxed));
 
     // back cancels
     menu.navigate_back(&context.sys_ctx());
-    assert_eq!(menu.view().unwrap().page, MenuPage::Lines);
+    assert_eq!(menu.view().unwrap().page, OperatorMenuPage::Lines);
     assert!(!ran.load(Ordering::Relaxed));
 
     menu.navigate_fwd(&context.sys_ctx());

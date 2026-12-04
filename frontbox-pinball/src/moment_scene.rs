@@ -1,7 +1,7 @@
 use frontbox_core::prelude::*;
 use frontbox_scene::{Completes, PlayableScene, Scene, Scenes};
 
-/// The scene named `name` that frontbox comes with for a moment (the activity menu opening), to play when the app
+/// The scene named `name` that frontbox comes with for a moment (the program menu opening), to play when the app
 /// gives a system no scene of its own. `None`, quietly, for an app without it: one that hasn't added the bundle
 /// (`frontbox_display::add_bundle`). One that's there and can't be played is logged.
 pub(crate) fn moment_scene(resources: &Resources, name: &str) -> Option<PlayableScene<Completes>> {
@@ -29,7 +29,7 @@ mod tests {
     let resources = crate::scenes::bundle();
     for name in [
       crate::MENU_OPENED_SCENE,
-      crate::ACTIVITY_CHOSEN_SCENE,
+      crate::PROGRAM_CHOSEN_SCENE,
       crate::NEXT_HIGHLIGHTED_SCENE,
       crate::PREVIOUS_HIGHLIGHTED_SCENE,
       crate::MENU_CLOSED_SCENE,

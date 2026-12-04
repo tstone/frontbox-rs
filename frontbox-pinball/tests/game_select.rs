@@ -57,8 +57,8 @@ fn start() -> Scenario {
     .system(StandardBallManager::builder(TROUGH, EJECT).build())
     .system(
       GameSelectSystem::new(STANDARD)
-        .menu_activity(
-          MenuActivity::new(JUKEBOX, |ctx| {
+        .menu_program(
+          MenuProgram::new(JUKEBOX, |ctx| {
             ctx
               .systems
               .with::<Jukebox, _>(|jukebox| jukebox.start(ctx.into()))
@@ -181,8 +181,8 @@ fn holder(s: &mut Scenario) -> Option<&'static str> {
     .map(|holder| holder.name.rsplit("::").next().unwrap())
 }
 
-fn menu(s: &mut Scenario) -> ActivityMenu {
-  s.act(|ctx| ctx.states.get::<ActivityMenu>())
+fn menu(s: &mut Scenario) -> ProgramMenu {
+  s.act(|ctx| ctx.states.get::<ProgramMenu>())
 }
 
 /// Holds both flipper buttons until the menu opens, and lets them go
@@ -332,7 +332,7 @@ fn a_game_type_the_game_manager_doesnt_have_isnt_selected() {
 fn holding_the_buttons_opens_the_menu_at_the_selected_game_type() {
   let mut s = start();
   assert!(!menu(&mut s).is_open());
-  assert_eq!(menu(&mut s).activities, [STANDARD, DOUBLES, JUKEBOX]);
+  assert_eq!(menu(&mut s).programs, [STANDARD, DOUBLES, JUKEBOX]);
 
   s.close_switch(LEFT);
   s.close_switch(RIGHT);
@@ -358,7 +358,7 @@ fn another_held_button_opens_the_menu_too() {
 }
 
 #[test]
-fn the_highlight_goes_around_the_activities() {
+fn the_highlight_goes_around_the_programs() {
   let mut s = start();
   open_menu(&mut s);
 
@@ -401,7 +401,7 @@ fn choosing_a_game_type_selects_it_without_starting_a_game() {
 }
 
 #[test]
-fn choosing_an_activity_starts_it() {
+fn choosing_an_program_starts_it() {
   let mut s = start();
   open_menu(&mut s);
   s.hit_switch(LEFT);
@@ -469,7 +469,7 @@ fn the_menu_closes_when_no_button_is_pressed_for_a_while() {
 fn a_program_the_menu_doesnt_list_is_started_through_its_system() {
   let mut s = start();
   open_menu(&mut s);
-  assert!(!menu(&mut s).activities.contains(&"LED Test"));
+  assert!(!menu(&mut s).programs.contains(&"LED Test"));
 
   let started = s.act(|ctx| {
     ctx

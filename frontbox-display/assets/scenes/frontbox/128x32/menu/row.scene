@@ -5,24 +5,24 @@ Scene(
     cycle: Forever,
   ),
   variables: {
-    "arrow_offset": Value("selected_arrow_offset"),
+    "arrow_offset": Value("highlighted_arrow_offset"),
     "has_value": Bool(false),
     "label": Text("Replay score and extra ball awards"),
     "opens": Bool(true),
-    "text_color": Value("selected_text_color"),
+    "text_color": Value("highlighted_text_color"),
     "value": Text(""),
   },
   values: {
     "normal_arrow_offset": Vec2(Fixed(0.0, 0.0)),
     "normal_text_color": Color(Fixed(252, 200, 0, 255)),
-    "selected_arrow_offset": Vec2(Modulated(
+    "highlighted_arrow_offset": Vec2(Modulated(
       modulator: "Back and forth",
       spread: Vec2(
         x: (0.0, 2.0),
         y: (0.0, 0.0),
       ),
     )),
-    "selected_text_color": Color(Fixed(255, 255, 255, 255)),
+    "highlighted_text_color": Color(Fixed(255, 255, 255, 255)),
   },
   modulators: {
     "Back and forth": (

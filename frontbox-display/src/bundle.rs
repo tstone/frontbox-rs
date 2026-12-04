@@ -11,7 +11,7 @@ use crate::{bundled_fonts, bundled_scenes, bundled_sounds};
 ///   Any scene can play them, and they show in the scene editor's list of sounds.
 /// - The screens its systems and frontbox-pinball's show, and the frame frontbox-widgets' `Carousel` draws its pages
 ///   in, as `frontbox/<size>/...`
-/// - The scenes frontbox-pinball plays at a moment (the activity menu opening), as `frontbox/moments/...`. Each only
+/// - The scenes frontbox-pinball plays at a moment (the program menu opening), as `frontbox/moments/...`. Each only
 ///   plays a sound, so they suit any display.
 /// - The game's palette, `palette.hex`, as frontbox's own: saturated colors all around the hue circle for LEDs, a
 ///   warm white for GI, and dark blues and grays for the DMD. A game's own `palette.hex` replaces it.

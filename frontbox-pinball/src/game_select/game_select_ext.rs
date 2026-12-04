@@ -6,9 +6,9 @@ pub trait GameSelectExt {
   /// Makes the game type named `name` the one the next game is. See `GameSelectSystem::select_game_type`.
   fn select_game_type(&self, name: &str) -> bool;
 
-  /// Opens the menu a player picks a game type or another activity from. Returns whether it opened: it doesn't while
+  /// Opens the menu a player picks a game type or another program from. Returns whether it opened: it doesn't while
   /// the machine is doing something. See `GameSelectSystem::open_menu`.
-  fn open_activity_menu(&self) -> bool;
+  fn open_program_menu(&self) -> bool;
 }
 
 impl<'a> GameSelectExt for SystemContext<'a> {
@@ -20,7 +20,7 @@ impl<'a> GameSelectExt for SystemContext<'a> {
       .unwrap_or(false)
   }
 
-  fn open_activity_menu(&self) -> bool {
+  fn open_program_menu(&self) -> bool {
     let ctx = self;
     self
       .systems

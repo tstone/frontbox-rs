@@ -3,33 +3,35 @@ use frontbox_gfx::scene::{Prop, Transform};
 use frontbox_scene::OpenError;
 use frontbox_scene::prelude::*;
 
-use crate::operator_menu::{MenuLine, MenuPage, MenuView, OperatorMenuSystem};
+use crate::operator_menu::{
+  OperatorMenuLine, OperatorMenuPage, OperatorMenuSystem, OperatorMenuView,
+};
 
 /// Rows shown at once
 const ROWS_SHOWN: usize = 4;
 /// How far apart rows are, in pixels. A row's fragment draws the first row, and each one below it is moved down by this.
 const ROW_HEIGHT: f32 = 7.0;
-/// How long the selection takes to slide to another row
+/// How long the highlight takes to slide to another row
 const SLIDE_DURATION: Duration = Duration::from_millis(120);
 
-/// Shows the operator menu on the DMD while it's open, as a list of rows that scrolls to keep the selection in view.
+/// Shows the operator menu on the DMD while it's open, as a list of rows that scrolls to keep the highlight in view.
 /// It only draws: [`OperatorMenuSystem`] takes the buttons and moves through the menu, and this shows its
 /// [`view`](OperatorMenuSystem::view).
 ///
-/// It's drawn from fragments: scenes for its parts, `door_open`, `frame`, `selection`, `heading`, `row`, `edit`,
+/// It's drawn from fragments: scenes for its parts, `door_open`, `frame`, `highlight`, `heading`, `row`, `edit`,
 /// `about`, and `confirm`, in `frontbox/128x32/menu/` unless [`fragments`](Self::fragments) names another folder. A game
 /// changes how the menu looks by putting its own files under those names in its content folder.
 ///
 /// Each part is played as a copy of its fragment, moved down to its row. The copies are drawn frame first, then the
-/// selection, then the rows from the top. The code sets their variables:
+/// highlight, then the rows from the top. The code sets their variables:
 ///
-/// - `selection`: `offset`, how far it's moved from the first row to the selected one. It slides there when the
-///   selection moves.
+/// - `highlight`: `offset`, how far it's moved from the first row to the highlighted one. It slides there when the
+///   highlight moves.
 /// - `heading`: `text`, the section's name above its rows, or a heading among them
 /// - `row`: `label`, `value`, `opens` (it opens a section, screen, or action, so it shows the arrow), `has_value`
 ///   (it's a setting), and `changed` (a setting that isn't at its default). Each variable whose default points at a
-///   value named `selected_…` or `normal_…` is pointed at the one for whether the row is selected, so a fragment can
-///   add to what selection changes without code.
+///   value named `highlighted_…` or `normal_…` is pointed at the one for whether the row is highlighted, so a fragment can
+///   add to what highlight changes without code.
 /// - `edit`: `label`, `description`, `value`, and `changed`
 /// - `about`: `version`
 /// - `door_open`: shown when the door opens, before select opens the menu. `volume_shown` while inc or dec has just
@@ -38,9 +40,9 @@ const SLIDE_DURATION: Duration = Duration::from_millis(120);
 ///
 /// ```rust,ignore
 /// app.system(OperatorMenuSystem::new(&MENU));
-/// app.system(DmdMenuSystem::new());
+/// app.system(DmdOperatorMenuSystem::new());
 /// ```
-pub struct DmdMenuSystem {
+pub struct DmdOperatorMenuSystem {
   /// The folder the fragments are in
   folder: String,
   /// Of every layer it draws
@@ -50,10 +52,10 @@ pub struct DmdMenuSystem {
   /// What's on the display, in the order it's drawn
   shown: Vec<ShownPart>,
   /// The view last shown, and the parts it was shown as. `None` while the menu is closed.
-  last: Option<(MenuView, Vec<Part>)>,
+  last: Option<(OperatorMenuView, Vec<Part>)>,
 }
 
-impl DmdMenuSystem {
+impl DmdOperatorMenuSystem {
   pub fn new() -> Self {
     Self {
       folder: "frontbox/128x32/menu".into(),
@@ -65,7 +67,7 @@ impl DmdMenuSystem {
   }
 
   /// Reads the fragments from `folder` in the content folder or among the bundled scenes, by the names
-  /// [`DmdMenuSystem`] lists
+  /// [`DmdOperatorMenuSystem`] lists
   pub fn fragments(mut self, folder: impl Into<String>) -> Self {
     self.folder = folder.into();
     self
@@ -77,7 +79,7 @@ impl DmdMenuSystem {
     self
   }
 
-  /// Plays `parts`, keeping the playbacks of parts that are still in the same place. With `slide`, the selection eases
+  /// Plays `parts`, keeping the playbacks of parts that are still in the same place. With `slide`, the highlight eases
   /// to its row rather than being put there.
   fn show(&mut self, parts: &[Part], slide: bool, ctx: &SystemContext) {
     let Some(fragments) = &self.fragments else {
@@ -125,9 +127,9 @@ impl DmdMenuSystem {
   }
 
   /// What `view` shows, in the order it's drawn
-  fn parts(&self, view: &MenuView, ctx: &SystemContext) -> Vec<Part> {
-    match (view.page, view.selected_row()) {
-      (MenuPage::Edit, Some(MenuRow::Config(config))) => {
+  fn parts(&self, view: &OperatorMenuView, ctx: &SystemContext) -> Vec<Part> {
+    match (view.page, view.highlighted_row()) {
+      (OperatorMenuPage::Edit, Some(MenuRow::Config(config))) => {
         let value = ctx.config.inspect(config);
         return vec![
           Part::new(Fragment::Edit, 0)
@@ -137,10 +139,10 @@ impl DmdMenuSystem {
             .variable("changed", !config.is_default(value)),
         ];
       }
-      (MenuPage::Confirm, Some(MenuRow::Action(label, ..))) => {
+      (OperatorMenuPage::Confirm, Some(MenuRow::Action(label, ..))) => {
         return vec![Part::new(Fragment::Confirm, 0).variable("label", *label)];
       }
-      (MenuPage::DoorOpen, _) => {
+      (OperatorMenuPage::DoorOpen, _) => {
         return vec![
           Part::new(Fragment::DoorOpen, 0)
             .variable("volume_shown", view.volume.is_some())
@@ -148,7 +150,7 @@ impl DmdMenuSystem {
             .variable("bars", "|".repeat(view.volume.unwrap_or(0).into()).as_str()),
         ];
       }
-      (MenuPage::About, _) => {
+      (OperatorMenuPage::About, _) => {
         return vec![Part::new(Fragment::About, 0).variable("version", env!("CARGO_PKG_VERSION"))];
       }
       _ => {}
@@ -156,22 +158,22 @@ impl DmdMenuSystem {
 
     let lines = view.lines();
     let first = view
-      .selected
+      .highlighted
       .saturating_sub(2)
       .min(lines.len().saturating_sub(ROWS_SHOWN));
     let rows = lines.iter().enumerate().skip(first).take(ROWS_SHOWN);
-    let selection = Vec2::new(0.0, (view.selected - first) as f32 * ROW_HEIGHT);
+    let highlight = Vec2::new(0.0, (view.highlighted - first) as f32 * ROW_HEIGHT);
     let mut parts = vec![
       Part::new(Fragment::Frame, 0),
-      Part::new(Fragment::Selection, 0).eased("offset", selection),
+      Part::new(Fragment::Highlight, 0).eased("offset", highlight),
     ];
     for (row, (index, line)) in rows.enumerate() {
       let part = match line {
-        MenuLine::Name(name) => Part::new(Fragment::Heading, row).variable("text", *name),
-        MenuLine::Row(MenuRow::Heading(text)) => {
+        OperatorMenuLine::Name(name) => Part::new(Fragment::Heading, row).variable("text", *name),
+        OperatorMenuLine::Row(MenuRow::Heading(text)) => {
           Part::new(Fragment::Heading, row).variable("text", text.as_str())
         }
-        MenuLine::Row(MenuRow::Config(config)) => {
+        OperatorMenuLine::Row(MenuRow::Config(config)) => {
           let value = ctx.config.inspect(config);
           Part::new(Fragment::Row, row).row(
             config.label,
@@ -180,20 +182,20 @@ impl DmdMenuSystem {
             !config.is_default(value),
           )
         }
-        MenuLine::Row(MenuRow::Section(section)) => {
+        OperatorMenuLine::Row(MenuRow::Section(section)) => {
           Part::new(Fragment::Row, row).row(&section.name, "", true, false)
         }
-        MenuLine::Row(MenuRow::Screen(screen)) => {
+        OperatorMenuLine::Row(MenuRow::Screen(screen)) => {
           Part::new(Fragment::Row, row).row(screen.label(), "", true, false)
         }
-        MenuLine::Row(MenuRow::Action(text, ..)) => {
+        OperatorMenuLine::Row(MenuRow::Action(text, ..)) => {
           Part::new(Fragment::Row, row).row(text, "", true, false)
         }
       };
-      let selected = index == view.selected;
+      let highlighted = index == view.highlighted;
       parts.push(match &self.fragments {
         Some(fragments) if part.fragment == Fragment::Row => {
-          part.selected(&fragments.row, selected)
+          part.highlighted(&fragments.row, highlighted)
         }
         _ => part,
       });
@@ -202,13 +204,13 @@ impl DmdMenuSystem {
   }
 }
 
-impl Default for DmdMenuSystem {
+impl Default for DmdOperatorMenuSystem {
   fn default() -> Self {
     Self::new()
   }
 }
 
-impl System for DmdMenuSystem {
+impl System for DmdOperatorMenuSystem {
   fn description() -> Option<&'static str> {
     Some("Shows the operator menu on the DMD while it's open")
   }
@@ -247,13 +249,13 @@ impl System for DmdMenuSystem {
     {
       return;
     }
-    // the selection moved among the rows of the same section, so it slides there. Otherwise, such as going back to a
+    // the highlight moved among the rows of the same section, so it slides there. Otherwise, such as going back to a
     // section, it's put there straight away.
     let slide = self.last.as_ref().is_some_and(|(last, _)| {
       std::ptr::eq(last.section, view.section)
-        && last.page == MenuPage::Lines
-        && view.page == MenuPage::Lines
-        && last.selected != view.selected
+        && last.page == OperatorMenuPage::Lines
+        && view.page == OperatorMenuPage::Lines
+        && last.highlighted != view.highlighted
     });
     self.show(&parts, slide, ctx);
     self.last = Some((view, parts));
@@ -286,7 +288,7 @@ fn placed(scene: &Scene, row: usize, z: i8) -> Scene {
 struct Fragments {
   door_open: Scene,
   frame: Scene,
-  selection: Scene,
+  highlight: Scene,
   heading: Scene,
   row: Scene,
   edit: Scene,
@@ -305,7 +307,7 @@ impl Fragments {
     Ok(Self {
       door_open: open("door_open", DOOR_OPEN_SENDS)?,
       frame: open("frame", Sends { variables: &[] })?,
-      selection: open("selection", SELECTION_SENDS)?,
+      highlight: open("highlight", HIGHLIGHT_SENDS)?,
       heading: open("heading", HEADING_SENDS)?,
       row: open("row", ROW_SENDS)?,
       edit: open("edit", EDIT_SENDS)?,
@@ -318,7 +320,7 @@ impl Fragments {
     match fragment {
       Fragment::DoorOpen => &self.door_open,
       Fragment::Frame => &self.frame,
-      Fragment::Selection => &self.selection,
+      Fragment::Highlight => &self.highlight,
       Fragment::Heading => &self.heading,
       Fragment::Row => &self.row,
       Fragment::Edit => &self.edit,
@@ -351,12 +353,12 @@ const DOOR_OPEN_SENDS: Sends = Sends {
   ],
 };
 
-const SELECTION_SENDS: Sends = Sends {
+const HIGHLIGHT_SENDS: Sends = Sends {
   variables: &[SentVariable {
     name: "offset",
     sent_as: VariableType::Vec2,
     values: &[],
-    about: "How far it's moved from the first row to the selected one",
+    about: "How far it's moved from the first row to the highlighted one",
   }],
 };
 
@@ -455,7 +457,7 @@ const CONFIRM_SENDS: Sends = Sends {
 enum Fragment {
   DoorOpen,
   Frame,
-  Selection,
+  Highlight,
   Heading,
   Row,
   Edit,
@@ -503,15 +505,19 @@ impl Part {
       .variable("changed", changed)
   }
 
-  /// Points each of `scene`'s variables whose default is a `selected_…` or `normal_…` value at the one for `selected`
-  fn selected(mut self, scene: &Scene, selected: bool) -> Self {
-    let state = if selected { "selected_" } else { "normal_" };
+  /// Points each of `scene`'s variables whose default is a `highlighted_…` or `normal_…` value at the one for `highlighted`
+  fn highlighted(mut self, scene: &Scene, highlighted: bool) -> Self {
+    let state = if highlighted {
+      "highlighted_"
+    } else {
+      "normal_"
+    };
     for (name, default) in &scene.variables {
       let Value::Named(value) = default else {
         continue;
       };
       if let Some(rest) = value
-        .strip_prefix("selected_")
+        .strip_prefix("highlighted_")
         .or_else(|| value.strip_prefix("normal_"))
       {
         self
@@ -543,20 +549,20 @@ mod tests {
   }
 
   /// A context with the bundled scenes and the door open for `root`, and the DMD showing the warning
-  fn door_opened(context: &mut TestContext, root: MenuSection) -> DmdMenuSystem {
+  fn door_opened(context: &mut TestContext, root: MenuSection) -> DmdOperatorMenuSystem {
     context.insert_system(SceneSystem::new());
     context.set_resources(crate::scenes::bundle());
     let mut menu = OperatorMenuSystem::new(Box::leak(Box::new(root)));
     menu.door_opened(&context.sys_ctx());
     context.insert_system(menu);
-    let mut dmd = DmdMenuSystem::new();
+    let mut dmd = DmdOperatorMenuSystem::new();
     dmd.on_spawn(&context.sys_ctx());
     dmd.on_tick(Duration::ZERO, &context.sys_ctx());
     dmd
   }
 
   /// [`door_opened`], with select pressed to open the menu
-  fn spawned(context: &mut TestContext, root: MenuSection) -> DmdMenuSystem {
+  fn spawned(context: &mut TestContext, root: MenuSection) -> DmdOperatorMenuSystem {
     let mut dmd = door_opened(context, root);
     press(context, &mut dmd, SELECT);
     dmd
@@ -565,7 +571,7 @@ mod tests {
   /// Moves through the menu with `navigate`, and has the DMD show what it changed
   fn press(
     context: &TestContext,
-    dmd: &mut DmdMenuSystem,
+    dmd: &mut DmdOperatorMenuSystem,
     navigate: fn(&mut OperatorMenuSystem, &SystemContext),
   ) {
     let ctx = context.sys_ctx();
@@ -580,7 +586,7 @@ mod tests {
   const BACK: fn(&mut OperatorMenuSystem, &SystemContext) = OperatorMenuSystem::navigate_back;
 
   /// The parts last shown
-  fn parts(dmd: &DmdMenuSystem) -> Vec<Part> {
+  fn parts(dmd: &DmdOperatorMenuSystem) -> Vec<Part> {
     dmd
       .last
       .as_ref()
@@ -609,12 +615,12 @@ mod tests {
       .with::<SceneSystem, _>(|scenes| scenes.on_tick(Duration::from_millis(ms), &ctx));
   }
 
-  /// The selection's offset as it's drawn now
+  /// The highlight's offset as it's drawn now
   fn offset(context: &TestContext) -> Option<Value> {
     let ctx = context.sys_ctx();
     let scenes = ctx.systems.get::<SceneSystem>().unwrap();
-    let (_, selection) = scenes.shown().nth(1).unwrap();
-    selection.moment().variables.get("offset").cloned()
+    let (_, highlight) = scenes.shown().nth(1).unwrap();
+    highlight.moment().variables.get("offset").cloned()
   }
 
   #[test]
@@ -636,7 +642,7 @@ mod tests {
       fragments,
       [
         (Fragment::Frame, 0),
-        (Fragment::Selection, 0),
+        (Fragment::Highlight, 0),
         (Fragment::Heading, 0),
         (Fragment::Row, 1),
         (Fragment::Row, 2),
@@ -662,13 +668,13 @@ mod tests {
   }
 
   #[test]
-  fn the_selected_row_points_its_variables_at_the_selected_values() {
+  fn the_highlighted_row_points_its_variables_at_the_highlighted_values() {
     let mut context = TestContext::default();
     let dmd = spawned(&mut context, root());
     let parts = parts(&dmd);
     assert_eq!(
       variable(&parts[3], "text_color"),
-      Some(&Value::named("selected_text_color"))
+      Some(&Value::named("highlighted_text_color"))
     );
     assert_eq!(
       variable(&parts[4], "text_color"),
@@ -677,7 +683,7 @@ mod tests {
   }
 
   #[test]
-  fn moving_the_selection_keeps_the_playbacks_of_parts_in_the_same_place() {
+  fn moving_the_highlight_keeps_the_playbacks_of_parts_in_the_same_place() {
     let mut context = TestContext::default();
     let mut dmd = spawned(&mut context, root());
     let before = shown(&context);
@@ -685,16 +691,16 @@ mod tests {
     assert_eq!(shown(&context), before);
     assert_eq!(
       variable(&parts(&dmd)[4], "text_color"),
-      Some(&Value::named("selected_text_color"))
+      Some(&Value::named("highlighted_text_color"))
     );
   }
 
   #[test]
-  fn the_selection_slides_to_the_selected_row() {
+  fn the_highlight_slides_to_the_highlighted_row() {
     let mut context = TestContext::default();
     let mut dmd = spawned(&mut context, root());
     press(&context, &mut dmd, INC);
-    // it starts on the first selectable row, below the heading
+    // it starts on the first row that can be highlighted, below the heading
     advance(&context, 60);
     let Some(Value::Vec2(halfway)) = offset(&context) else {
       panic!("no offset");
@@ -705,7 +711,7 @@ mod tests {
   }
 
   #[test]
-  fn going_back_puts_the_selection_on_its_row_without_sliding() {
+  fn going_back_puts_the_highlight_on_its_row_without_sliding() {
     let mut context = TestContext::default();
     let mut dmd = spawned(&mut context, root());
     press(&context, &mut dmd, INC);
@@ -755,7 +761,7 @@ mod tests {
     let fragments = Fragments::open(&crate::scenes::bundle(), "frontbox/128x32/menu").unwrap();
     for (scene, sends) in [
       (&fragments.door_open, DOOR_OPEN_SENDS),
-      (&fragments.selection, SELECTION_SENDS),
+      (&fragments.highlight, HIGHLIGHT_SENDS),
       (&fragments.heading, HEADING_SENDS),
       (&fragments.row, ROW_SENDS),
       (&fragments.edit, EDIT_SENDS),

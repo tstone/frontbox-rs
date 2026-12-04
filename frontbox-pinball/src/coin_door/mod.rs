@@ -36,3 +36,12 @@ pub enum MenuButton {
   /// Moves up a list, or lowers a value
   Dec,
 }
+
+/// The switch of each menu button on the coin door, by name, for [`CoinDoorSystem::menu_buttons`]
+#[derive(Debug, Clone, Copy)]
+pub struct MenuButtonSwitches {
+  pub back: &'static str,
+  pub select: &'static str,
+  pub inc: &'static str,
+  pub dec: &'static str,
+}

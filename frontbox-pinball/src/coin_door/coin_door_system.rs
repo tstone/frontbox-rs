@@ -1,6 +1,8 @@
 use frontbox_core::prelude::*;
 
-use crate::coin_door::{CoinDoor, MenuButton, MenuButtonPressed, MenuButtonReleased};
+use crate::coin_door::{
+  CoinDoor, MenuButton, MenuButtonPressed, MenuButtonReleased, MenuButtonSwitches,
+};
 
 /// Reads the coin door switch into the `CoinDoor` state, for systems that act differently while an operator has the
 /// door open. Ball search doesn't run, and with `configs::IGNORE_DRAINS_WITH_COIN_DOOR_OPEN` a drain is put back into
@@ -15,7 +17,12 @@ use crate::coin_door::{CoinDoor, MenuButton, MenuButtonPressed, MenuButtonReleas
 /// ## Setup
 /// ```rust,ignore
 /// // at the root
-/// CoinDoorSystem::new(coin_door::OPEN_SWITCH.name).menu_buttons(BACK, SELECT, INC, DEC)
+/// CoinDoorSystem::new(coin_door::OPEN_SWITCH.name).menu_buttons(MenuButtonSwitches {
+///   back: BACK,
+///   select: SELECT,
+///   inc: INC,
+///   dec: DEC,
+/// })
 /// ```
 pub struct CoinDoorSystem {
   /// Closed while the door is shut
@@ -33,18 +40,12 @@ impl CoinDoorSystem {
   }
 
   /// The switches of the four menu buttons on the door
-  pub fn menu_buttons(
-    mut self,
-    back: &'static str,
-    select: &'static str,
-    inc: &'static str,
-    dec: &'static str,
-  ) -> Self {
+  pub fn menu_buttons(mut self, switches: MenuButtonSwitches) -> Self {
     self.menu_buttons = vec![
-      (back, MenuButton::Back),
-      (select, MenuButton::Select),
-      (inc, MenuButton::Inc),
-      (dec, MenuButton::Dec),
+      (switches.back, MenuButton::Back),
+      (switches.select, MenuButton::Select),
+      (switches.inc, MenuButton::Inc),
+      (switches.dec, MenuButton::Dec),
     ];
     self
   }

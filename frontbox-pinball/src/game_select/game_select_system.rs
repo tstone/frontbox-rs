@@ -11,11 +11,11 @@ use crate::*;
 const BALL_RETURN_TIMEOUT: Duration = Duration::from_secs(30);
 /// The scene played as the menu opens, unless `menu_opened_scene` gives another
 pub const MENU_OPENED_SCENE: &str = "frontbox/moments/menu_opened.scene";
-/// The scene played as an activity is chosen from the menu, unless `activity_chosen_scene` gives another
-pub const ACTIVITY_CHOSEN_SCENE: &str = "frontbox/moments/activity_chosen.scene";
-/// The scene played as the highlight moves to the next activity, unless `next_highlighted_scene` gives another
+/// The scene played as a program is chosen from the menu, unless `program_chosen_scene` gives another
+pub const PROGRAM_CHOSEN_SCENE: &str = "frontbox/moments/program_chosen.scene";
+/// The scene played as the highlight moves to the next program, unless `next_highlighted_scene` gives another
 pub const NEXT_HIGHLIGHTED_SCENE: &str = "frontbox/moments/next_highlighted.scene";
-/// The scene played as the highlight moves to the previous activity, unless `previous_highlighted_scene` gives
+/// The scene played as the highlight moves to the previous program, unless `previous_highlighted_scene` gives
 /// another
 pub const PREVIOUS_HIGHLIGHTED_SCENE: &str = "frontbox/moments/previous_highlighted.scene";
 /// The scene played as the menu closes with nothing chosen, unless `menu_closed_scene` gives another
@@ -24,7 +24,7 @@ pub const MENU_CLOSED_SCENE: &str = "frontbox/moments/menu_closed.scene";
 const MENU_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Keeps the game type the next game is, starts games, and runs the menu a player picks a game type or another
-/// activity from. What the machine is doing is the [`MachineProgram`] slot, which the game manager and other programs
+/// program from. What the machine is doing is the [`MachineProgram`] slot, which the game manager and other programs
 /// hold while they run: `GameSelectSystem` reads it, and holds it never.
 ///
 /// ```rust,ignore
@@ -41,21 +41,21 @@ const MENU_TIMEOUT: Duration = Duration::from_secs(30);
 ///   multiball), no player can be added until they come home, or for 30 seconds at most.
 ///
 /// ## The menu
-/// The menu is how a player picks a game type, or something else the app lists for them with `menu_activity`, such
+/// The menu is how a player picks a game type, or something else the app lists for them with `menu_program`, such
 /// as a jukebox. Something for the operator, such as a coil test, isn't listed. It opens while nothing holds the slot
 /// (a button held, with `menu_opens_when_held`, or `open_menu`), with the selected game type highlighted.
 /// `highlight_next` and `highlight_previous` move through them, `choose` picks the highlighted one, and `close_menu`
 /// leaves things as they were, as does 30 seconds with no button pressed. No player can be added while it's open.
 ///
-/// `GameSelectSystem` draws nothing: it publishes `ActivityMenu`, and another system shows it (`ActivityMenuSystem`, with
+/// `GameSelectSystem` draws nothing: it publishes `ProgramMenu`, and another system shows it (`ProgramMenuSystem`, with
 /// scenes that name the display). The buttons are `GameSelectSystem`'s, though: `menu_opens_when_held` names what
 /// opens the menu, and `menu_switches` what works it while it's open.
 ///
 /// ```rust,ignore
 /// app.system(
 ///   GameSelectSystem::new("Standard")
-///     .menu_activity(
-///       MenuActivity::new("Jukebox", |ctx| ctx.systems.with::<Jukebox, _>(|jukebox| jukebox.start(ctx.into())).unwrap_or(false))
+///     .menu_program(
+///       MenuProgram::new("Jukebox", |ctx| ctx.systems.with::<Jukebox, _>(|jukebox| jukebox.start(ctx.into())).unwrap_or(false))
 ///         .description("Play any track"),
 ///     )
 ///     .menu_opens_when_held(SwitchQ::name("action"), Duration::from_millis(1250))
@@ -66,17 +66,17 @@ const MENU_TIMEOUT: Duration = Duration::from_secs(30);
 ///       SwitchQ::name("start"),
 ///     ),
 /// );
-/// app.system(ActivityMenuSystem::new().z(10));
+/// app.system(ProgramMenuSystem::new().z(10));
 /// ```
 ///
-/// A scene plays as the menu opens, as the highlight moves, as an activity is chosen, and as the menu closes without
+/// A scene plays as the menu opens, as the highlight moves, as a program is chosen, and as the menu closes without
 /// one. Those frontbox comes with each play a sound (`MENU_OPENED_SCENE`, `NEXT_HIGHLIGHTED_SCENE`,
-/// `PREVIOUS_HIGHLIGHTED_SCENE`, `ACTIVITY_CHOSEN_SCENE`, `MENU_CLOSED_SCENE`), if the app has added them
+/// `PREVIOUS_HIGHLIGHTED_SCENE`, `PROGRAM_CHOSEN_SCENE`, `MENU_CLOSED_SCENE`), if the app has added them
 /// (`frontbox_display::add_bundle`). The builder of the same name (`menu_opened_scene` and so on) gives another.
 ///
 /// ## States
 /// - `SelectedGameType` - The game type the next game will be, or the one being played.
-/// - `ActivityMenu` - What's in the menu, and the one highlighted while it's open.
+/// - `ProgramMenu` - What's in the menu, and the one highlighted while it's open.
 /// - `PlayerEntry` - Open while a player can be added: nothing holds the slot, the menu is closed and the balls are
 ///   home, or the running game says one can join.
 ///
@@ -87,7 +87,7 @@ pub struct GameSelectSystem {
   default: &'static str,
   selected: &'static str,
   /// What the app listed for the menu, after the game types
-  menu_activities: Vec<MenuActivity>,
+  menu_programs: Vec<MenuProgram>,
   /// Set when a program ends with balls from it still in play. Player entry stays closed until they come home, or
   /// this timer times out.
   ball_return_timer: Option<u64>,
@@ -99,7 +99,7 @@ pub struct GameSelectSystem {
   /// Closes the menu when no button has been pressed for a while
   menu_timer: Option<u64>,
   menu_opened_scene: Option<PlayableScene<Completes>>,
-  activity_chosen_scene: Option<PlayableScene<Completes>>,
+  program_chosen_scene: Option<PlayableScene<Completes>>,
   next_highlighted_scene: Option<PlayableScene<Completes>>,
   previous_highlighted_scene: Option<PlayableScene<Completes>>,
   menu_closed_scene: Option<PlayableScene<Completes>>,
@@ -112,14 +112,14 @@ impl GameSelectSystem {
     Self {
       default,
       selected: default,
-      menu_activities: Vec::new(),
+      menu_programs: Vec::new(),
       ball_return_timer: None,
       highlighted: None,
       menu_switches: None,
       menu_openers: Vec::new(),
       menu_timer: None,
       menu_opened_scene: None,
-      activity_chosen_scene: None,
+      program_chosen_scene: None,
       next_highlighted_scene: None,
       previous_highlighted_scene: None,
       menu_closed_scene: None,
@@ -127,9 +127,9 @@ impl GameSelectSystem {
     }
   }
 
-  /// Lists `activity` in the menu, after the game types and anything listed before it
-  pub fn menu_activity(mut self, activity: MenuActivity) -> Self {
-    self.menu_activities.push(activity);
+  /// Lists `program` in the menu, after the game types and anything listed before it
+  pub fn menu_program(mut self, program: MenuProgram) -> Self {
+    self.menu_programs.push(program);
     self
   }
 
@@ -162,22 +162,22 @@ impl GameSelectSystem {
     self
   }
 
-  /// A scene to play each time an activity is chosen from the menu, in place of the one frontbox comes with
-  /// (`ACTIVITY_CHOSEN_SCENE`). It plays to its end, so it carries on into the activity that was chosen, or into
+  /// A scene to play each time a program is chosen from the menu, in place of the one frontbox comes with
+  /// (`PROGRAM_CHOSEN_SCENE`). It plays to its end, so it carries on into the program that was chosen, or into
   /// attract mode after a game type was.
-  pub fn activity_chosen_scene(mut self, scene: PlayableScene<Completes>) -> Self {
-    self.activity_chosen_scene = Some(scene);
+  pub fn program_chosen_scene(mut self, scene: PlayableScene<Completes>) -> Self {
+    self.program_chosen_scene = Some(scene);
     self
   }
 
-  /// A scene to play each time the highlight moves to the next activity, in place of the one frontbox comes with
+  /// A scene to play each time the highlight moves to the next program, in place of the one frontbox comes with
   /// (`NEXT_HIGHLIGHTED_SCENE`)
   pub fn next_highlighted_scene(mut self, scene: PlayableScene<Completes>) -> Self {
     self.next_highlighted_scene = Some(scene);
     self
   }
 
-  /// A scene to play each time the highlight moves to the previous activity, in place of the one frontbox comes with
+  /// A scene to play each time the highlight moves to the previous program, in place of the one frontbox comes with
   /// (`PREVIOUS_HIGHLIGHTED_SCENE`)
   pub fn previous_highlighted_scene(mut self, scene: PlayableScene<Completes>) -> Self {
     self.previous_highlighted_scene = Some(scene);
@@ -237,7 +237,7 @@ impl GameSelectSystem {
     let listed = self.menu_names(ctx);
     let selected = listed.iter().find(|name| **name == self.selected);
     let Some(highlighted) = selected.or(listed.first()).copied() else {
-      log::warn!(target: "frontbox::game_select", "The menu has nothing to show: no game types, and no activities listed");
+      log::warn!(target: "frontbox::game_select", "The menu has nothing to show: no game types, and no programs listed");
       return false;
     };
     log::info!(target: "frontbox::game_select", "Menu opened");
@@ -268,14 +268,14 @@ impl GameSelectSystem {
   }
 
   /// Picks the highlighted one and closes the menu: a game type is selected (see `select_game_type`), and anything
-  /// else is started. Does nothing while the menu is closed. Returns whether a game type was selected or an activity
+  /// else is started. Does nothing while the menu is closed. Returns whether a game type was selected or a program
   /// started.
   pub fn choose(&mut self, ctx: &ServiceContext) -> bool {
     let Some(highlighted) = self.highlighted else {
       return false;
     };
     self.forget_menu(ctx);
-    let chosen = match self.menu_activity_named(highlighted) {
+    let chosen = match self.menu_program_named(highlighted) {
       Some(start) => {
         let started = start(&ctx.for_system(self.handle));
         match started {
@@ -289,7 +289,7 @@ impl GameSelectSystem {
       None => self.select_game_type(highlighted, ctx),
     };
     if chosen {
-      play_moment(&self.activity_chosen_scene, &ctx.for_system(self.handle));
+      play_moment(&self.program_chosen_scene, &ctx.for_system(self.handle));
     }
     self.publish(ctx);
     chosen
@@ -331,12 +331,12 @@ impl GameSelectSystem {
   }
 
   /// The start of the one named `name` the app listed for the menu, if it's one of those rather than a game type
-  fn menu_activity_named(&self, name: &str) -> Option<Arc<StartActivity>> {
+  fn menu_program_named(&self, name: &str) -> Option<Arc<StartProgram>> {
     self
-      .menu_activities
+      .menu_programs
       .iter()
-      .find(|activity| activity.name == name)
-      .map(|activity| activity.start.clone())
+      .find(|program| program.name == name)
+      .map(|program| program.start.clone())
   }
 
   /// The names of what the menu lists: the game types, then what the app listed
@@ -344,7 +344,7 @@ impl GameSelectSystem {
     game_types(ctx)
       .into_iter()
       .map(|(name, _)| name)
-      .chain(self.menu_activities.iter().map(|activity| activity.name))
+      .chain(self.menu_programs.iter().map(|program| program.name))
       .collect()
   }
 
@@ -463,22 +463,22 @@ impl GameSelectSystem {
     }
   }
 
-  /// Publishes `SelectedGameType`, `ActivityMenu`, and `PlayerEntry` from `is_player_addable`. Called after anything
+  /// Publishes `SelectedGameType`, `ProgramMenu`, and `PlayerEntry` from `is_player_addable`. Called after anything
   /// that could change them; setting a state to the value it already has broadcasts nothing.
   fn publish(&self, ctx: &ServiceContext) {
     let ctx = &ctx.for_system(self.handle);
     let game_types = game_types(ctx);
     ctx.states.set(SelectedGameType(self.selected));
-    ctx.states.set(ActivityMenu {
-      activities: self.menu_names(ctx),
+    ctx.states.set(ProgramMenu {
+      programs: self.menu_names(ctx),
       highlighted: self.highlighted,
       descriptions: game_types
         .into_iter()
         .chain(
           self
-            .menu_activities
+            .menu_programs
             .iter()
-            .map(|activity| (activity.name, activity.description)),
+            .map(|program| (program.name, program.description)),
         )
         .filter_map(|(name, description)| Some((name, description?)))
         .collect(),
@@ -501,9 +501,8 @@ impl System for GameSelectSystem {
     if self.menu_opened_scene.is_none() {
       self.menu_opened_scene = moment_scene::moment_scene(&ctx.resources, MENU_OPENED_SCENE);
     }
-    if self.activity_chosen_scene.is_none() {
-      self.activity_chosen_scene =
-        moment_scene::moment_scene(&ctx.resources, ACTIVITY_CHOSEN_SCENE);
+    if self.program_chosen_scene.is_none() {
+      self.program_chosen_scene = moment_scene::moment_scene(&ctx.resources, PROGRAM_CHOSEN_SCENE);
     }
     if self.next_highlighted_scene.is_none() {
       self.next_highlighted_scene =
@@ -568,16 +567,16 @@ impl System for GameSelectSystem {
 /// for it, and returns whether it did.
 ///
 /// ```rust,ignore
-/// MenuActivity::new("Jukebox", |ctx| ctx.systems.with::<Jukebox, _>(|jukebox| jukebox.start(ctx.into())).unwrap_or(false))
+/// MenuProgram::new("Jukebox", |ctx| ctx.systems.with::<Jukebox, _>(|jukebox| jukebox.start(ctx.into())).unwrap_or(false))
 ///   .description("Play any track")
 /// ```
-pub struct MenuActivity {
+pub struct MenuProgram {
   name: &'static str,
   description: Option<&'static str>,
-  start: Arc<StartActivity>,
+  start: Arc<StartProgram>,
 }
 
-impl MenuActivity {
+impl MenuProgram {
   /// Listed as `name`, starting with `start`
   pub fn new(name: &'static str, start: impl Fn(&SystemContext) -> bool + 'static) -> Self {
     Self {
@@ -595,7 +594,7 @@ impl MenuActivity {
 }
 
 /// Asks a system to start, returning whether it did
-type StartActivity = dyn Fn(&SystemContext) -> bool;
+type StartProgram = dyn Fn(&SystemContext) -> bool;
 
 /// The game manager's game types, by name and the line about each, if any. None without a game manager.
 fn game_types(ctx: &SystemContext) -> Vec<(&'static str, Option<&'static str>)> {

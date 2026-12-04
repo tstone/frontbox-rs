@@ -22,10 +22,10 @@
 //!   it's over.
 //! - Anything else is started by asking its system to (a public `start` method that claims the slot), and ends when
 //!   its system releases the slot.
-//! - A player picks a game type, or something the app lists with `GameSelectSystem::menu_activity` (a jukebox),
+//! - A player picks a game type, or something the app lists with `GameSelectSystem::menu_program` (a jukebox),
 //!   from the menu. It opens with nothing holding the slot (e.g. from a held button, with
-//!   `GameSelectSystem::menu_opens_when_held`). It runs the menu and publishes it as the `ActivityMenu`
-//!   state, and a system for the machine's display shows it (`ActivityMenuSystem`).
+//!   `GameSelectSystem::menu_opens_when_held`). It runs the menu and publishes it as the `ProgramMenu`
+//!   state, and a system for the machine's display shows it (`ProgramMenuSystem`).
 //!
 //! # Overview: Game Start
 //! When the first player is added (e.g. by `CreditsSystem`, on a start press), `GameSelectSystem` passes them to the game manager, which starts the game and starts the `GameStarting` routine at the root.
@@ -157,7 +157,7 @@
 //! `CreditsSystem` (at the root) counts coins into credits, and adds a player on a start press, spending a credit, or
 //! none with the `FREE_PLAY` operator config on (the default). It flashes the start lamp while a press would add a
 //! player. `CreditsChanged` is emitted whenever the credits change, for a display to show them. A press that adds no
-//! player emits `StartRefused`, with the reason (no credit, a game in progress or ending, balls still coming home, the activity menu open, something that isn't a game running).
+//! player emits `StartRefused`, with the reason (no credit, a game in progress or ending, balls still coming home, the program menu open, something that isn't a game running).
 
 mod attract_system;
 pub mod ball_management;

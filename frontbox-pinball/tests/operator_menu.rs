@@ -120,7 +120,12 @@ fn app(ball_manager: StandardBallManager, team_systems: Vec<ChildSystemContainer
     .system(CompetitiveGame::new(2, team_systems, SwitchQ::name(START)))
     .system(CreditsSystem::new(SwitchQ::name(START)))
     .system(PlayfieldDrivers::new(DriverQ::name(SLING)))
-    .system(CoinDoorSystem::new(DOOR).menu_buttons(BACK, SELECT, INC, DEC))
+    .system(CoinDoorSystem::new(DOOR).menu_buttons(MenuButtonSwitches {
+      back: BACK,
+      select: SELECT,
+      inc: INC,
+      dec: DEC,
+    }))
     .system(OperatorMenuSystem::new(&MENU))
     .system(SwitchTestSystem::new());
   app
@@ -192,7 +197,7 @@ fn opening_the_door_leaves_the_game_running_until_the_menu_opens() {
 fn a_door_left_open_shows_the_warning_from_boot() {
   let app = app(StandardBallManager::builder(TROUGH, EJECT).build(), vec![]);
   let mut s = Scenario::new(app).closed(TROUGH).start();
-  assert_eq!(menu_page(&mut s), Some(MenuPage::DoorOpen));
+  assert_eq!(menu_page(&mut s), Some(OperatorMenuPage::DoorOpen));
 }
 
 #[test]
@@ -387,7 +392,7 @@ fn switch_test(s: &mut Scenario) -> Option<SwitchTestView> {
   })
 }
 
-fn menu_page(s: &mut Scenario) -> Option<MenuPage> {
+fn menu_page(s: &mut Scenario) -> Option<OperatorMenuPage> {
   s.act(|ctx| {
     ctx
       .systems
@@ -427,7 +432,7 @@ fn a_tool_started_from_the_menu_takes_over_from_it_and_hands_back() {
   assert_eq!(switch_test(&mut s), None);
   assert_eq!(
     menu_page(&mut s),
-    Some(MenuPage::Lines),
+    Some(OperatorMenuPage::Lines),
     "back where it was, not a step further back"
   );
   assert!(s.act(|ctx| ctx.states.is(GamePhase::Paused)));
@@ -450,7 +455,7 @@ fn closing_the_door_ends_a_running_tool_and_gives_the_game_back() {
   // opened again, it's the door warning, and no tool
   s.open_switch(DOOR);
   assert_eq!(holder(&mut s), Some("CompetitiveGame"));
-  assert_eq!(menu_page(&mut s), Some(MenuPage::DoorOpen));
+  assert_eq!(menu_page(&mut s), Some(OperatorMenuPage::DoorOpen));
   assert_eq!(switch_test(&mut s), None);
 }
 

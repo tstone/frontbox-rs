@@ -35,8 +35,8 @@ pub enum StartRefusedReason {
   GameEnding,
   /// No game is started, but balls from the last one are still coming home
   BallsReturning,
-  /// The activity menu is open, where the start button may be choosing from it
+  /// The program menu is open, where the start button may be choosing from it
   MenuOpen,
   /// Something that isn't a game is running (a jukebox, an LED test)
-  OtherActivityRunning,
+  OtherProgramRunning,
 }

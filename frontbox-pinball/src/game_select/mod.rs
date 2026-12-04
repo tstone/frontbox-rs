@@ -17,22 +17,22 @@
 //! 4. **Waits for balls** after a program ends with some still in play (a game quit during multiball). No player
 //!    can be added until they come home, or for 30 seconds at most.
 //! 5. **Runs the menu**, where a player picks a game type, or something else the app lists for them with
-//!    `menu_activity`, such as a jukebox. It opens with nothing holding the slot, from a held button
-//!    (`menu_opens_when_held`) or `ctx.open_activity_menu()`, and no player can be added while it's open. The
+//!    `menu_program`, such as a jukebox. It opens with nothing holding the slot, from a held button
+//!    (`menu_opens_when_held`) or `ctx.open_program_menu()`, and no player can be added while it's open. The
 //!    system moves the highlight and takes the choice, with the buttons named by `menu_switches`, and publishes
-//!    [`ActivityMenu`]. It takes the buttons but draws nothing: another system shows the state (`ActivityMenuSystem`).
+//!    [`ProgramMenu`]. It takes the buttons but draws nothing: another system shows the state (`ProgramMenuSystem`).
 //!
 //! # Who reads what
 //! - Attract mode (`AttractSystem`) runs while nothing holds the slot.
-//! - The menu's scenes (`ActivityMenuSystem`) read [`ActivityMenu`].
+//! - The menu's scenes (`ProgramMenuSystem`) read [`ProgramMenu`].
 //! - `CreditsSystem` reads `PlayerEntry`, and adds a player with `ctx.add_player()`.
 //! - A game manager reads [`SelectedGameType`] as a game starts: `CompetitiveGame` deals the players into the teams
 //!   that game type names.
 //!
 //! ```rust,ignore
 //! app.system(
-//!   GameSelectSystem::new("Standard").menu_activity(
-//!     MenuActivity::new("Jukebox", |ctx| ctx.systems.with::<Jukebox, _>(|jukebox| jukebox.start(ctx.into())).unwrap_or(false))
+//!   GameSelectSystem::new("Standard").menu_program(
+//!     MenuProgram::new("Jukebox", |ctx| ctx.systems.with::<Jukebox, _>(|jukebox| jukebox.start(ctx.into())).unwrap_or(false))
 //!       .description("Play any track"),
 //!   ),
 //! );
@@ -43,13 +43,13 @@
 //! app.system(Jukebox::new());
 //! ```
 
-mod activity_menu_system;
 mod game_select_ext;
 mod game_select_system;
+mod program_menu_system;
 
-pub use activity_menu_system::*;
 pub use game_select_ext::*;
 pub use game_select_system::*;
+pub use program_menu_system::*;
 
 use std::collections::BTreeMap;
 
@@ -61,21 +61,21 @@ use frontbox_core::prelude::*;
 #[derive(State, Serialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SelectedGameType(pub &'static str);
 
-/// The menu a player picks a game type or another activity from, set by `GameSelectSystem`. Read it with
-/// `ctx.states.get::<ActivityMenu>()`, or watch `StateChanged<ActivityMenu>`. It's the same whatever the machine shows
+/// The menu a player picks a game type or another program from, set by `GameSelectSystem`. Read it with
+/// `ctx.states.get::<ProgramMenu>()`, or watch `StateChanged<ProgramMenu>`. It's the same whatever the machine shows
 /// it on: a system for the machine's display reads it and draws it.
 #[derive(State, Serialize, Debug, Default, Clone, PartialEq, Eq)]
-pub struct ActivityMenu {
-  /// The names of what's in the menu: the game manager's game types, then what the app listed with `menu_activity`.
+pub struct ProgramMenu {
+  /// The names of what's in the menu: the game manager's game types, then what the app listed with `menu_program`.
   /// They're here while the menu is closed too.
-  pub activities: Vec<&'static str>,
+  pub programs: Vec<&'static str>,
   /// The one that `choose` would pick. `None` while the menu is closed.
   pub highlighted: Option<&'static str>,
   /// A line about each one that has one, by its name, for the menu to show under it
   pub descriptions: BTreeMap<&'static str, &'static str>,
 }
 
-impl ActivityMenu {
+impl ProgramMenu {
   /// The line about the one named `name`, if it has one
   pub fn description(&self, name: &str) -> Option<&'static str> {
     self.descriptions.get(name).copied()
@@ -85,9 +85,9 @@ impl ActivityMenu {
     self.highlighted.is_some()
   }
 
-  /// Where the highlighted one is in `activities`, from 0
+  /// Where the highlighted one is in `programs`, from 0
   pub fn highlighted_index(&self) -> Option<usize> {
     let highlighted = self.highlighted?;
-    self.activities.iter().position(|name| *name == highlighted)
+    self.programs.iter().position(|name| *name == highlighted)
   }
 }

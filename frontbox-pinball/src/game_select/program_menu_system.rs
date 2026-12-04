@@ -3,43 +3,43 @@ use frontbox_display::prelude::*;
 use frontbox_widgets::{Carousel, CarouselPage, Side};
 
 use crate::scenes::open_scene;
-use crate::{ActivityMenu, GameManagerExt};
+use crate::{GameManagerExt, ProgramMenu};
 
-const ACTIVITY_MENU_SCENE: &str = "frontbox/128x32/activity_menu.scene";
+const PROGRAM_MENU_SCENE: &str = "frontbox/128x32/program_menu.scene";
 
-/// Shows the activity menu while it's open, as a [`Carousel`] with a page for each activity:
-/// `frontbox/128x32/activity_menu.scene` unless [`page_scene`](Self::page_scene) names another, with the activity's
+/// Shows the program menu while it's open, as a [`Carousel`] with a page for each program:
+/// `frontbox/128x32/program_menu.scene` unless [`page_scene`](Self::page_scene) names another, with the program's
 /// name and the line about it it was registered with. A game type shows its players under its name instead, each in
-/// their team's color (`GameManager::team_layout`). Moving to the next activity turns the next page in from the right,
+/// their team's color (`GameManager::team_layout`). Moving to the next program turns the next page in from the right,
 /// and the one before from the left. It only draws: `GameSelectSystem` runs the menu, and this shows the
-/// `ActivityMenu` state it publishes.
+/// `ProgramMenu` state it publishes.
 ///
 /// The page and the carousel's frame name the display they're drawn on. A game replaces either by putting its own file
 /// under the same name in its content folder, or names others with [`page_scene`](Self::page_scene) and
 /// [`carousel`](Self::carousel).
 ///
 /// ```rust,ignore
-/// app.system(ActivityMenuSystem::new().z(10));
+/// app.system(ProgramMenuSystem::new().z(10));
 /// ```
-pub struct ActivityMenuSystem {
+pub struct ProgramMenuSystem {
   page_scene: &'static str,
   z: i8,
   carousel: Carousel,
-  /// Where the activity shown is in the list, and what its page was sent
+  /// Where the program shown is in the list, and what its page was sent
   shown: Option<(usize, Vec<(String, Value)>)>,
 }
 
-impl ActivityMenuSystem {
+impl ProgramMenuSystem {
   pub fn new() -> Self {
     Self {
-      page_scene: ACTIVITY_MENU_SCENE,
+      page_scene: PROGRAM_MENU_SCENE,
       z: 0,
       carousel: Carousel::new(),
       shown: None,
     }
   }
 
-  /// The scene for an activity's page, by name, in place of the bundled one. It's sent the same variables.
+  /// The scene for a program's page, by name, in place of the bundled one. It's sent the same variables.
   pub fn page_scene(mut self, name: &'static str) -> Self {
     self.page_scene = name;
     self
@@ -60,7 +60,7 @@ impl ActivityMenuSystem {
   }
 
   /// Shows `menu` if it's open, and nothing if it isn't
-  fn show(&mut self, menu: &ActivityMenu, ctx: &SystemContext) {
+  fn show(&mut self, menu: &ProgramMenu, ctx: &SystemContext) {
     // a game type's teams come from the game manager, which runs it
     let layout = menu
       .highlighted
@@ -81,10 +81,10 @@ impl ActivityMenuSystem {
       .fold(CarouselPage::new(self.page_scene), |page, (name, value)| {
         page.variable(name, value)
       });
-    self.carousel.show_arrows(menu.activities.len() > 1);
+    self.carousel.show_arrows(menu.programs.len() > 1);
     match &self.shown {
       Some((from, _)) if *from != at => {
-        let side = turned_from(*from, at, menu.activities.len());
+        let side = turned_from(*from, at, menu.programs.len());
         self.carousel.turn_to(page, side, ctx);
       }
       _ => self.carousel.show(page, ctx),
@@ -93,32 +93,32 @@ impl ActivityMenuSystem {
   }
 }
 
-impl Default for ActivityMenuSystem {
+impl Default for ProgramMenuSystem {
   fn default() -> Self {
     Self::new()
   }
 }
 
-impl System for ActivityMenuSystem {
+impl System for ProgramMenuSystem {
   fn description() -> Option<&'static str> {
-    Some("Shows the activity menu while it's open")
+    Some("Shows the program menu while it's open")
   }
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
     // the carousel opens the page when it's first shown; this reports a page that doesn't fit what's sent, up front
     open_scene(&ctx.resources, self.page_scene, MENU_SENDS, 0);
     self.carousel = std::mem::replace(&mut self.carousel, Carousel::new()).z(self.z);
-    self.show(&ctx.states.get::<ActivityMenu>(), ctx);
+    self.show(&ctx.states.get::<ProgramMenu>(), ctx);
   }
 
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
-    if let Some(changed) = event.downcast_ref::<StateChanged<ActivityMenu>>() {
+    if let Some(changed) = event.downcast_ref::<StateChanged<ProgramMenu>>() {
       self.show(&changed.to, ctx);
     }
   }
 }
 
-/// The side the page for activity `to` comes round from, moving from activity `from` among `count`. The next one along,
+/// The side the page for program `to` comes round from, moving from program `from` among `count`. The next one along,
 /// wrapping round from the last to the first, comes from the right, and any other from the left.
 fn turned_from(from: usize, to: usize, count: usize) -> Side {
   match (from + 1) % count.max(1) == to {
@@ -129,7 +129,7 @@ fn turned_from(from: usize, to: usize, count: usize) -> Side {
 
 /// What the menu scene is sent for `menu`, with the team of each player of the highlighted game type in `layout`.
 /// Nothing while it's closed. The players are shown in place of the description, when there are any.
-fn menu_variables(menu: &ActivityMenu, layout: Option<&[u8]>) -> Vec<(String, Value)> {
+fn menu_variables(menu: &ProgramMenu, layout: Option<&[u8]>) -> Vec<(String, Value)> {
   let Some(highlighted) = menu.highlighted else {
     return Vec::new();
   };
@@ -164,13 +164,13 @@ const MENU_SENDS: Sends = Sends {
       name: "name",
       sent_as: VariableType::Text,
       values: &[],
-      about: "The name of the highlighted activity, e.g. Standard",
+      about: "The name of the highlighted program, e.g. Standard",
     },
     SentVariable {
       name: "description",
       sent_as: VariableType::Text,
       values: &[],
-      about: "A line about the highlighted activity, e.g. Everyone on one team. Empty for one registered without one.",
+      about: "A line about the highlighted program, e.g. Everyone on one team. Empty for one registered without one.",
     },
     SentVariable {
       name: "description_visible",
@@ -238,15 +238,15 @@ mod tests {
   const STANDARD: &str = "Standard";
   const JUKEBOX: &str = "Jukebox";
 
-  fn menu(highlighted: Option<&'static str>) -> ActivityMenu {
-    ActivityMenu {
-      activities: vec![STANDARD, JUKEBOX],
+  fn menu(highlighted: Option<&'static str>) -> ProgramMenu {
+    ProgramMenu {
+      programs: vec![STANDARD, JUKEBOX],
       highlighted,
       descriptions: [(JUKEBOX, "Play any track")].into(),
     }
   }
 
-  fn changed(to: ActivityMenu) -> StateChanged<ActivityMenu> {
+  fn changed(to: ProgramMenu) -> StateChanged<ProgramMenu> {
     StateChanged {
       from: menu(None),
       to,
@@ -257,18 +257,18 @@ mod tests {
   fn the_bundled_scene_fits_what_is_sent() {
     let resources = crate::scenes::bundle();
     assert_eq!(
-      MENU_SENDS.check(&Scene::open(&resources, ACTIVITY_MENU_SCENE).unwrap()),
+      MENU_SENDS.check(&Scene::open(&resources, PROGRAM_MENU_SCENE).unwrap()),
       []
     );
   }
 
   #[test]
-  fn the_highlighted_activity_is_shown_while_the_menu_is_open() {
+  fn the_highlighted_program_is_shown_while_the_menu_is_open() {
     let mut context = TestContext::default();
     context.insert_system(SceneSystem::new());
     context.set_resources(crate::scenes::bundle());
 
-    let mut system = ActivityMenuSystem::new();
+    let mut system = ProgramMenuSystem::new();
     system.on_spawn(&context.sys_ctx());
     assert!(!system.carousel.is_shown());
 
@@ -307,7 +307,7 @@ mod tests {
   }
 
   #[test]
-  fn an_activity_without_teams_shows_its_description_and_no_players() {
+  fn an_program_without_teams_shows_its_description_and_no_players() {
     let variables = menu_variables(&menu(Some(JUKEBOX)), None);
     assert_eq!(sent(&variables, "description_visible"), Value::Bool(true));
     assert_eq!(sent(&variables, "player_1_visible"), Value::Bool(false));
@@ -323,7 +323,7 @@ mod tests {
   }
 
   #[test]
-  fn the_next_activity_comes_from_the_right_and_the_one_before_from_the_left() {
+  fn the_next_program_comes_from_the_right_and_the_one_before_from_the_left() {
     assert_eq!(turned_from(0, 1, 3), Side::Right);
     assert_eq!(turned_from(2, 0, 3), Side::Right);
     assert_eq!(turned_from(1, 0, 3), Side::Left);
