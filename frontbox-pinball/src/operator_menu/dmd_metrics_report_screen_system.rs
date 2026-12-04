@@ -33,10 +33,11 @@ const TOTALS_TURN: Duration = Duration::from_secs(3);
 /// menu. A counter is drawn with `counter`, `bar` and `day_mark` in `frontbox/128x32/metrics/` unless
 /// [`scene_folder`](Self::scene_folder) names another, over the menu's `frame`. The code sets their variables:
 ///
-/// - `counter`: `label`; `count`; `left` and `right`, the totals beneath the bars; `totals_shown`, and
-///   `prompt_shown` while it asks whether to reset the counter. The totals take turns with what it counted per game
-///   over the range (once a game has been played in it) and, for a reset counter, with when it was reset and its
-///   total over all time.
+/// - `counter`: `label`; `count`; `left_label`, `left_value`, `right_label` and `right_value`, the totals beneath
+///   the bars; `totals_shown`, and `prompt_shown` while it asks whether to reset the counter. The totals (Today, and
+///   the range) take turns with what it counted per game over the range (Avg, and the share of Games it counted in,
+///   once a game has been played in it) and, for a reset counter, with when it was reset and its total over all time
+///   (Reset, and Life).
 /// - `bar`: `position` (its center), `width` and `height`, one for each bar with a count
 /// - `day_mark`: `position`, in the gap before each bar that starts at midnight
 ///
@@ -215,23 +216,39 @@ fn parts(view: &MetricsReportView, line_shown: usize, fragments: &Fragments) -> 
   }
 }
 
-/// The lines of a counter's totals beneath its bars, each a left and a right, which take turns
-fn totals_lines(counter: &CounterView) -> Vec<(String, String)> {
+/// A line of a counter's totals beneath its bars: a label and a value on the left, then on the right
+#[derive(Debug, Clone, PartialEq)]
+struct TotalsLine {
+  left: (String, String),
+  right: (String, String),
+}
+
+impl TotalsLine {
+  fn new(left: (&str, String), right: (&str, String)) -> Self {
+    Self {
+      left: (left.0.into(), left.1),
+      right: (right.0.into(), right.1),
+    }
+  }
+}
+
+/// The lines of a counter's totals beneath its bars, which take turns
+fn totals_lines(counter: &CounterView) -> Vec<TotalsLine> {
   let bars = &counter.bars;
-  let mut lines = vec![(
-    format!("Today {}", count_text(bars.today)),
-    format!("{} {}", bars.range.label(), count_text(bars.in_range)),
+  let mut lines = vec![TotalsLine::new(
+    ("Today", count_text(bars.today)),
+    (bars.range.label(), count_text(bars.in_range)),
   )];
   if bars.games > 0 {
-    lines.push((
-      format!("{} per game", per_game(bars.in_games, bars.games)),
-      format!("{} of games", percent(bars.games_counted_in, bars.games)),
+    lines.push(TotalsLine::new(
+      ("Avg", per_game(bars.in_games, bars.games)),
+      ("Games", percent(bars.games_counted_in, bars.games)),
     ));
   }
   if let Some(reset) = counter.reset {
-    lines.push((
-      format!("Since {}", day_of(reset.at)),
-      format!("Life {}", count_text(reset.lifetime)),
+    lines.push(TotalsLine::new(
+      ("Reset", day_of(reset.at)),
+      ("Life", count_text(reset.lifetime)),
     ));
   }
   lines
@@ -240,14 +257,16 @@ fn totals_lines(counter: &CounterView) -> Vec<(String, String)> {
 fn counter_parts(counter: &CounterView, line_shown: usize) -> Vec<Part> {
   let bars = &counter.bars;
   let lines = totals_lines(counter);
-  let (left, right) = lines[line_shown % lines.len()].clone();
+  let line = &lines[line_shown % lines.len()];
   let mut parts = vec![
     Part::new(Fragment::Frame, 0),
     Part::new(Fragment::Counter, 0)
       .variable("label", counter.label.as_str())
       .variable("count", count_text(counter.count).as_str())
-      .variable("left", left.as_str())
-      .variable("right", right.as_str())
+      .variable("left_label", line.left.0.as_str())
+      .variable("left_value", line.left.1.as_str())
+      .variable("right_label", line.right.0.as_str())
+      .variable("right_value", line.right.1.as_str())
       .variable("totals_shown", !counter.confirming)
       .variable("prompt_shown", counter.confirming),
   ];
@@ -388,22 +407,34 @@ const COUNTER_SENDS: Sends = Sends {
       about: "What it has counted since it was last reset",
     },
     SentVariable {
-      name: "left",
+      name: "left_label",
       sent_as: VariableType::Text,
       values: &[],
-      about: "Today's count, or when it was last reset",
+      about: "What the left value beneath the bars is: Today, Avg (per game), or Reset",
     },
     SentVariable {
-      name: "right",
+      name: "left_value",
       sent_as: VariableType::Text,
       values: &[],
-      about: "The count over the bars' range, or its total over all time",
+      about: "Today's count, the average per game over the range, or the day it was last reset",
+    },
+    SentVariable {
+      name: "right_label",
+      sent_as: VariableType::Text,
+      values: &[],
+      about: "What the right value beneath the bars is: the range (30d), Games, or Life",
+    },
+    SentVariable {
+      name: "right_value",
+      sent_as: VariableType::Text,
+      values: &[],
+      about: "The count over the range, the share of its games it counted in, or its total over all time",
     },
     SentVariable {
       name: "totals_shown",
       sent_as: VariableType::Bool,
       values: &[],
-      about: "Whether `left` and `right` show",
+      about: "Whether the totals beneath the bars show",
     },
     SentVariable {
       name: "prompt_shown",
@@ -564,12 +595,23 @@ mod tests {
       lifetime: 18204,
     });
     let totals = counter_parts(&view, 0);
-    assert_eq!(variable(&totals[1], "left"), Some(&Value::from("Today 7")));
-    assert_eq!(variable(&totals[1], "right"), Some(&Value::from("3d 24")));
+    assert_eq!(
+      variable(&totals[1], "left_label"),
+      Some(&Value::from("Today"))
+    );
+    assert_eq!(variable(&totals[1], "left_value"), Some(&Value::from("7")));
+    assert_eq!(
+      variable(&totals[1], "right_label"),
+      Some(&Value::from("3d"))
+    );
+    assert_eq!(
+      variable(&totals[1], "right_value"),
+      Some(&Value::from("24"))
+    );
     let reset = counter_parts(&view, 1);
     assert_eq!(
-      variable(&reset[1], "right"),
-      Some(&Value::from("Life 18,204"))
+      variable(&reset[1], "right_value"),
+      Some(&Value::from("18,204"))
     );
   }
 
@@ -585,14 +627,8 @@ mod tests {
     });
     assert_eq!(totals_lines(&view).len(), 3);
     let parts = counter_parts(&view, 1);
-    assert_eq!(
-      variable(&parts[1], "left"),
-      Some(&Value::from("2.4 per game"))
-    );
-    assert_eq!(
-      variable(&parts[1], "right"),
-      Some(&Value::from("5% of games"))
-    );
+    assert_eq!(variable(&parts[1], "left_value"), Some(&Value::from("2.4")));
+    assert_eq!(variable(&parts[1], "right_value"), Some(&Value::from("5%")));
   }
 
   #[test]

@@ -3,8 +3,10 @@ Scene(
   variables: {
     "label": Text("Games Played"),
     "count": Text("1,204"),
-    "left": Text("Today 38"),
-    "right": Text("3 days 211"),
+    "left_label": Text("Today"),
+    "left_value": Text("38"),
+    "right_label": Text("3d"),
+    "right_value": Text("21,781"),
     "totals_shown": Bool(true),
     "prompt_shown": Bool(false),
   },
@@ -82,20 +84,47 @@ Scene(
     Display(
       display: "Dmd",
       layer: (
-        name: "Left",
+        name: "Left Label",
         visible: Variable("totals_shown"),
         fill: (
-          base: Solid(Fixed(157, 205, 220, 255)),
+          base: Solid(Fixed(84, 122, 140, 255)),
         ),
         region: (
           transform: [
-            Translate(Fixed(33.5, 27.5)),
+            Translate(Fixed(15.0, 27.5)),
           ],
           base: Text(
-            text: Variable("left"),
+            text: Variable("left_label"),
             font: "frontbox/fonts/DMDSmall.ttf",
             size: Fixed(16.0),
-            width: Fixed(60.0),
+            width: Fixed(26.0),
+            height: Fixed(7.0),
+            align: Right,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Left Value",
+        visible: Variable("totals_shown"),
+        fill: (
+          base: Solid(Fixed(255, 255, 255, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(45.5, 27.5)),
+          ],
+          base: Text(
+            text: Variable("left_value"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(27.0),
             height: Fixed(7.0),
             align: Left,
             vertical_align: Middle,
@@ -109,22 +138,49 @@ Scene(
     Display(
       display: "Dmd",
       layer: (
-        name: "Right",
+        name: "Right Label",
         visible: Variable("totals_shown"),
         fill: (
-          base: Solid(Fixed(157, 205, 220, 255)),
+          base: Solid(Fixed(84, 122, 140, 255)),
         ),
         region: (
           transform: [
-            Translate(Fixed(94.0, 27.5)),
+            Translate(Fixed(79.5, 27.5)),
           ],
           base: Text(
-            text: Variable("right"),
+            text: Variable("right_label"),
             font: "frontbox/fonts/DMDSmall.ttf",
             size: Fixed(16.0),
-            width: Fixed(60.0),
+            width: Fixed(27.0),
             height: Fixed(7.0),
             align: Right,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Right Value",
+        visible: Variable("totals_shown"),
+        fill: (
+          base: Solid(Fixed(255, 255, 255, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(110.0, 27.5)),
+          ],
+          base: Text(
+            text: Variable("right_value"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(26.0),
+            height: Fixed(7.0),
+            align: Left,
             vertical_align: Middle,
             kerning: Fixed(0.0),
             leading: Fixed(0.0),
