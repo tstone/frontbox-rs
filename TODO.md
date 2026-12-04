@@ -1,9 +1,3 @@
-- Coin door:
-  - The other tools started from the menu, built like `SwitchTestSystem`: a public `start` that takes over the `MachineProgram` slot from the menu, a menu row whose action calls it, and `MenuButtonPressed` for its buttons. Keep them to quick checks at a show; the web console is the tool for development. Closing the door ends a tool (each one releases the slot on `StateChanged<CoinDoor>`), so a coil test runs with the door open and the door's interlock switch pulled out for 48V.
-  - A tool is started by a select press that's still held. `SwitchTestSystem` reports nothing until `MenuButtonReleased` for select. A tool where select does something (a coil test firing) needs the same.
-  - Decide: a slam tilt during a pause is logged and counted, but doesn't end the game.
-  - lotko: check each `on_deactivate` that assumes the turn or game is over (`DmdFlavorPanel` drops its art), as a pause deactivates them too. Clear on the event that says it's over (`TurnStarting`, as `BallSaveSystem` does) instead.
-- Menu: fire a coil from its settings' edit screen
 - Sound: SFX, music, and callout volumes as configs next to `configs::VOLUME`, for the menu. On its own branch.
   - SFX play on kira's main track, so they need a sub-track of their own to have a volume.
   - The music track's volume is used for ducking under callouts, so put it inside a music-volume track and keep ducking relative.
@@ -41,6 +35,7 @@
 - Low-voltage drivers over the EXP bus, on a FAST FP-LUM-0709: one LED channel as a PWM output for things that aren't lights (motors, relays, etc.), owned by a system and kept out of light management so scenes can't turn them on. Core's boot check should count these as using a channel too, so a light and an output can't share one.
 - Alphanumeric/NeoSeg support
 - Scenes support firing coils and moving motors/servos
+- Menu: fire a coil from its settings' edit screen
 - FAST has a built in "show" feature. Would it be possible to enable a simpler subset of Scenes to work with this?
 - With track names known from jukebox, could we scroll them on the display whenever it changes (probably game specific)
 - Menu: show the `MenuSection` tree in other places. The console's config view can list the whole tree at once, and an alphanumeric display needs its own drawing system reading `OperatorMenuSystem::view`, as `DmdMenuSystem` does.
