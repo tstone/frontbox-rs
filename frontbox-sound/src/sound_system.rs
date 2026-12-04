@@ -105,13 +105,6 @@ impl SoundSystem {
     self.callouts_pending > 0
   }
 
-  /// The level the game mixes callouts at relative to everything else, in decibels, for lines recorded quieter or louder
-  /// than its other sounds. 0 is as recorded, and above it boosts them, which can clip loud lines. The operator's
-  /// [`configs::CALLOUT_VOLUME`] turns them down from here.
-  pub fn set_callout_volume(&mut self, db: f32) {
-    let _ = self.tx.send(SetCalloutVolume(db));
-  }
-
   /// Play the music at `path` over and over until it's stopped or other music replaces it. `crossfade` is how long it
   /// takes to fade in from music already playing, and how long each loop crossfades into the next. Each loop starts
   /// `crossfade` into the track, so its first `crossfade` only plays the first time. With no crossfade, it loops start to

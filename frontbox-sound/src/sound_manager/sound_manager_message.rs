@@ -25,8 +25,6 @@ pub(crate) enum SoundManagerMessage {
   /// Cut off the sounds a playback is still playing
   StopPlaybackSfx(PlaybackId),
   PlayCallout(CalloutRequest),
-  /// The level the game mixes callouts at, in decibels where 0 is as recorded
-  SetCalloutVolume(f32),
   /// The operator's volumes
   SetVolumes(Volumes),
   PlayMusic(PathBuf, Duration),

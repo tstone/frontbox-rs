@@ -31,8 +31,6 @@ pub(crate) struct SoundManager {
   rx: mpsc::UnboundedReceiver<SoundManagerMessage>,
   completed_tx: mpsc::UnboundedSender<CalloutCompleted>,
   sounds: HashMap<SoundKey, StaticSoundData>,
-  /// The level the game mixes callouts at, in decibels
-  callout_mix: f32,
   /// The operator's
   volumes: Volumes,
   /// The music asked for, so it can be picked up again on a new connection
@@ -55,7 +53,6 @@ impl SoundManager {
       rx,
       completed_tx,
       sounds: HashMap::new(),
-      callout_mix: 0.0,
       volumes: Volumes::default(),
       music: None,
       music_paused: false,
@@ -99,7 +96,6 @@ impl SoundManager {
         }
       }
       SoundManagerMessage::PlayCallout(request) => self.play_callout(request),
-      SoundManagerMessage::SetCalloutVolume(db) => self.set_callout_mix(db),
       SoundManagerMessage::SetVolumes(volumes) => self.set_volumes(volumes),
       SoundManagerMessage::PlayMusic(path, crossfade) => self.play_music(path, crossfade),
       SoundManagerMessage::StopMusic(crossfade) => self.stop_music(crossfade),
@@ -178,7 +174,7 @@ impl SoundManager {
   }
 
   fn on_opened(&mut self, opened: Opened, failures: u32, now: Instant) {
-    let output = match Output::new(opened.manager, self.volumes, self.callout_mix, now) {
+    let output = match Output::new(opened.manager, self.volumes, now) {
       Ok(output) => output,
       Err(_) => {
         self.retry_later(
@@ -367,14 +363,6 @@ impl SoundManager {
       output.set_volumes(volumes);
     }
   }
-
-  fn set_callout_mix(&mut self, db: f32) {
-    self.callout_mix = db;
-    if let Connection::Connected(output) = &mut self.connection {
-      output.set_callout_mix(db);
-    }
-  }
-
   fn play_music(&mut self, path: PathBuf, crossfade: Duration) {
     let music = MusicRequest {
       path,
