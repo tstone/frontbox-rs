@@ -16,6 +16,7 @@ const SCHEMA_VERSION: u64 = 1;
 const HOUR_MS: u64 = 60 * 60 * 1000;
 
 /// `"version"`: the schema version. `"next_sample"`: the sequence number the next sample is stored under.
+/// `"written_at"`: when the last batch was written, by the machine's clock.
 const META: TableDefinition<&str, u64> = TableDefinition::new("meta");
 /// metric → (label, description, category, kind, sample type)
 const DEFINITIONS: TableDefinition<&str, (&str, &str, Option<&str>, &str, Option<&str>)> =
@@ -187,6 +188,21 @@ impl MetricsDb {
       });
     }
     Ok(games)
+  }
+
+  /// When the last batch was written, by the machine's clock then, in milliseconds since the Unix epoch. For a database
+  /// from before this was kept, when the last game ended. `None` for one with nothing written.
+  ///
+  /// A clock earlier than this has gone back: a board with no clock that keeps time while it's off boots at about the
+  /// time it shut down.
+  pub fn last_written(&self) -> StoreResult<Option<u64>> {
+    let tx = self.db.begin_read()?;
+    if let Some(written) = tx.open_table(META)?.get("written_at")? {
+      return Ok(Some(written.value()));
+    }
+    let games = tx.open_table(GAMES)?;
+    let last_game = games.iter()?.next_back().transpose()?;
+    Ok(last_game.map(|(_, game)| game.value().1))
   }
 
   /// For each of `metrics`, how many games have ended since the last one it counted in, looking back over the last
@@ -392,6 +408,7 @@ impl MetricsStore for MetricsDb {
         sequence += 1;
       }
       meta.insert("next_sample", sequence)?;
+      meta.insert("written_at", millis(batch.taken_at))?;
 
       let mut resets = tx.open_table(RESETS)?;
       let taken_at = millis(batch.taken_at);
@@ -816,6 +833,19 @@ mod tests {
     assert_eq!(previous.edges[24], bars.edges[0]);
     assert_eq!(previous.counters[0].counts.iter().sum::<u64>(), 0);
     metrics.close().await;
+  }
+
+  #[test]
+  fn it_keeps_when_it_was_last_written() {
+    let dir = TempDir::new("written");
+    let mut store = MetricsDb::open(&dir.file()).unwrap();
+    assert_eq!(store.last_written().unwrap(), None);
+
+    let metrics = MetricsCollection::default();
+    metrics.inc(&Counter::new("hits", ""));
+    let batch = metrics.take_batch();
+    store.write(&batch).unwrap();
+    assert_eq!(store.last_written().unwrap(), Some(millis(batch.taken_at)));
   }
 
   #[tokio::test]

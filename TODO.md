@@ -1,4 +1,3 @@
-- Menu: set the date and time. The Pi has no clock that keeps time while off and no network at shows, so it boots at the time it shut down, and metrics land on the wrong days. After the metrics move to redb.
 - Sound: SFX, music, and callout volumes as configs next to `configs::VOLUME`, for the menu. On its own branch.
   - SFX play on kira's main track, so they need a sub-track of their own to have a volume.
   - The music track's volume is used for ducking under callouts, so put it inside a music-volume track and keep ducking relative.

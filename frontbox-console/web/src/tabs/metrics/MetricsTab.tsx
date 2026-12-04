@@ -50,6 +50,23 @@ function writeSaved(saved: Saved) {
   }
 }
 
+/** How far the machine's clock can be from this device's before the page says so */
+const CLOCK_TOLERANCE = 5 * 60 * 1000
+
+/** A length of time in its largest whole unit: "3 minutes", "2 hours", "4 days" */
+function durationText(millis: number): string {
+  const units: [number, string][] = [
+    [24 * 60 * 60 * 1000, 'day'],
+    [60 * 60 * 1000, 'hour'],
+    [60 * 1000, 'minute'],
+  ]
+  for (const [size, name] of units) {
+    const count = Math.floor(millis / size)
+    if (count >= 1) return `${count} ${name}${count === 1 ? '' : 's'}`
+  }
+  return 'less than a minute'
+}
+
 function rangeText(range: BarRange): string {
   return RANGES.find((item) => item.range === range)?.long ?? ''
 }
@@ -94,6 +111,21 @@ export default function MetricsTab() {
   const selectedCounter = createMemo(() => {
     const counters = metricTotals()?.counters ?? []
     return counters.find((counter) => counter.metric === selected()) ?? counters[0] ?? null
+  })
+
+  // A clock that's wrong puts metrics on the wrong days. The machine's is compared with this device's, which is
+  // almost always right, and with when the metrics were last written, which it can't be earlier than.
+  const clockWarning = createMemo(() => {
+    const totals = metricTotals()
+    if (!totals?.stored) return null
+    const off = totals.machine_time - Date.now()
+    if (Math.abs(off) > CLOCK_TOLERANCE) {
+      return `The machine's clock is ${durationText(Math.abs(off))} ${off < 0 ? 'behind' : 'ahead of'} this device's, so metrics are landing on the wrong days. Set it with the machine's operating system.`
+    }
+    if (totals.last_written !== null && totals.machine_time < totals.last_written - CLOCK_TOLERANCE) {
+      return `The machine's clock is behind the last metrics it wrote, so it has gone back. Set it with the machine's operating system.`
+    }
+    return null
   })
 
   // counters whose name or key has the filter's text in it
@@ -208,6 +240,7 @@ export default function MetricsTab() {
                   <RefreshCw size={14} />
                 </button>
               </header>
+              <Show when={clockWarning()}>{(warning) => <p class="clock-warning">{warning()}</p>}</Show>
               <Show when={selectedCounter()} keyed>
                 {(counter) => (
                   <CounterDetail
@@ -220,7 +253,8 @@ export default function MetricsTab() {
               </Show>
               <p class="hint">
                 Counts reach the metrics database within 30 seconds, and when a turn or game ends. Per game and % of games
-                only take in what was counted during games.
+                only take in what was counted during games. The machine's clock read{' '}
+                {new Date(metricTotals()!.machine_time).toLocaleString()} when these were read.
               </p>
             </aside>
           </div>

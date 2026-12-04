@@ -409,9 +409,12 @@ impl ConsoleHub {
         stored: false,
         counters: Vec::new(),
         dead_switches: None,
+        machine_time: now_millis(),
+        last_written: None,
       },
       Some(db) => match tokio::task::spawn_blocking(move || -> StoreResult<_> {
         let counters = db.totals()?;
+        let last_written = db.last_written()?;
         let dead = switches.and_then(|switches| {
           let metrics = MetricsCollection::default();
           metrics.read_from(db);
@@ -429,14 +432,16 @@ impl ConsoleHub {
               .collect(),
           })
         });
-        Ok((counters, dead))
+        Ok((counters, dead, last_written))
       })
       .await
       {
-        Ok(Ok((counters, dead_switches))) => MetricTotals {
+        Ok(Ok((counters, dead_switches, last_written))) => MetricTotals {
           stored: true,
           counters,
           dead_switches,
+          machine_time: now_millis(),
+          last_written,
         },
         Ok(Err(err)) => {
           log::error!(target: "frontbox::console", "Unable to read metric totals: {err}");
@@ -737,6 +742,13 @@ fn is_redundant(event: &TraceEvent) -> bool {
     } => *name == type_name::<SystemSpawned>() || *name == type_name::<SystemDespawned>(),
     _ => false,
   }
+}
+
+/// The machine's clock, in milliseconds since the Unix epoch
+fn now_millis() -> u64 {
+  std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .map_or(0, |since| since.as_millis() as u64)
 }
 
 /// What a macro's wait can be for in a trace: an event, or a driver the app fired or turned on

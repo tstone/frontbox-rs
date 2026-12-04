@@ -13,4 +13,13 @@ stored: boolean, counters: Array<CounterTotal>,
 /**
  * Switches not hit lately. None without a database, or when it couldn't be read.
  */
-dead_switches: DeadSwitchList | null, };
+dead_switches: DeadSwitchList | null, 
+/**
+ * The machine's clock when it replied, in milliseconds since the Unix epoch, to compare with the console's
+ */
+machine_time: number, 
+/**
+ * When the metrics were last written, by the machine's clock then (`MetricsDb::last_written`). A clock earlier
+ * than this has gone back.
+ */
+last_written: number | null, };

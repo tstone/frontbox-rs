@@ -33,7 +33,8 @@ type Part = dmd_parts::Part<Fragment>;
 ///   default), and `default`
 /// - `about`: `version`
 /// - `door_open`: shown when the door opens, before select opens the menu. `volume_shown` while inc or dec has just
-///   changed the volume, with `bars`, a `|` for each step of it, and `buttons_shown` otherwise.
+///   changed the volume, with `bars`, a `|` for each step of it, and `buttons_shown` otherwise. `time` is the
+///   machine's date and time to the minute, so a clock that's wrong is noticed.
 /// - `confirm`: `label`, the action that runs if the operator presses select
 ///
 /// ```rust,ignore
@@ -114,7 +115,8 @@ impl DmdOperatorMenuScreenSystem {
           Part::new(Fragment::DoorOpen, 0)
             .variable("volume_shown", view.volume.is_some())
             .variable("buttons_shown", view.volume.is_none())
-            .variable("bars", "|".repeat(view.volume.unwrap_or(0).into()).as_str()),
+            .variable("bars", "|".repeat(view.volume.unwrap_or(0).into()).as_str())
+            .variable("time", machine_time().as_str()),
         ];
       }
       (OperatorMenuPage::About, _) => {
@@ -221,6 +223,16 @@ impl System for DmdOperatorMenuScreenSystem {
     self.draw(ctx.states.get::<OperatorMenu>().0, ctx);
   }
 
+  /// The door warning shows the time, which changes while the menu stays the same
+  fn on_tick(&mut self, _delta: Duration, ctx: &SystemContext) {
+    if let Some((view, _)) = &self.last
+      && view.page == OperatorMenuPage::DoorOpen
+    {
+      let view = *view;
+      self.draw(Some(view), ctx);
+    }
+  }
+
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
     if let Some(changed) = event.downcast_ref::<StateChanged<OperatorMenu>>() {
       self.draw(changed.to.0, ctx);
@@ -228,6 +240,11 @@ impl System for DmdOperatorMenuScreenSystem {
       self.draw(ctx.states.get::<OperatorMenu>().0, ctx);
     }
   }
+}
+
+/// The machine's local date and time to the minute, as "Dec 4 2026 14:32"
+fn machine_time() -> String {
+  chrono::Local::now().format("%b %-d %Y %H:%M").to_string()
 }
 
 /// The menu's fragments, opened from the content folder or the bundled scenes
@@ -295,6 +312,12 @@ const DOOR_OPEN_SENDS: Sends = Sends {
       sent_as: VariableType::Text,
       values: &[],
       about: "A `|` for each step of the volume",
+    },
+    SentVariable {
+      name: "time",
+      sent_as: VariableType::Text,
+      values: &[],
+      about: "The machine's date and time to the minute, as \"Dec 4 2026 14:32\"",
     },
   ],
 };

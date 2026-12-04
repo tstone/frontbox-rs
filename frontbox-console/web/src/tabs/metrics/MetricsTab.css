@@ -577,3 +577,14 @@
   border-radius: 50%;
   background: var(--category-color, var(--muted));
 }
+
+/* ---- the machine's clock ---- */
+
+.metrics-detail .clock-warning {
+  margin: 0.75rem 1.25rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 0.875rem;
+}

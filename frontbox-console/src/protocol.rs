@@ -483,6 +483,13 @@ pub struct MetricTotals {
   pub counters: Vec<CounterTotal>,
   /// Switches not hit lately. None without a database, or when it couldn't be read.
   pub dead_switches: Option<DeadSwitchList>,
+  /// The machine's clock when it replied, in milliseconds since the Unix epoch, to compare with the console's
+  #[ts(type = "number")]
+  pub machine_time: u64,
+  /// When the metrics were last written, by the machine's clock then (`MetricsDb::last_written`). A clock earlier
+  /// than this has gone back.
+  #[ts(type = "number | null")]
+  pub last_written: Option<u64>,
 }
 
 /// The switches not hit in the last `needed_games` games, worst first
