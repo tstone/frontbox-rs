@@ -1,6 +1,5 @@
 - Coin door:
-  - Reopening the door over a running tool: with the door closed and a tool still running, opening it again shows the door warning over the tool, both hear the buttons, and select has the menu take over from the tool. Read from the code, not tried. Low priority.
-  - The other tools started from the menu, built like `SwitchTestSystem`: a public `start` that takes over the `MachineProgram` slot from the menu, a menu row whose action calls it, and `MenuButtonPressed` for its buttons. Keep them to quick checks at a show; the web console is the tool for development. A coil test has to keep running with the door closed (48V back on).
+  - The other tools started from the menu, built like `SwitchTestSystem`: a public `start` that takes over the `MachineProgram` slot from the menu, a menu row whose action calls it, and `MenuButtonPressed` for its buttons. Keep them to quick checks at a show; the web console is the tool for development. Closing the door ends a tool (each one releases the slot on `StateChanged<CoinDoor>`), so a coil test runs with the door open and the door's interlock switch pulled out for 48V.
   - A tool is started by a select press that's still held. `SwitchTestSystem` reports nothing until `MenuButtonReleased` for select. A tool where select does something (a coil test firing) needs the same.
   - Decide: a slam tilt during a pause is logged and counted, but doesn't end the game.
   - lotko: check each `on_deactivate` that assumes the turn or game is over (`DmdFlavorPanel` drops its art), as a pause deactivates them too. Clear on the event that says it's over (`TurnStarting`, as `BallSaveSystem` does) instead.
@@ -17,7 +16,8 @@
   - Reads the board on opening and every 1-2s while the screen is open, then goes back to every 10s.
   - `PowerFilterSystem` stops its 10s background reads while the door is open (HV is off, so it would report HV1/HV2 as blown) and starts them again when it closes. The power screen reads the board itself. Opened with the door still open, it says to close the door to read HV.
 - Power filter board: switching 48V on and off and the current reading wait on FAST firmware; when the board sends volts rather than ADC counts, change `ReadVoltagesCommand::parse`.
-- Some kind of process view for run loop
+- Framework feature where systems can declare dependencies
+- Some kind of process (+dependency?) view for run loop
 - MCP that works off the Tracer interface (or Tracer evolves)
 - Scenes: Feels like there needs to be game-wide variables (global)
 - FreePlay becomes the "you passed this score threshold and earn a game"/knocker hit

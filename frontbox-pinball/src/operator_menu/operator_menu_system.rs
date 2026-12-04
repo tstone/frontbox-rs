@@ -4,7 +4,7 @@ use frontbox_display::bundled_sounds;
 #[cfg(feature = "sound")]
 use frontbox_sound::SoundSystemExt;
 
-use crate::coin_door::{CoinDoor, MenuButton, MenuButtonPressed};
+use crate::coin_door::{CoinDoor, CoinDoorSystem, MenuButton, MenuButtonPressed};
 
 const SELECT_SND: &str = bundled_sounds::MENU_FWD;
 const INC_SOUND: &str = bundled_sounds::MENU_UP;
@@ -17,9 +17,8 @@ const MENU_END_SND: &str = "frontbox/sounds/menu-end.mp3";
 /// How long the volume stays on the door warning after inc or dec changes it
 const VOLUME_SHOWN_FOR: Duration = Duration::from_secs(2);
 
-/// The operator menu described by a [`MenuSection`], open while the coin door is (the [`CoinDoor`] state). Opening the door
-/// shows a warning
-/// that the door is open ([`MenuPage::DoorOpen`]). There, inc and dec turn the machine's volume up and down (with the
+/// The operator menu described by a [`MenuSection`], open while the coin door is (the [`CoinDoor`] state). Opening the
+/// door shows a warning that the door is open ([`MenuPage::DoorOpen`]). There, inc and dec turn the machine's volume up and down (with the
 /// `sound` feature) and show it for a moment, and select opens the menu. The four menu buttons move through it: inc
 /// and dec move the selection or change the setting being edited, select opens the selected row, and back returns to
 /// where it was opened from, and from the top of the menu to the warning. Closing the door closes it.
@@ -27,8 +26,8 @@ const VOLUME_SHOWN_FOR: Duration = Duration::from_secs(2);
 /// The open menu is what the machine is running: it takes the [`MachineProgram`] slot from whatever has it (a game,
 /// whose systems stop until it's given back), and gives it back from the warning or when the door closes. A tool the
 /// menu starts takes the slot over from the menu, which draws nothing and leaves it the buttons until the tool gives
-/// the slot back. If the door closes meanwhile, the menu stops waiting, and the tool hands the slot to what the menu
-/// took it from when it's done.
+/// the slot back. Closing the door ends the menu and any tool with it, and the slot goes back to what the menu took it
+/// from.
 ///
 /// It reads no switches. [`CoinDoorSystem`](crate::CoinDoorSystem) sets the state and sends each button press
 /// ([`MenuButtonPressed`]), so the menu does nothing without one.
@@ -80,7 +79,7 @@ impl OperatorMenuSystem {
     self.took_program = true;
   }
 
-  /// Gives back the [`MachineProgram`] slot, or stops waiting to get it back from a tool
+  /// Gives back the [`MachineProgram`] slot, if the menu took it
   fn give_back_program(&mut self, ctx: &SystemContext) {
     if self.took_program {
       ctx.slots.release::<MachineProgram>();
@@ -91,13 +90,15 @@ impl OperatorMenuSystem {
 
   /// The door opened: the warning shows
   pub(super) fn door_opened(&mut self, ctx: &SystemContext) {
+    if let Some(problem) = setup_problem(ctx) {
+      log::error!(target: "frontbox::coin_door", "{problem}");
+    }
     self.open = true;
     self.page = MenuPage::DoorOpen;
     play_sound(MENU_BEGIN_SND, ctx);
   }
 
-  /// The door closed: the menu gives the slot back, or stops waiting to get it back from a tool, which carries on and
-  /// hands it to whatever the menu took it from
+  /// The door closed: the menu closes, and gives the slot back, or its place behind a tool, which ends itself
   pub(super) fn door_closed(&mut self, ctx: &SystemContext) {
     self.open = false;
     self.volume_shown = None;
@@ -243,14 +244,13 @@ impl System for OperatorMenuSystem {
     Some("Runs the operator menu while the coin door is open")
   }
 
-  /// While the door is open, so it hears the door close even while a tool it started runs
   fn is_active(&self, ctx: &SystemContext) -> bool {
     ctx.states.is(CoinDoor::Open)
   }
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
     // the door may already be open when the system starts
-    if self.is_active(ctx) {
+    if ctx.states.is(CoinDoor::Open) {
       self.door_opened(ctx);
     }
   }
@@ -289,6 +289,23 @@ impl System for OperatorMenuSystem {
         MenuButton::Inc => self.navigate_inc(ctx),
         MenuButton::Dec => self.navigate_dec(ctx),
       }
+    }
+  }
+}
+
+/// What's missing for the menu to work, if anything: it relies on a [`CoinDoorSystem`] for the door and its buttons.
+/// Checked when the door opens, as a system added after the menu isn't there yet when the menu spawns.
+fn setup_problem(ctx: &SystemContext) -> Option<&'static str> {
+  let has_buttons = ctx
+    .systems
+    .with::<CoinDoorSystem, _>(|door| door.has_menu_buttons());
+  match has_buttons {
+    Some(true) => None,
+    Some(false) => {
+      Some("The operator menu has no buttons: name them with CoinDoorSystem::menu_buttons")
+    }
+    None => {
+      Some("The operator menu has no buttons: there's no CoinDoorSystem to send their presses")
     }
   }
 }
@@ -408,6 +425,28 @@ mod tests {
       .section(MenuSection::new("Audio"))
       .section(MenuSection::new("Lights"))
       .about()
+  }
+
+  #[test]
+  fn it_reports_a_missing_coin_door_system_or_one_without_menu_buttons() {
+    let mut context = TestContext::default();
+    assert!(
+      setup_problem(&context.sys_ctx())
+        .unwrap()
+        .contains("no CoinDoorSystem")
+    );
+
+    let mut context = TestContext::default();
+    context.insert_system(CoinDoorSystem::new("door"));
+    assert!(
+      setup_problem(&context.sys_ctx())
+        .unwrap()
+        .contains("no buttons")
+    );
+
+    let mut context = TestContext::default();
+    context.insert_system(CoinDoorSystem::new("door").menu_buttons("back", "select", "inc", "dec"));
+    assert_eq!(setup_problem(&context.sys_ctx()), None);
   }
 
   #[test]
@@ -575,9 +614,8 @@ mod tests {
     );
   }
 
-  #[test]
-  fn a_tool_that_ends_after_the_door_closed_hands_the_program_past_the_menu() {
-    let mut context = TestContext::default();
+  /// The game holds the slot, the menu took it, and a tool took it over from the menu
+  fn tool_running(context: &mut TestContext) -> (OperatorMenuSystem, SystemHandle, SystemHandle) {
     let game = context.insert_system(Other);
     context
       .svc_ctx()
@@ -586,15 +624,23 @@ mod tests {
       .claim::<MachineProgram>()
       .unwrap();
     let tool = context.insert_system(Numbered::<1>);
-    let mut menu = opened(root(), &context);
+    let mut menu = opened(root(), context);
     context
       .svc_ctx()
       .for_system(tool)
       .slots
       .take_over::<MachineProgram>();
-    deliver(&mut menu, &mut context);
+    deliver(&mut menu, context);
+    (menu, game, tool)
+  }
+
+  #[test]
+  fn closing_the_door_under_a_tool_gives_up_the_menus_place() {
+    let mut context = TestContext::default();
+    let (mut menu, game, tool) = tool_running(&mut context);
 
     menu.door_closed(&context.sys_ctx());
+    // the tool ends itself when the door closes
     context
       .svc_ctx()
       .for_system(tool)

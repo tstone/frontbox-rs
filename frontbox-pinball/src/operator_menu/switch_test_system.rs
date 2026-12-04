@@ -1,6 +1,6 @@
 use frontbox_core::prelude::*;
 
-use crate::coin_door::{MenuButton, MenuButtonPressed, MenuButtonReleased};
+use crate::coin_door::{CoinDoor, MenuButton, MenuButtonPressed, MenuButtonReleased};
 
 /// A switch test: while it runs, it reports each switch that closes or opens, so an operator can press switches by
 /// hand and see that each one is wired and working. It's a tool started from the operator menu, which it takes the
@@ -9,7 +9,7 @@ use crate::coin_door::{MenuButton, MenuButtonPressed, MenuButtonReleased};
 /// It reports nothing until the select button that started it is let go ([`MenuButtonReleased`]), so that release
 /// isn't the first thing it shows.
 ///
-/// It keeps running if the coin door closes, and still ends with the back button.
+/// Closing the coin door ends it too.
 ///
 /// It draws nothing: [`view`](Self::view) says what to show, and
 /// [`SwitchTestScreenSystem`](crate::operator_menu::SwitchTestScreenSystem) shows it.
@@ -64,6 +64,12 @@ impl SwitchTestSystem {
     })
   }
 
+  fn end(&mut self, ctx: &SystemContext) {
+    log::info!(target: "frontbox::switches", "Switch test ended");
+    self.running = false;
+    ctx.slots.release::<MachineProgram>();
+  }
+
   fn changed(&mut self, switch: &Switch, closed: bool) {
     log::info!(
       target: "frontbox::switches",
@@ -110,9 +116,11 @@ impl System for SwitchTestSystem {
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
     if let Some(pressed) = event.downcast_ref::<MenuButtonPressed>() {
       if pressed.button == MenuButton::Back {
-        log::info!(target: "frontbox::switches", "Switch test ended");
-        self.running = false;
-        ctx.slots.release::<MachineProgram>();
+        self.end(ctx);
+      }
+    } else if let Some(door) = event.downcast_ref::<StateChanged<CoinDoor>>() {
+      if door.to == CoinDoor::Closed {
+        self.end(ctx);
       }
     } else if let Some(released) = event.downcast_ref::<MenuButtonReleased>() {
       if released.button == MenuButton::Select {

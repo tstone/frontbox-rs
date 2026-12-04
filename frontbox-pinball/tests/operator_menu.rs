@@ -437,18 +437,29 @@ fn a_tool_started_from_the_menu_takes_over_from_it_and_hands_back() {
 }
 
 #[test]
-fn a_tool_keeps_running_with_the_door_closed_and_hands_back_to_the_game() {
+fn closing_the_door_ends_a_running_tool_and_gives_the_game_back() {
   let mut s = start();
   s.hit_switch(START);
   start_switch_test(&mut s);
 
   s.close_switch(DOOR);
-  assert_eq!(holder(&mut s), Some("SwitchTestSystem"));
-  assert!(s.act(|ctx| ctx.states.is(GamePhase::Paused)));
-  s.hit_switch(SLING);
-  assert_eq!(switch_test(&mut s).unwrap().last.unwrap().name, SLING);
-
-  s.hit_switch(BACK);
   assert_eq!(holder(&mut s), Some("CompetitiveGame"));
+  assert_eq!(switch_test(&mut s), None);
   assert!(s.act(|ctx| ctx.states.is(GamePhase::Active)));
+
+  // opened again, it's the door warning, and no tool
+  s.open_switch(DOOR);
+  assert_eq!(holder(&mut s), Some("CompetitiveGame"));
+  assert_eq!(menu_page(&mut s), Some(MenuPage::DoorOpen));
+  assert_eq!(switch_test(&mut s), None);
+}
+
+#[test]
+fn closing_the_door_with_no_game_ends_a_running_tool_and_frees_the_slot() {
+  let mut s = start();
+  start_switch_test(&mut s);
+  assert_eq!(holder(&mut s), Some("SwitchTestSystem"));
+  s.close_switch(DOOR);
+  assert_eq!(holder(&mut s), None);
+  assert!(s.act(|ctx| ctx.states.is(PlayerEntry::Open)));
 }

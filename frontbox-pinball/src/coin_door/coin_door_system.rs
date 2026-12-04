@@ -49,6 +49,11 @@ impl CoinDoorSystem {
     self
   }
 
+  /// Whether it was given the menu buttons, so it sends their presses
+  pub fn has_menu_buttons(&self) -> bool {
+    !self.menu_buttons.is_empty()
+  }
+
   fn menu_button(&self, switch: &Switch) -> Option<MenuButton> {
     self
       .menu_buttons
