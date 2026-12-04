@@ -11,6 +11,14 @@ impl SetAllLedsCommand {
   pub fn new(address: ExpAddress, color: Rgb) -> Self {
     Self { address, color }
   }
+
+  pub fn address(&self) -> ExpAddress {
+    self.address
+  }
+
+  pub fn color(&self) -> Rgb {
+    self.color
+  }
 }
 
 impl FastStringDispatch for SetAllLedsCommand {

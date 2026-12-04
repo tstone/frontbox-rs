@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use fast_protocol::{
-  DriverConfig, DriverTriggerControlMode, PowerFuses, PowerOutput, PowerVoltages, SwitchState,
+  DriverConfig, DriverTriggerControlMode, FastBinaryDispatch, PowerFuses, PowerOutput,
+  PowerVoltages, SetAllLedsCommand, SetColorTableCommand, SetLedsBinaryCommand,
+  SetLedsFromTableBinaryCommand, SetMultipleLedsBinaryCommand, SwitchState,
 };
 
 use crate::app::app_message::AppMessage;
@@ -9,9 +11,10 @@ use crate::machine::driver_triggers::DriverTriggers;
 use crate::machine::{DriverTrigger, MachineMessage, PowerFilterRead, PowerFilterReading};
 use crate::prelude::*;
 
-/// The state of a virtual machine's hardware: its switches, how each driver is configured and triggered, and the
-/// watchdog. It's kept from the messages `MachineSystem` sends the machine, following the rules FAST hardware does, so
-/// what it shows is what reached the hardware rather than what a system asked for.
+/// The state of a virtual machine's hardware: its switches, how each driver is configured and triggered, the
+/// watchdog, and the EXP boards' LEDs and color tables. It's kept from the messages `MachineSystem` sends the machine,
+/// following the rules FAST hardware does, so what it shows is what reached the hardware rather than what a system
+/// asked for.
 ///
 /// It has no channels or tasks. The virtual machine applies each message it receives and forwards the replies to the
 /// app, and a test can do the same without tokio.
@@ -24,6 +27,13 @@ pub struct VirtualHardware {
   driver_ids: HashMap<&'static str, usize>,
   triggers: DriverTriggers,
   watchdog_enabled: bool,
+  /// The color table entries set on each board (RT), by board address, as its breakouts share one. A board starts with
+  /// FAST's standard palette, which isn't modelled.
+  color_tables: HashMap<u8, HashMap<u8, Rgb>>,
+  /// What each LED was last set to by RD, RC, or RB, by its board's breakout and index
+  leds: HashMap<(ExpAddress, u8), LedState>,
+  /// The color each breakout's LEDs were set to by RA, which names no LEDs, for those not set since
+  all_leds: HashMap<ExpAddress, Rgb>,
   /// What a power filter board reports, on whichever breakout it's asked for
   power_filter: PowerFilterReading,
   /// Cleared once the app's connection to the hardware is lost, after which nothing passes either way
@@ -74,6 +84,9 @@ impl VirtualHardware {
         .collect(),
       triggers: DriverTriggers::default(),
       watchdog_enabled: false,
+      color_tables: HashMap::new(),
+      leds: HashMap::new(),
+      all_leds: HashMap::new(),
       power_filter: PowerFilterReading {
         voltages: PowerVoltages {
           volts: PowerOutput::ALL.map(nominal_volts),
@@ -108,6 +121,29 @@ impl VirtualHardware {
   /// Whether the watchdog is running, so the hardware powers down drivers if it isn't fed
   pub fn watchdog_enabled(&self) -> bool {
     self.watchdog_enabled
+  }
+
+  /// The color an entry of a board's color table was set to, or `None` if it hasn't been set since the board came up
+  pub fn color_table_entry(&self, board_address: u8, entry: u8) -> Option<Rgb> {
+    self.color_tables.get(&board_address)?.get(&entry).copied()
+  }
+
+  /// What the LED at `index` on a board's breakout was last set to, or `None` if it hasn't been since the board came up
+  pub fn led(&self, address: ExpAddress, index: u8) -> Option<VirtualLed> {
+    match self.leds.get(&(address, index)) {
+      Some(state) => Some(state.set_to),
+      None => self.all_leds.get(&address).copied().map(VirtualLed::Color),
+    }
+  }
+
+  /// The color the LED at `index` on a board's breakout shows, as sent. An LED set to a color table entry shows the
+  /// color the entry had when it was set, as a board doesn't recolor LEDs when an entry changes. `None` if it hasn't
+  /// been set since the board came up, or it was set to an entry that hadn't been.
+  pub fn led_color(&self, address: ExpAddress, index: u8) -> Option<Rgb> {
+    match self.leds.get(&(address, index)) {
+      Some(state) => state.shows,
+      None => self.all_leds.get(&address).copied(),
+    }
   }
 
   /// Whether the app is still connected to the hardware
@@ -185,10 +221,48 @@ impl VirtualHardware {
           }),
         )];
       }
-      // LEDs, servos and board resets aren't modelled yet
-      MachineMessage::Dispatch { .. } | MachineMessage::Command { .. } => {}
+      MachineMessage::Dispatch { command, .. } => self.apply_dispatch(command.as_ref()),
+      // servos and board resets aren't modelled yet
+      MachineMessage::Command { .. } => {}
     }
     Vec::new()
+  }
+
+  /// Apply an LED or color table command. Any other dispatch isn't modelled.
+  fn apply_dispatch(&mut self, command: &(dyn FastBinaryDispatch + 'static)) {
+    if let Some(set) = command.downcast_ref::<SetColorTableCommand>() {
+      self
+        .color_tables
+        .entry(set.board_address())
+        .or_default()
+        .insert(set.entry(), set.color());
+    } else if let Some(set) = command.downcast_ref::<SetLedsBinaryCommand>() {
+      for (index, color) in set.states() {
+        self
+          .leds
+          .insert((set.address(), *index), LedState::color(*color));
+      }
+    } else if let Some(set) = command.downcast_ref::<SetLedsFromTableBinaryCommand>() {
+      let board_address = set.address().board_address;
+      for (index, entry) in set.states() {
+        let state = LedState {
+          set_to: VirtualLed::Entry(*entry),
+          shows: self.color_table_entry(board_address, *entry),
+        };
+        self.leds.insert((set.address(), *index), state);
+      }
+    } else if let Some(set) = command.downcast_ref::<SetMultipleLedsBinaryCommand>() {
+      for index in set.indexes() {
+        self
+          .leds
+          .insert((set.address(), *index), LedState::color(set.color()));
+      }
+    } else if let Some(set) = command.downcast_ref::<SetAllLedsCommand>() {
+      self
+        .leds
+        .retain(|(address, _), _| *address != set.address());
+      self.all_leds.insert(set.address(), set.color());
+    }
   }
 
   /// Change a switch, as a ball or a player would, returning the event the hardware reports to the app. Nothing is
@@ -234,7 +308,8 @@ impl VirtualHardware {
   }
 
   /// Reconnect to the app after a `disconnect`, returning what the machine tells the app. The hardware comes back as if
-  /// it lost power while it was gone, the most it could have lost: no driver is configured or triggered. The machine
+  /// it lost power while it was gone, the most it could have lost: no driver is configured or triggered, no LED is set,
+  /// and the color tables are back to their standard palette. The machine
   /// brings it up again as it does at boot, which starts the watchdog and reads the switches. Nothing is reported if
   /// it's still connected.
   #[cfg(any(test, feature = "testing"))]
@@ -248,6 +323,9 @@ impl VirtualHardware {
       .values_mut()
       .for_each(|driver| driver.config = None);
     self.triggers = DriverTriggers::default();
+    self.color_tables.clear();
+    self.leds.clear();
+    self.all_leds.clear();
     self.watchdog_enabled = true;
     Some(AppMessage::MachineReconnected(self.switch_report()))
   }
@@ -262,6 +340,32 @@ pub struct VirtualDriver {
   /// How many times it fired from a tap. Taps sent before it was configured, or while it's disabled, don't count,
   /// since the hardware ignores them.
   pub taps: u32,
+}
+
+/// What an LED on the virtual hardware was last set to
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VirtualLed {
+  /// A color, as sent (RD, RB, RA)
+  Color(Rgb),
+  /// An entry of its board's color table (RC), showing the color the entry had when it was set
+  Entry(u8),
+}
+
+/// What an LED was last set to, and the color that left it showing
+#[derive(Debug, Clone, Copy)]
+struct LedState {
+  set_to: VirtualLed,
+  /// `None` for an entry that hadn't been set, which shows a color from FAST's standard palette
+  shows: Option<Rgb>,
+}
+
+impl LedState {
+  fn color(color: Rgb) -> Self {
+    Self {
+      set_to: VirtualLed::Color(color),
+      shows: Some(color),
+    }
+  }
 }
 
 struct VirtualSwitch {

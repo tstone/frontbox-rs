@@ -129,6 +129,9 @@ function ExpBoardDetail(props: { board: ResolvedExpansionBoard }) {
       <Show when={props.board.breakout !== null}>
         <Field label="Breakout">{props.board.breakout}</Field>
       </Show>
+      <Show when={props.board.firmware_version !== null}>
+        <Field label="Firmware">{props.board.firmware_version}</Field>
+      </Show>
       <Field label="LED ports">{props.board.led_ports.length}</Field>
     </Fields>
   )

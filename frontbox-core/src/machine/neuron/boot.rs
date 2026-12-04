@@ -2,7 +2,8 @@ use std::time::Duration;
 
 use fast_protocol::exp::prelude::*;
 use fast_protocol::net::prelude::*;
-use fast_protocol::{ProcessedResponse, SwitchState};
+use fast_protocol::{FirmwareVersion, ProcessedResponse, SwitchState};
+use itertools::Itertools;
 
 use crate::machine::neuron::BootError;
 use crate::machine::serial_interface::{SerialError, SerialInterface};
@@ -11,6 +12,8 @@ use crate::prelude::*;
 const RETRY_DELAY: Duration = Duration::from_millis(500);
 pub(crate) const MAX_RETRY_ATTEMPTS: u32 = 5;
 pub const MAINBOARD_HANDSHAKE_ATTEMPTS: u32 = 60;
+/// The oldest EXP board firmware frontbox runs on: boot configures every LED port with `ER:`, which needs 0.48
+pub const MIN_EXP_FIRMWARE: FirmwareVersion = FirmwareVersion::new(0, 48);
 
 /// Run a boot step until it succeeds, up to `MAX_RETRY_ATTEMPTS` times or the number given first
 macro_rules! retry {
@@ -69,6 +72,8 @@ pub struct NeuronConnection {
   pub io_port: SerialInterface,
   pub exp_port: SerialInterface,
   pub io_network: ResolvedIoNetwork,
+  /// The expansion boards as configured, with the firmware each board reported
+  pub expansion_boards: Vec<ResolvedExpansionBoard>,
   pub switch_states: Vec<SwitchState>,
 }
 
@@ -83,11 +88,16 @@ pub async fn connect(setup: &NeuronSetup) -> Result<NeuronConnection, BootError>
   let switch_states = retry!(read_switch_states(&mut io_port))?;
 
   let mut exp_port = open(setup.exp_port_path).await?;
+  let expansion_boards = retry!(verify_expansion_boards(
+    &mut exp_port,
+    &setup.expansion_boards
+  ))?;
   retry!(reset_expansion_boards(
     &mut exp_port,
     &setup.expansion_boards
   ))?;
   configure_led_ports(&mut exp_port, &setup.expansion_boards).await;
+  switch_on_leds(&mut exp_port, &setup.expansion_boards).await;
 
   // the steps that only warn carry on past a lost port, so check nothing was lost along the way
   if !io_port.is_connected() || !exp_port.is_connected() {
@@ -100,6 +110,7 @@ pub async fn connect(setup: &NeuronSetup) -> Result<NeuronConnection, BootError>
     io_port,
     exp_port,
     io_network,
+    expansion_boards,
     switch_states,
   })
 }
@@ -279,6 +290,76 @@ pub async fn read_switch_states(
   }
 }
 
+/// Ask each expansion board for its model and firmware (ID), and stop if one isn't the model configured at its address
+/// or its firmware is older than [`MIN_EXP_FIRMWARE`]. Breakouts aren't asked, as their firmware may not be EXP's.
+/// Returns the boards with the firmware each reported.
+pub async fn verify_expansion_boards(
+  exp_port: &mut SerialInterface,
+  expansion_boards: &[ResolvedExpansionBoard],
+) -> Result<Vec<ResolvedExpansionBoard>, BootError> {
+  let mut verified = Vec::with_capacity(expansion_boards.len());
+  for board in expansion_boards {
+    let mut board = board.clone();
+    if board.breakout.is_none() {
+      let address = board.address;
+      let step = || format!("Identifying expansion board {address:X}");
+      let response = exp_port
+        .query(
+          &IdCommand::exp(ExpAddress::new(address, None)),
+          Duration::from_millis(500),
+        )
+        .await;
+      match response {
+        Ok(IdResponse::Report {
+          mainboard_name,
+          firmware_version,
+          ..
+        }) => {
+          check_expansion_board(&board, &mainboard_name, &firmware_version, MIN_EXP_FIRMWARE)?;
+          log::info!(
+            target: "frontbox::machine::boot",
+            "Confirmed expansion board {address:X} {mainboard_name} v{firmware_version}"
+          );
+          board.firmware_version = Some(firmware_version);
+        }
+        Ok(IdResponse::Failed) => return Err(BootError::Failed { step: step() }),
+        Err(error) => return Err(BootError::no_response(step(), error)),
+      }
+    }
+    verified.push(board);
+  }
+  Ok(verified)
+}
+
+/// Check what an expansion board said it is (ID) against its configuration: its model, if the model's name is known,
+/// and that its firmware is at least `minimum`
+fn check_expansion_board(
+  board: &ResolvedExpansionBoard,
+  name: &str,
+  firmware_version: &str,
+  minimum: FirmwareVersion,
+) -> Result<(), BootError> {
+  let address = board.address;
+  if let Some(expected) = board.model.id_name()
+    && name != expected
+  {
+    return Err(BootError::Misconfigured(format!(
+      "Expansion board {address:X} is configured as {expected}, but the board there is {name}. Check its address jumpers and its definition"
+    )));
+  }
+  let version = firmware_version.parse::<FirmwareVersion>().map_err(|_| {
+    BootError::Misconfigured(format!(
+      "Expansion board {address:X} ({name}) reports firmware \"{firmware_version}\", which isn't a version frontbox can check against {minimum}"
+    ))
+  })?;
+  if version < minimum {
+    return Err(BootError::Misconfigured(format!(
+      "Expansion board {address:X} ({name}) has firmware {firmware_version}, and frontbox needs {minimum} or newer. Update its firmware"
+    )));
+  }
+  Ok(())
+}
+
 pub async fn reset_expansion_boards(
   exp_port: &mut SerialInterface,
   expansion_boards: &Vec<ResolvedExpansionBoard>,
@@ -385,6 +466,33 @@ pub async fn resolve_io_network(
   })
 }
 
+/// Switch every LED on at black (RA), one breakout at a time, so the lights start dark and LEDs set from the color
+/// table (RC) show. An EXP board keeps whether each LED is on apart from its color: a color sent directly (RA, RD)
+/// switches an LED on, even black, but an entry of the table (RC, RI) only changes its color. A board switches its
+/// LEDs off when it resets, so without this an LED only ever set by entry would stay dark.
+pub async fn switch_on_leds(
+  exp_port: &mut SerialInterface,
+  expansion_boards: &Vec<ResolvedExpansionBoard>,
+) {
+  for address in expansion_boards.iter().flat_map(led_breakouts) {
+    exp_port
+      .dispatch(&SetAllLedsCommand::new(address, Rgb::black()))
+      .await;
+  }
+}
+
+/// The breakouts a board's LEDs are on: a port's breakout is its index / 4, as in `Hardware::resolve_expansion_boards`
+fn led_breakouts(board: &ResolvedExpansionBoard) -> Vec<ExpAddress> {
+  board
+    .led_ports
+    .iter()
+    .enumerate()
+    .filter(|(_, port)| port.length > 0)
+    .map(|(port_index, _)| ExpAddress::new(board.address, Some(port_index as u8 / 4)))
+    .dedup()
+    .collect()
+}
+
 /// Configure the LED ports on every expansion board. A port that can't be configured only misaddresses its own LEDs,
 /// so this warns rather than failing.
 pub async fn configure_led_ports(
@@ -445,5 +553,81 @@ pub async fn configure_led_port(
         e
       );
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn board() -> ResolvedExpansionBoard {
+    Hardware::resolve_expansion_boards(&vec![ExpBoard::fp_exp0061(
+      JumperState::Open,
+      JumperState::Open,
+    )])
+    .remove(0)
+  }
+
+  const MINIMUM: FirmwareVersion = FirmwareVersion::new(0, 48);
+
+  #[test]
+  fn leds_are_switched_on_on_each_breakout_with_leds() {
+    static LAMP: std::sync::LazyLock<LedDefinition> =
+      std::sync::LazyLock::new(|| LedDefinition::single("boot_lamp").build());
+    // ports 2 and 6 (numbered from 1) are on breakouts 0 and 1, and no other port has LEDs
+    let board = Hardware::resolve_expansion_boards(&vec![
+      ExpBoard::fp_exp0081(JumperState::Open, JumperState::Open)
+        .wire_led_port(2, LedPort::ws2812().leds(vec![&LAMP]))
+        .wire_led_port(6, LedPort::ws2812().leds(vec![&LAMP])),
+    ])
+    .remove(0);
+    assert_eq!(
+      led_breakouts(&board),
+      [
+        ExpAddress::new(board.address, Some(0)),
+        ExpAddress::new(board.address, Some(1)),
+      ]
+    );
+  }
+
+  #[test]
+  fn a_board_at_the_minimum_or_newer_passes() {
+    assert!(check_expansion_board(&board(), "FP-EXP-0061", "0.48", MINIMUM).is_ok());
+    assert!(check_expansion_board(&board(), "FP-EXP-0061", "1.02", MINIMUM).is_ok());
+  }
+
+  #[test]
+  fn older_firmware_stops_boot() {
+    let error = check_expansion_board(&board(), "FP-EXP-0061", "0.40", MINIMUM).unwrap_err();
+    assert!(!error.is_retryable());
+    assert_eq!(
+      error.to_string(),
+      "Expansion board 90 (FP-EXP-0061) has firmware 0.40, and frontbox needs 0.48 or newer. Update its firmware"
+    );
+  }
+
+  #[test]
+  fn another_model_at_the_address_stops_boot() {
+    let error = check_expansion_board(&board(), "FP-EXP-0081", "0.48", MINIMUM).unwrap_err();
+    assert!(!error.is_retryable());
+    assert!(error.to_string().contains("configured as FP-EXP-0061"));
+  }
+
+  #[test]
+  fn a_model_whose_name_isnt_known_isnt_checked() {
+    let custom = Hardware::resolve_expansion_boards(&vec![ExpBoard::new(
+      "88",
+      Some(4),
+      None,
+      FastExpansionBoardModels::Custom,
+    )])
+    .remove(0);
+    assert!(check_expansion_board(&custom, "anything", "0.48", MINIMUM).is_ok());
+  }
+
+  #[test]
+  fn firmware_that_isnt_a_version_stops_boot() {
+    let error = check_expansion_board(&board(), "FP-EXP-0061", "beta", MINIMUM).unwrap_err();
+    assert!(!error.is_retryable());
   }
 }

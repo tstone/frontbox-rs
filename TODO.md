@@ -10,6 +10,8 @@
   - SFX play on kira's main track, so they need a sub-track of their own to have a volume.
   - The music track's volume is used for ducking under callouts, so put it inside a music-volume track and keep ducking relative.
   - Callouts: `set_callout_volume` (in code) becomes a config.
+- Menu: global volume, SFX volume, music volume, callout volume all as menu options
+- Boot: some Neuron revisions' EXP board doesn't respect `ER:` even on firmware that should have it. Figure out how to identify these older versions.
 - Power filter board: a power screen in the operator menu (the `PowerFilters` state). Waits on the coin door work and the menu entry pattern above.
   - Laid out for 128 x 32: two columns of three (`HV1 48.1  CAB 12.1`), with a blown output marked.
   - With more than one board, a screen picks one first. With one board, it opens straight into it.
@@ -40,6 +42,7 @@
 - Low-voltage drivers over the EXP bus, on a FAST FP-LUM-0709: one LED channel as a PWM output for things that aren't lights (motors, relays, etc.), owned by a system and kept out of light management so scenes can't turn them on. Core's boot check should count these as using a channel too, so a light and an output can't share one.
 - Alphanumeric/NeoSeg support
 - Scenes support firing coils and moving motors/servos
+- FAST has a built in "show" feature. Would it be possible to enable a simpler subset of Scenes to work with this?
 - With track names known from jukebox, could we scroll them on the display whenever it changes (probably game specific)
 - Menu: show the `MenuSection` tree in other places. The console's config view can list the whole tree at once, and an alphanumeric display needs its own drawing system reading `OperatorMenuSystem::view`, as `DmdMenuSystem` does.
 - DMD: snap eased positions to whole pixels (`Transform::Snap(step)` or a display setting); the menu selection slide shimmers.

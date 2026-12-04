@@ -205,6 +205,19 @@ impl<'a> ContextLights<'a> {
     });
   }
 
+  /// Put `colors` in the EXP boards' color tables (RT), in place of any before, such as the game's palette. From then on
+  /// [`set`](Self::set) sends an LED showing one of them by its table entry (RC), in half the bytes of its color (RD).
+  ///
+  /// The tables hold the colors as each kind of RGB light on a board is sent them (its correction and channel order),
+  /// so a board with more kinds fits fewer colors in its 256 entries. The machine keeps them up to date as corrections
+  /// change, and sends them again when it reconnects. An LED takes an entry's color when it's set and keeps it when the
+  /// entry changes, so after a call with different colors, send the LEDs again.
+  pub fn use_color_table(&self, colors: Vec<Rgb>) {
+    self
+      .machine
+      .with(|machine, ctx| machine.use_color_table(colors, ctx));
+  }
+
   /// Set the white channel of each LED, by index on the port/breakout, in a single command (RZ)
   pub fn set_white(&self, address: ExpAddress, led_states: Vec<(u8, u8)>) {
     self
