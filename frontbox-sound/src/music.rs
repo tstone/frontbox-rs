@@ -6,13 +6,15 @@ use ron::extensions::Extensions;
 use ron::ser::PrettyConfig;
 use serde::{Deserialize, Serialize};
 
-/// Music tracks, kept in the content folder's `music` folder and named by their path in the content folder
-/// (`music/district.mp3`). [`SoundSystem::play_music`](crate::SoundSystem::play_music) plays one by name.
+/// Music tracks, kept in the content folder's `music` folder and named by their audio file's path in the content
+/// folder (`music/district.mp3`). [`SoundSystem::play_music`](crate::SoundSystem::play_music) plays one by name.
 ///
 /// Music is often kept out of the game's repository. The `music` folder can be a link to wherever it's kept, and it's
 /// followed when tracks are listed.
 ///
-/// A track can have a [`Track`] file beside it, with the same name ending in `.track` (`music/district.track`).
+/// A track's settings, its [`Track`], are read with [`Track::of`] and written with [`Track::write_for`], by the track's
+/// name. They're kept in a file beside it, with the same name ending in `.track` (`music/district.track`), which a
+/// track without settings doesn't have.
 pub struct Music;
 
 impl Resource for Music {
@@ -22,23 +24,8 @@ impl Resource for Music {
   const FOLDER: &'static str = "music";
 }
 
-/// The [`Track`] files beside music tracks
-pub struct Tracks;
-
-impl Resource for Tracks {
-  type Item = Arc<Track>;
-  const NAME: &'static str = "track file";
-  const EXTENSIONS: &'static [&'static str] = &["track"];
-  const FOLDER: &'static str = "music";
-
-  fn load(_name: &str, bytes: Vec<u8>) -> Result<Arc<Track>, String> {
-    let text = String::from_utf8(bytes).map_err(|error| error.to_string())?;
-    Track::load(&text).map(Arc::new)
-  }
-}
-
-/// What's known about a music track, from the file beside it with its name ending in `.track`. Everything is optional,
-/// and a track without a file plays as if it had one with nothing in it. Times are in seconds into the track.
+/// A music track's settings, from the file beside it with its name ending in `.track`. Everything is optional, and a
+/// track without a file plays as if it had one with nothing in it. Times are in seconds into the track.
 ///
 /// ```text
 /// Track(
@@ -106,21 +93,47 @@ impl Track {
       .map_err(|error| error.to_string())
   }
 
-  /// The track for the music track named `music` (`music/district.mp3`): its file `music/district.track`, or one with
-  /// nothing in it if there's no file. A file that can't be read is logged and left out.
+  /// The settings of the music track named `music` (`music/district.mp3`), or ones with nothing in them if it has none.
+  /// A file of them that can't be read is logged and left out.
   pub fn of(music: &str, resources: &Resources) -> Arc<Self> {
-    let name = match music.rsplit_once('.') {
-      Some((stem, _)) => format!("{stem}.track"),
-      None => return Arc::default(),
+    let Some(name) = file_name(music) else {
+      return Arc::default();
     };
     match resources.get::<Tracks>(&name) {
       Ok(track) => track,
       Err(ResourceError::Missing { .. } | ResourceError::NoFolder { .. }) => Arc::default(),
       Err(error) => {
-        log::error!(target: "frontbox::sound", "🎵 Playing '{music}' without its track file: {error}");
+        log::error!(target: "frontbox::sound", "🎵 Leaving out the settings of '{music}': {error}");
         Arc::default()
       }
     }
+  }
+
+  /// Writes these as the settings of the music track named `music` (`music/district.mp3`), replacing any it had. Ones
+  /// with nothing in them remove its file, as a track without one plays the same. Errors for a name no track could have,
+  /// and for settings [`Self::load`] would refuse.
+  pub fn write_for(&self, music: &str, resources: &Resources) -> Result<(), ResourceError> {
+    resources.path::<Music>(music)?;
+    let name = file_name(music).expect("a track's name has an extension");
+    if let Err(error) = self.check() {
+      return Err(ResourceError::Load {
+        resource: Tracks::NAME,
+        name,
+        error,
+      });
+    }
+    if *self == Self::default() {
+      return match resources.delete::<Tracks>(&name) {
+        Err(ResourceError::Missing { .. }) => Ok(()),
+        deleted => deleted,
+      };
+    }
+    let text = self.save().map_err(|error| ResourceError::Write {
+      resource: Tracks::NAME,
+      name: name.clone(),
+      error: std::io::Error::other(error),
+    })?;
+    resources.save::<Tracks>(&name, text.as_bytes())
   }
 
   fn check(&self) -> Result<(), String> {
@@ -146,6 +159,27 @@ impl Track {
     }
     Ok(())
   }
+}
+
+/// The files of [`Track`]s, each beside its music track. Only ever named through the track.
+struct Tracks;
+
+impl Resource for Tracks {
+  type Item = Arc<Track>;
+  const NAME: &'static str = "track file";
+  const EXTENSIONS: &'static [&'static str] = &["track"];
+  const FOLDER: &'static str = "music";
+
+  fn load(_name: &str, bytes: Vec<u8>) -> Result<Arc<Track>, String> {
+    let text = String::from_utf8(bytes).map_err(|error| error.to_string())?;
+    Track::load(&text).map(Arc::new)
+  }
+}
+
+/// The name of the file of a music track's settings: `music/district.track` for `music/district.mp3`
+fn file_name(music: &str) -> Option<String> {
+  let (stem, _) = music.rsplit_once('.')?;
+  Some(format!("{stem}.track"))
 }
 
 /// A field that's there is given as its value (`bpm: 128.0`), not `Some(128.0)`
@@ -190,6 +224,42 @@ mod tests {
     assert!(refused("Track(first_beat: -1.0)").contains("first_beat"));
     assert!(refused("Track(bpm: 0.0)").contains("bpm"));
     assert!(refused("Track(loopstart: 1.0)").contains("loopstart"), "a misspelled field");
+  }
+
+  #[test]
+  fn settings_are_written_through_their_track() {
+    let folder = std::env::temp_dir().join(format!("frontbox-track-write-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let resources = Resources::new(&folder);
+    let looped = Track {
+      loop_start: Some(1.0),
+      ..Default::default()
+    };
+
+    looped.write_for("music/a.mp3", &resources).unwrap();
+    assert!(folder.join("music/a.track").is_file());
+    assert_eq!(*Track::of("music/a.mp3", &resources), looped);
+
+    Track::default().write_for("music/a.mp3", &resources).unwrap();
+    assert!(!folder.join("music/a.track").exists(), "nothing in them, no file");
+    Track::default()
+      .write_for("music/a.mp3", &resources)
+      .unwrap();
+
+    assert!(matches!(
+      looped.write_for("sounds/a.mp3", &resources),
+      Err(ResourceError::BadName { .. })
+    ));
+    let backwards = Track {
+      loop_start: Some(2.0),
+      loop_end: Some(1.0),
+      ..Default::default()
+    };
+    assert!(matches!(
+      backwards.write_for("music/a.mp3", &resources),
+      Err(ResourceError::Load { .. })
+    ));
+    let _ = std::fs::remove_dir_all(folder);
   }
 
   #[test]

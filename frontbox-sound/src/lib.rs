@@ -62,7 +62,7 @@ mod sound_system;
 mod sound_system_ext;
 
 pub use callout::CalloutRequest;
-pub use music::{Music, Track, Tracks};
+pub use music::{Music, Track};
 pub use sound_system::*;
 pub use sound_system_ext::*;
 
