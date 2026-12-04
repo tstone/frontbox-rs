@@ -1,11 +1,13 @@
 use frontbox_core::prelude::*;
 
-use crate::menu::MenuSwitches;
+use crate::menu::{MenuButton, MenuButtonPressed, MenuButtonReleased};
 
 /// A switch test: while it runs, it reports each switch that closes or opens, so an operator can press switches by
 /// hand and see that each one is wired and working. It's a tool started from the operator menu, which it takes the
-/// [`MachineProgram`] slot over from. The menu's back button ends it, and gives the slot back, so that's the one switch
-/// it doesn't report.
+/// [`MachineProgram`] slot over from. The menu's back button ends it ([`MenuButtonPressed`]), and gives the slot back.
+///
+/// It reports nothing until the select button that started it is let go ([`MenuButtonReleased`]), so that release
+/// isn't the first thing it shows.
 ///
 /// It keeps running if the coin door closes, and still ends with the back button.
 ///
@@ -13,7 +15,7 @@ use crate::menu::MenuSwitches;
 /// [`SwitchTestScreenSystem`](crate::menu::SwitchTestScreenSystem) shows it.
 ///
 /// ```rust,ignore
-/// app.system(SwitchTestSystem::new(switches));
+/// app.system(SwitchTestSystem::new());
 /// app.system(SwitchTestScreenSystem::new());
 ///
 /// MenuSection::new("Tests").action("Switch Test", |ctx| {
@@ -22,9 +24,7 @@ use crate::menu::MenuSwitches;
 /// ```
 pub struct SwitchTestSystem {
   handle: SystemHandle,
-  /// The menu's buttons: back ends the test, and select is what started it
-  switches: MenuSwitches,
-  /// The select button is still down from the press that started the test. It isn't reported until it's let go.
+  /// The select button is still down from the press that started the test. Nothing is reported until it's let go.
   select_held_from_start: bool,
   /// It holds the slot
   running: bool,
@@ -35,11 +35,9 @@ pub struct SwitchTestSystem {
 }
 
 impl SwitchTestSystem {
-  /// A switch test run with the menu's buttons
-  pub fn new(switches: MenuSwitches) -> Self {
+  pub fn new() -> Self {
     Self {
       handle: SystemHandle::default(),
-      switches,
       select_held_from_start: false,
       running: false,
       last: None,
@@ -55,10 +53,7 @@ impl SwitchTestSystem {
     self.running = true;
     self.last = None;
     self.changes = 0;
-    self.select_held_from_start = ctx
-      .switches
-      .is_closed(self.switches.select_btn)
-      .unwrap_or(false);
+    self.select_held_from_start = true;
   }
 
   /// What the test shows, or `None` while it isn't running
@@ -81,6 +76,12 @@ impl SwitchTestSystem {
       closed,
     });
     self.changes += 1;
+  }
+}
+
+impl Default for SwitchTestSystem {
+  fn default() -> Self {
+    Self::new()
   }
 }
 
@@ -107,24 +108,22 @@ impl System for SwitchTestSystem {
   }
 
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
-    let (switch, closed) = if let Some(event) = event.downcast_ref::<SwitchClosed>() {
-      (&event.switch, true)
+    if let Some(pressed) = event.downcast_ref::<MenuButtonPressed>() {
+      if pressed.button == MenuButton::Back {
+        log::info!(target: "frontbox::switches", "Switch test ended");
+        self.running = false;
+        ctx.slots.release::<MachineProgram>();
+      }
+    } else if let Some(released) = event.downcast_ref::<MenuButtonReleased>() {
+      if released.button == MenuButton::Select {
+        self.select_held_from_start = false;
+      }
+    } else if self.select_held_from_start {
+      // the menu took that press, and its release comes as a switch before it comes as a button
+    } else if let Some(event) = event.downcast_ref::<SwitchClosed>() {
+      self.changed(&event.switch, true);
     } else if let Some(event) = event.downcast_ref::<SwitchOpened>() {
-      (&event.switch, false)
-    } else {
-      return;
-    };
-    if self.select_held_from_start && switch.name == self.switches.select_btn {
-      // the menu took that press
-      self.select_held_from_start = closed;
-      return;
-    }
-    if switch.name != self.switches.back_btn {
-      self.changed(switch, closed);
-    } else if closed {
-      log::info!(target: "frontbox::switches", "Switch test ended");
-      self.running = false;
-      ctx.slots.release::<MachineProgram>();
+      self.changed(&event.switch, false);
     }
   }
 }
@@ -151,13 +150,9 @@ pub struct SwitchChange {
 mod tests {
   use super::*;
 
-  const SWITCHES: MenuSwitches = MenuSwitches {
-    coin_door: "door",
-    back_btn: "back",
-    select_btn: "select",
-    inc_btn: "inc",
-    dec_btn: "dec",
-  };
+  fn pressed(button: MenuButton) -> MenuButtonPressed {
+    MenuButtonPressed { button }
+  }
 
   fn closed(name: &'static str) -> SwitchClosed {
     SwitchClosed::new(Switch {
@@ -176,18 +171,26 @@ mod tests {
   /// A test that was started, and a context to act as it
   fn started() -> (TestContext, SystemHandle) {
     let mut context = TestContext::default();
-    let handle = context.insert_system(SwitchTestSystem::new(SWITCHES));
+    let handle = context.insert_system(SwitchTestSystem::new());
     let ctx = context.svc_ctx().for_system(handle);
     let mut test = ctx.systems.expect::<SwitchTestSystem>();
     test.on_spawn(&ctx);
     test.start(&context.svc_ctx());
+    // the press that started it
+    test.on_event(&opened("select"), &ctx);
+    test.on_event(
+      &MenuButtonReleased {
+        button: MenuButton::Select,
+      },
+      &ctx,
+    );
     drop(test);
     (context, handle)
   }
 
   #[test]
   fn it_has_no_view_until_its_started() {
-    assert_eq!(SwitchTestSystem::new(SWITCHES).view(), None);
+    assert_eq!(SwitchTestSystem::new().view(), None);
   }
 
   #[test]
@@ -197,7 +200,7 @@ mod tests {
     assert!(ctx.slots.holds::<MachineProgram>());
 
     let mut test = ctx.systems.expect::<SwitchTestSystem>();
-    test.on_event(&closed("back"), &ctx);
+    test.on_event(&pressed(MenuButton::Back), &ctx);
     assert!(!ctx.slots.holds::<MachineProgram>());
     assert_eq!(test.view(), None);
   }
@@ -211,7 +214,7 @@ mod tests {
 
     test.on_event(&closed("sling"), &ctx);
     test.on_event(&opened("sling"), &ctx);
-    test.on_event(&opened("back"), &ctx);
+    test.on_event(&pressed(MenuButton::Inc), &ctx);
     let view = test.view().unwrap();
     assert_eq!(
       view.last,

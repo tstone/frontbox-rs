@@ -2,6 +2,7 @@ use frontbox_core::prelude::*;
 #[cfg(feature = "sound")]
 use frontbox_sound::*;
 
+use crate::menu::{CoinDoorClosed, CoinDoorOpened, MenuButton, MenuButtonPressed};
 use crate::*;
 
 const SELECT_SND: &str = bundled_sounds::MENU_FWD;
@@ -15,7 +16,8 @@ const MENU_END_SND: &str = "frontbox/sounds/menu-end.mp3";
 /// How long the volume stays on the door warning after inc or dec changes it
 const VOLUME_SHOWN_FOR: Duration = Duration::from_secs(2);
 
-/// The operator menu described by a [`MenuSection`], open while the coin door is. Opening the door shows a warning
+/// The operator menu described by a [`MenuSection`], open while the coin door is ([`CoinDoorOpened`] to
+/// [`CoinDoorClosed`]). Opening the door shows a warning
 /// that the door is open ([`MenuPage::DoorOpen`]). There, inc and dec turn the machine's volume up and down (with the
 /// `sound` feature) and show it for a moment, and select opens the menu. The four menu buttons move through it: inc
 /// and dec move the selection or change the setting being edited, select opens the selected row, and back returns to
@@ -27,15 +29,18 @@ const VOLUME_SHOWN_FOR: Duration = Duration::from_secs(2);
 /// the slot back. If the door closes meanwhile, the menu stops waiting, and the tool hands the slot to what the menu
 /// took it from when it's done.
 ///
+/// It reads no switches. The system that does (`CoinDoorSystem` in `frontbox-pinball`) sends the door opening and
+/// closing and each button press ([`MenuButtonPressed`]), so the menu does nothing without one.
+///
 /// It draws nothing: [`view`](Self::view) says what's open, and a system for the machine's display draws it
 /// ([`DmdMenuSystem`](crate::menu::DmdMenuSystem) for a DMD).
 ///
 /// ```rust,ignore
-/// app.system(OperatorMenuSystem::new(switches, &MENU));
+/// app.system(CoinDoorSystem::new(DOOR).menu_buttons(BACK, SELECT, INC, DEC));
+/// app.system(OperatorMenuSystem::new(&MENU));
 /// app.system(DmdMenuSystem::new());
 /// ```
 pub struct OperatorMenuSystem {
-  switch_names: MenuSwitches,
   /// Whether the coin door is open
   open: bool,
   active_section: &'static MenuSection,
@@ -55,9 +60,8 @@ pub struct OperatorMenuSystem {
 }
 
 impl OperatorMenuSystem {
-  pub fn new(switch_names: MenuSwitches, root: &'static MenuSection) -> Self {
+  pub fn new(root: &'static MenuSection) -> Self {
     Self {
-      switch_names,
       open: false,
       active_section: root,
       parents: Vec::new(),
@@ -84,11 +88,20 @@ impl OperatorMenuSystem {
     self.waiting_for_tool = false;
   }
 
-  fn is_door_open(&self, ctx: &SystemContext) -> bool {
-    ctx
-      .switches
-      .is_open(self.switch_names.coin_door)
-      .unwrap_or(false)
+  /// The door opened: the warning shows
+  pub(super) fn door_opened(&mut self, ctx: &SystemContext) {
+    self.open = true;
+    self.page = MenuPage::DoorOpen;
+    ctx.play_sound(MENU_BEGIN_SND);
+  }
+
+  /// The door closed: the menu gives the slot back, or stops waiting to get it back from a tool, which carries on and
+  /// hands it to whatever the menu took it from
+  pub(super) fn door_closed(&mut self, ctx: &SystemContext) {
+    self.open = false;
+    self.volume_shown = None;
+    self.give_back_program(ctx);
+    ctx.play_sound(MENU_END_SND);
   }
 
   /// What the menu shows, or `None` while it's closed, or while a tool it started runs
@@ -229,33 +242,6 @@ impl System for OperatorMenuSystem {
     Some("Runs the operator menu while the coin door is open")
   }
 
-  /// While the door is open, so it hears the door close even while a tool it started runs
-  fn is_active(&self, ctx: &SystemContext) -> bool {
-    self.is_door_open(ctx)
-  }
-
-  fn on_spawn(&mut self, ctx: &SystemContext) {
-    // catch the case where the coin door may already be open when the system starts
-    if self.is_active(ctx) {
-      self.on_reactivate(ctx);
-    }
-  }
-
-  fn on_reactivate(&mut self, ctx: &SystemContext) {
-    self.open = true;
-    self.page = MenuPage::DoorOpen;
-    ctx.play_sound(MENU_BEGIN_SND);
-  }
-
-  /// The door closed: the menu gives the slot back, or stops waiting to get it back from a tool, which carries on and
-  /// hands it to whatever the menu took it from
-  fn on_deactivate(&mut self, ctx: &SystemContext) {
-    self.open = false;
-    self.volume_shown = None;
-    self.give_back_program(ctx);
-    ctx.play_sound(MENU_END_SND);
-  }
-
   fn on_tick(&mut self, delta: Duration, _ctx: &SystemContext) {
     if let Some((_, left)) = &mut self.volume_shown {
       *left = left.saturating_sub(delta);
@@ -272,31 +258,26 @@ impl System for OperatorMenuSystem {
         self.took_program && changed.to.is_none_or(|holder| holder.id != ctx.id());
       return;
     }
-    if self.waiting_for_tool {
-      return;
-    }
-    if let Some(event) = event.downcast_ref::<SwitchClosed>() {
-      if event.switch.name == self.switch_names.back_btn {
-        self.navigate_back(ctx);
-      } else if event.switch.name == self.switch_names.select_btn {
-        self.navigate_fwd(ctx);
-      } else if event.switch.name == self.switch_names.inc_btn {
-        self.navigate_inc(ctx);
-      } else if event.switch.name == self.switch_names.dec_btn {
-        self.navigate_dec(ctx);
+    if event.is::<CoinDoorOpened>() {
+      if !self.open {
+        self.door_opened(ctx);
+      }
+    } else if event.is::<CoinDoorClosed>() {
+      if self.open {
+        self.door_closed(ctx);
+      }
+    } else if let Some(pressed) = event.downcast_ref::<MenuButtonPressed>()
+      && self.open
+      && !self.waiting_for_tool
+    {
+      match pressed.button {
+        MenuButton::Back => self.navigate_back(ctx),
+        MenuButton::Select => self.navigate_fwd(ctx),
+        MenuButton::Inc => self.navigate_inc(ctx),
+        MenuButton::Dec => self.navigate_dec(ctx),
       }
     }
   }
-}
-
-/// The names of the coin door switch and the four menu buttons on it
-#[derive(Debug, Clone, Copy)]
-pub struct MenuSwitches {
-  pub coin_door: &'static str,
-  pub back_btn: &'static str,
-  pub select_btn: &'static str,
-  pub inc_btn: &'static str,
-  pub dec_btn: &'static str,
 }
 
 /// What the open operator menu shows, from [`OperatorMenuSystem::view`]
@@ -387,18 +368,10 @@ fn selected_row(section: &'static MenuSection, selected: usize) -> Option<&'stat
 mod tests {
   use super::*;
 
-  const SWITCHES: MenuSwitches = MenuSwitches {
-    coin_door: "door",
-    back_btn: "back",
-    select_btn: "select",
-    inc_btn: "inc",
-    dec_btn: "dec",
-  };
-
   /// The door opened, showing the warning
   fn door_opened(root: MenuSection, context: &TestContext) -> OperatorMenuSystem {
-    let mut menu = OperatorMenuSystem::new(SWITCHES, Box::leak(Box::new(root)));
-    menu.on_reactivate(&context.sys_ctx());
+    let mut menu = OperatorMenuSystem::new(Box::leak(Box::new(root)));
+    menu.door_opened(&context.sys_ctx());
     menu
   }
 
@@ -418,16 +391,16 @@ mod tests {
 
   #[test]
   fn the_menu_has_no_view_while_its_closed() {
-    let context = crate::menu::door_open_context();
+    let context = TestContext::default();
     let mut menu = opened(root(), &context);
     assert!(menu.view().is_some());
-    menu.on_deactivate(&context.sys_ctx());
+    menu.door_closed(&context.sys_ctx());
     assert!(menu.view().is_none());
   }
 
   #[test]
   fn opening_the_door_shows_the_warning_until_select_is_pressed() {
-    let context = crate::menu::door_open_context();
+    let context = TestContext::default();
     let mut menu = door_opened(root(), &context);
     assert_eq!(menu.view().unwrap().page, MenuPage::DoorOpen);
     for navigate in [
@@ -445,7 +418,7 @@ mod tests {
   #[cfg(feature = "sound")]
   #[test]
   fn inc_and_dec_on_the_warning_change_the_volume_and_show_it_for_a_while() {
-    let context = crate::menu::door_open_context();
+    let context = TestContext::default();
     let ctx = context.sys_ctx();
     let mut menu = door_opened(root(), &context);
     assert_eq!(menu.view().unwrap().volume, None);
@@ -467,7 +440,7 @@ mod tests {
   #[cfg(feature = "sound")]
   #[test]
   fn opening_the_menu_stops_showing_the_volume() {
-    let context = crate::menu::door_open_context();
+    let context = TestContext::default();
     let mut menu = door_opened(root(), &context);
     menu.navigate_dec(&context.sys_ctx());
     menu.navigate_fwd(&context.sys_ctx());
@@ -476,7 +449,7 @@ mod tests {
 
   #[test]
   fn going_back_from_the_top_of_the_menu_shows_the_warning() {
-    let context = crate::menu::door_open_context();
+    let context = TestContext::default();
     let mut menu = opened(root(), &context);
     menu.navigate_fwd(&context.sys_ctx());
     menu.navigate_back(&context.sys_ctx());
@@ -487,12 +460,10 @@ mod tests {
 
   #[test]
   fn opening_the_door_again_shows_the_warning() {
-    let mut context = crate::menu::door_open_context();
+    let context = TestContext::default();
     let mut menu = opened(root(), &context);
-    context.update_switch_states(vec![SwitchState::Closed]);
-    menu.on_deactivate(&context.sys_ctx());
-    context.update_switch_states(vec![SwitchState::Open]);
-    menu.on_reactivate(&context.sys_ctx());
+    menu.door_closed(&context.sys_ctx());
+    menu.door_opened(&context.sys_ctx());
     assert_eq!(menu.view().unwrap().page, MenuPage::DoorOpen);
   }
 
@@ -502,7 +473,7 @@ mod tests {
 
   #[test]
   fn opening_the_menu_takes_the_program_and_going_back_to_the_warning_gives_it_back() {
-    let mut context = crate::menu::door_open_context();
+    let mut context = TestContext::default();
     let other = context.insert_system(Other);
     let other = context.svc_ctx().for_system(other);
     other.slots.claim::<MachineProgram>().unwrap();
@@ -516,7 +487,7 @@ mod tests {
 
   #[test]
   fn closing_the_door_gives_the_program_back() {
-    let mut context = crate::menu::door_open_context();
+    let mut context = TestContext::default();
     let other = context.insert_system(Other);
     context
       .svc_ctx()
@@ -526,10 +497,8 @@ mod tests {
       .unwrap();
 
     let mut menu = opened(root(), &context);
-    context.update_switch_states(vec![SwitchState::Closed]);
     let ctx = context.sys_ctx();
-    assert!(!menu.is_active(&ctx));
-    menu.on_deactivate(&ctx);
+    menu.door_closed(&ctx);
     assert!(
       context
         .svc_ctx()
@@ -548,7 +517,7 @@ mod tests {
 
   #[test]
   fn the_menu_waits_while_a_tool_it_started_has_the_program() {
-    let mut context = crate::menu::door_open_context();
+    let mut context = TestContext::default();
     let tool = context.insert_system(Other);
     let mut menu = opened(root(), &context);
     deliver(&mut menu, &mut context);
@@ -578,7 +547,7 @@ mod tests {
 
   #[test]
   fn a_tool_that_ends_after_the_door_closed_hands_the_program_past_the_menu() {
-    let mut context = crate::menu::door_open_context();
+    let mut context = TestContext::default();
     let game = context.insert_system(Other);
     context
       .svc_ctx()
@@ -595,8 +564,7 @@ mod tests {
       .take_over::<MachineProgram>();
     deliver(&mut menu, &mut context);
 
-    context.update_switch_states(vec![SwitchState::Closed]);
-    menu.on_deactivate(&context.sys_ctx());
+    menu.door_closed(&context.sys_ctx());
     context
       .svc_ctx()
       .for_system(tool)
@@ -612,12 +580,9 @@ mod tests {
   }
 
   /// The select button pressed
-  fn select_pressed() -> SwitchClosed {
-    SwitchClosed {
-      switch: Switch {
-        name: "select",
-        ..Default::default()
-      },
+  fn select_pressed() -> MenuButtonPressed {
+    MenuButtonPressed {
+      button: MenuButton::Select,
     }
   }
 
@@ -626,7 +591,7 @@ mod tests {
 
   #[test]
   fn the_selection_starts_below_the_sections_name() {
-    let context = crate::menu::door_open_context();
+    let context = TestContext::default();
     let menu = opened(root(), &context);
     let view = menu.view().unwrap();
     assert_eq!(view.selected, 1);
@@ -637,7 +602,7 @@ mod tests {
 
   #[test]
   fn a_section_without_rows_lists_only_its_name() {
-    let context = crate::menu::door_open_context();
+    let context = TestContext::default();
     let mut menu = opened(root(), &context);
     menu.navigate_fwd(&context.sys_ctx());
     for navigate in [
@@ -655,7 +620,7 @@ mod tests {
 
   #[test]
   fn going_back_selects_the_section_it_came_from() {
-    let context = crate::menu::door_open_context();
+    let context = TestContext::default();
     let mut menu = opened(root(), &context);
     menu.navigate_inc(&context.sys_ctx());
     let lights = menu.selected;
@@ -667,7 +632,7 @@ mod tests {
 
   #[test]
   fn a_screen_of_its_own_takes_the_place_of_the_lines() {
-    let context = crate::menu::door_open_context();
+    let context = TestContext::default();
     let mut menu = opened(root(), &context);
     // About is last, after the two sections
     menu.navigate_inc(&context.sys_ctx());
@@ -686,7 +651,7 @@ mod tests {
       let ran = ran.clone();
       move |_| ran.store(true, Ordering::Relaxed)
     });
-    let context = crate::menu::door_open_context();
+    let context = TestContext::default();
     let mut menu = opened(root, &context);
 
     menu.navigate_fwd(&context.sys_ctx());

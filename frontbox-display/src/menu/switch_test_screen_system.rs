@@ -6,14 +6,14 @@ use crate::menu::{SwitchTestSystem, SwitchTestView};
 const SWITCH_TEST_SCENE: &str = "frontbox/128x32/switch_test.scene";
 
 /// Shows the switch test while it runs: `frontbox/128x32/switch_test.scene` unless [`scene`](Self::scene) names
-/// another, with the switch that changed last, and whether it closed or opened, each in its own color. It only draws: [`SwitchTestSystem`] runs the test, and this shows its
-/// [`view`](SwitchTestSystem::view).
+/// another, with the switch that changed last, and whether it closed or opened, each in its own color. It only draws:
+/// [`SwitchTestSystem`] runs the test, and this shows its [`view`](SwitchTestSystem::view).
 ///
 /// The scene names the display it's drawn on. A game changes how the test looks by putting its own file under the
 /// scene's name in its content folder, or by naming another scene.
 ///
 /// ```rust,ignore
-/// app.system(SwitchTestSystem::new(switches.back_btn));
+/// app.system(SwitchTestSystem::new());
 /// app.system(SwitchTestScreenSystem::new());
 /// ```
 pub struct SwitchTestScreenSystem {

@@ -59,6 +59,8 @@ second system's scenes, or the second system, and keeps everything else.
 - It publishes a state (`ActivityMenu`), or has a method that returns what to show (`LeaderboardsSystem::entry`).
 - It takes its own input, with the switches named by a builder (`menu_switches`, `initials_entry`). A held button or
   a combo is a `SwitchCombo` it owns (`menu_opens_when_held`), not a second system the app has to add.
+- The operator menu and the tools it starts are the exception: `CoinDoorSystem` names the door's switches once, and
+  they listen for its events (`MenuButtonPressed`).
 - The drawing system reads no switches and changes nothing. It draws by playing scenes, which name the display they
   draw on, so it isn't tied to one: it's named for what it shows (`ActivityMenuSystem`, `InitialsEntrySystem`), comes
   with bundled scenes, and has a builder for each scene's name so a game can name its own (`page_scene`).

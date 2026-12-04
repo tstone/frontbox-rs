@@ -8,7 +8,7 @@ use frontbox_core::machine::DriverTrigger;
 use frontbox_core::prelude::*;
 use frontbox_core::testing::Scenario;
 use frontbox_display::menu::{
-  MenuPage, MenuSwitches, OperatorMenuSystem, SwitchChange, SwitchTestSystem, SwitchTestView,
+  MenuPage, OperatorMenuSystem, SwitchChange, SwitchTestSystem, SwitchTestView,
 };
 use frontbox_pinball::*;
 
@@ -60,13 +60,6 @@ static POP_COIL: LazyLock<DriverDefinition> = LazyLock::new(|| {
     .mode(DriverMode::pulse().build())
     .build()
 });
-const MENU_SWITCHES: MenuSwitches = MenuSwitches {
-  coin_door: DOOR,
-  back_btn: BACK,
-  select_btn: SELECT,
-  inc_btn: INC,
-  dec_btn: DEC,
-};
 static MENU: LazyLock<MenuSection> = LazyLock::new(|| {
   MenuSection::root()
     .section(MenuSection::new("Audio"))
@@ -130,8 +123,9 @@ fn app(ball_manager: StandardBallManager, team_systems: Vec<ChildSystemContainer
     .system(CompetitiveGame::new(2, team_systems, SwitchQ::name(START)))
     .system(CreditsSystem::new(SwitchQ::name(START)))
     .system(PlayfieldDrivers::new(DriverQ::name(SLING)))
-    .system(OperatorMenuSystem::new(MENU_SWITCHES, &MENU))
-    .system(SwitchTestSystem::new(MENU_SWITCHES));
+    .system(CoinDoorSystem::new(DOOR).menu_buttons(BACK, SELECT, INC, DEC))
+    .system(OperatorMenuSystem::new(&MENU))
+    .system(SwitchTestSystem::new());
   app
 }
 
@@ -195,6 +189,21 @@ fn opening_the_door_leaves_the_game_running_until_the_menu_opens() {
   assert_eq!(holder(&mut s), Some("CompetitiveGame"));
   assert!(s.act(|ctx| ctx.states.is(GamePhase::Active)));
   assert!(sling_live(&s));
+}
+
+#[test]
+fn a_door_left_open_shows_the_warning_from_boot() {
+  let app = app(StandardBallManager::builder(TROUGH, EJECT).build(), vec![]);
+  let mut s = Scenario::new(app).closed(TROUGH).start();
+  assert_eq!(menu_page(&mut s), Some(MenuPage::DoorOpen));
+}
+
+#[test]
+fn the_menu_buttons_do_nothing_with_the_door_closed() {
+  let mut s = start();
+  s.hit_switch(SELECT);
+  assert_eq!(menu_page(&mut s), None);
+  assert_eq!(holder(&mut s), None);
 }
 
 #[test]

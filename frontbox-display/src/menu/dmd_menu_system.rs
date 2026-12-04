@@ -37,7 +37,7 @@ const SLIDE_DURATION: Duration = Duration::from_millis(120);
 /// - `confirm`: `label`, the action that runs if the operator presses select
 ///
 /// ```rust,ignore
-/// app.system(OperatorMenuSystem::new(switches, &MENU));
+/// app.system(OperatorMenuSystem::new(&MENU));
 /// app.system(DmdMenuSystem::new());
 /// ```
 pub struct DmdMenuSystem {
@@ -535,16 +535,6 @@ mod tests {
   use frontbox_scene::{PlaybackId, SceneSystem};
 
   use super::*;
-  use crate::menu::MenuSwitches;
-
-  const SWITCHES: MenuSwitches = MenuSwitches {
-    coin_door: "door",
-    back_btn: "back",
-    select_btn: "select",
-    inc_btn: "inc",
-    dec_btn: "dec",
-  };
-
   fn root() -> MenuSection {
     MenuSection::root()
       .section(MenuSection::new("Audio"))
@@ -556,8 +546,8 @@ mod tests {
   fn door_opened(context: &mut TestContext, root: MenuSection) -> DmdMenuSystem {
     context.insert_system(SceneSystem::new());
     context.set_resources(crate::bundle::bundle());
-    let mut menu = OperatorMenuSystem::new(SWITCHES, Box::leak(Box::new(root)));
-    menu.on_reactivate(&context.sys_ctx());
+    let mut menu = OperatorMenuSystem::new(Box::leak(Box::new(root)));
+    menu.door_opened(&context.sys_ctx());
     context.insert_system(menu);
     let mut dmd = DmdMenuSystem::new();
     dmd.on_spawn(&context.sys_ctx());
@@ -629,7 +619,7 @@ mod tests {
 
   #[test]
   fn opening_the_door_shows_only_the_warning() {
-    let mut context = crate::menu::door_open_context();
+    let mut context = TestContext::default();
     let dmd = door_opened(&mut context, root());
     let fragments: Vec<_> = parts(&dmd).iter().map(|part| part.fragment).collect();
     assert_eq!(fragments, [Fragment::DoorOpen]);
@@ -638,7 +628,7 @@ mod tests {
 
   #[test]
   fn the_menu_is_its_frame_then_a_part_for_each_row() {
-    let mut context = crate::menu::door_open_context();
+    let mut context = TestContext::default();
     let dmd = spawned(&mut context, root());
     let parts = parts(&dmd);
     let fragments: Vec<_> = parts.iter().map(|part| (part.fragment, part.row)).collect();
@@ -661,19 +651,19 @@ mod tests {
 
   #[test]
   fn nothing_is_shown_while_the_menu_is_closed() {
-    let mut context = crate::menu::door_open_context();
+    let mut context = TestContext::default();
     let mut dmd = spawned(&mut context, root());
     let ctx = context.sys_ctx();
     ctx
       .systems
-      .with::<OperatorMenuSystem, _>(|menu| menu.on_deactivate(&ctx));
+      .with::<OperatorMenuSystem, _>(|menu| menu.door_closed(&ctx));
     dmd.on_tick(Duration::ZERO, &ctx);
     assert_eq!(shown(&context), []);
   }
 
   #[test]
   fn the_selected_row_points_its_variables_at_the_selected_values() {
-    let mut context = crate::menu::door_open_context();
+    let mut context = TestContext::default();
     let dmd = spawned(&mut context, root());
     let parts = parts(&dmd);
     assert_eq!(
@@ -688,7 +678,7 @@ mod tests {
 
   #[test]
   fn moving_the_selection_keeps_the_playbacks_of_parts_in_the_same_place() {
-    let mut context = crate::menu::door_open_context();
+    let mut context = TestContext::default();
     let mut dmd = spawned(&mut context, root());
     let before = shown(&context);
     press(&context, &mut dmd, INC);
@@ -701,7 +691,7 @@ mod tests {
 
   #[test]
   fn the_selection_slides_to_the_selected_row() {
-    let mut context = crate::menu::door_open_context();
+    let mut context = TestContext::default();
     let mut dmd = spawned(&mut context, root());
     press(&context, &mut dmd, INC);
     // it starts on the first selectable row, below the heading
@@ -716,7 +706,7 @@ mod tests {
 
   #[test]
   fn going_back_puts_the_selection_on_its_row_without_sliding() {
-    let mut context = crate::menu::door_open_context();
+    let mut context = TestContext::default();
     let mut dmd = spawned(&mut context, root());
     press(&context, &mut dmd, INC);
     press(&context, &mut dmd, SELECT);
@@ -731,7 +721,7 @@ mod tests {
     static SPEED: std::sync::LazyLock<Config<u8>> = std::sync::LazyLock::new(|| {
       Config::new("Speed", "How fast", 1, Ranges::u8(1, 5)).key("menu_test_speed")
     });
-    let mut context = crate::menu::door_open_context();
+    let mut context = TestContext::default();
     let mut dmd = spawned(
       &mut context,
       MenuSection::root().configs(vec![SPEED.display()]),
@@ -746,7 +736,7 @@ mod tests {
 
   #[test]
   fn a_screen_of_its_own_takes_the_place_of_the_rows() {
-    let mut context = crate::menu::door_open_context();
+    let mut context = TestContext::default();
     let mut dmd = spawned(&mut context, root());
     // About is last, after the two sections
     press(&context, &mut dmd, INC);

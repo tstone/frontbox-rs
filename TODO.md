@@ -1,12 +1,12 @@
 - Coin door:
-  - The other tools started from the menu (coil test, power), built like `SwitchTestSystem`: a public `start` that takes over the `MachineProgram` slot from the menu, a menu row whose action calls it, and back releasing the slot. The door can be closed and the tool keeps running (HV back on for coil tests).
-  - A tool hears the release of the select press that started it, and maybe the press itself, depending on which of the two was added first (not checked). `SwitchTestSystem` is given the menu's switches and skips select until it's let go. Every tool needs the same, so find one place for it.
-  - With the door closed and a tool still running, opening the door again shows the door warning over the tool, and select has the menu take over from it. Not tried.
+  - Reopening the door over a running tool: with the door closed and a tool still running, opening it again shows the door warning over the tool, both hear the buttons, and select has the menu take over from the tool. Read from the code, not tried. Low priority.
+  - The other tools started from the menu, built like `SwitchTestSystem`: a public `start` that takes over the `MachineProgram` slot from the menu, a menu row whose action calls it, and `MenuButtonPressed` for its buttons. Keep them to quick checks at a show; the web console is the tool for development. A coil test has to keep running with the door closed (48V back on).
+  - A tool is started by a select press that's still held. `SwitchTestSystem` reports nothing until `MenuButtonReleased` for select. A tool where select does something (a coil test firing) needs the same.
   - Decide: a slam tilt during a pause is logged and counted, but doesn't end the game.
   - lotko: check each `on_deactivate` that assumes the turn or game is over (`DmdFlavorPanel` drops its art), as a pause deactivates them too. Clear on the event that says it's over (`TurnStarting`, as `BallSaveSystem` does) instead.
-- Switch test: list the switches that are closed, paged with inc and dec, and show a switch's board and pin. It shows only the switch that changed last.
+  - Look at last: working systems that draw nothing (`OperatorMenuSystem`, `SwitchTestSystem`) live in `frontbox-display`, which `frontbox-pinball` depends on, so they can't see pinball's states. That's why `CoinDoorOpened`, `CoinDoorClosed`, and the menu button events are declared in `frontbox-display` though `CoinDoorSystem` sends them, and why the menu follows those events rather than gating `is_active` on the `CoinDoor` state.
 - Menu: fire a coil from its settings' edit screen
-- Sound: SFX, music, and callout volumes as configs next to `configs::VOLUME`, for the menu.
+- Sound: SFX, music, and callout volumes as configs next to `configs::VOLUME`, for the menu. On its own branch.
   - SFX play on kira's main track, so they need a sub-track of their own to have a volume.
   - The music track's volume is used for ducking under callouts, so put it inside a music-volume track and keep ducking relative.
   - Callouts: `set_callout_volume` (in code) becomes a config.
