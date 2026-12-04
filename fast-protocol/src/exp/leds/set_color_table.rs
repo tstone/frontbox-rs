@@ -1,3 +1,5 @@
+use std::any::Any;
+
 use crate::*;
 
 /// Set one entry of a board's color table (RT). LEDs set from the table ([`SetLedsFromTableCommand`],
@@ -35,12 +37,21 @@ impl SetColorTableCommand {
   }
 }
 
-impl FastStringDispatch for SetColorTableCommand {
-  fn to_string(&self) -> String {
+impl FastBinaryDispatch for SetColorTableCommand {
+  fn to_bytes(&self) -> Vec<u8> {
     // https://fastpinball.com/fast-serial-protocol/exp/rt/
-    // The entry and color are one 4-byte hex string, as in RS: `RT@84:4000FF00`
+    let mut bytes = format!("RT@{:X}:", self.board_address).into_bytes();
+    bytes.extend([self.entry, self.color.r, self.color.g, self.color.b]);
+    bytes
+  }
+
+  fn as_any(&self) -> &dyn Any {
+    self
+  }
+
+  fn describe(&self) -> String {
     format!(
-      "RT@{:X}:{:02X}{}\r",
+      "RT@{:X}:{:02X}{}",
       self.board_address,
       self.entry,
       self.color.to_hex()
@@ -54,13 +65,15 @@ mod tests {
 
   #[test]
   fn test_request() {
-    let result = SetColorTableCommand::new(0x48, 0x40, Rgb::new(0xFF, 0xA5, 0x00)).to_string();
-    assert_eq!(result, "RT@48:40FFA500\r");
+    let result = SetColorTableCommand::new(0x84, 0x40, Rgb::new(0x00, 0xFF, 0x00)).to_bytes();
+    let mut expected = b"RT@84:".to_vec();
+    expected.extend([0x40, 0x00, 0xFF, 0x00]);
+    assert_eq!(result, expected);
   }
 
   #[test]
-  fn test_request_pads_entry() {
-    let result = SetColorTableCommand::new(0x48, 0x05, Rgb::black()).to_string();
-    assert_eq!(result, "RT@48:05000000\r");
+  fn test_describe() {
+    let result = SetColorTableCommand::new(0x48, 0x05, Rgb::new(0xFF, 0xA5, 0x00)).describe();
+    assert_eq!(result, "RT@48:05FFA500");
   }
 }

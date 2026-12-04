@@ -566,8 +566,14 @@ mod tests {
 
   #[test]
   fn a_model_whose_name_isnt_known_isnt_checked() {
-    let neuron = Hardware::resolve_expansion_boards(&vec![ExpBoard::neuron()]).remove(0);
-    assert!(check_expansion_board(&neuron, "anything", "0.48", MINIMUM).is_ok());
+    let custom = Hardware::resolve_expansion_boards(&vec![ExpBoard::new(
+      "88",
+      Some(4),
+      None,
+      FastExpansionBoardModels::Custom,
+    )])
+    .remove(0);
+    assert!(check_expansion_board(&custom, "anything", "0.48", MINIMUM).is_ok());
   }
 
   #[test]

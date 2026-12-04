@@ -20,9 +20,7 @@ impl FastExpansionBoardModels {
   /// configured at its address. `None` for a board whose name isn't known, which isn't checked.
   pub fn id_name(&self) -> Option<&'static str> {
     match self {
-      // TODO: what the Neuron's EXP board answers to `ID@48:`. Until it's known the Neuron isn't checked, as any
-      // guess would stop it booting.
-      FastExpansionBoardModels::Neuron => None,
+      FastExpansionBoardModels::Neuron => Some("FP-EXP-2000"),
       FastExpansionBoardModels::FpExp0051 => Some("FP-EXP-0051"),
       FastExpansionBoardModels::FpExp0061 => Some("FP-EXP-0061"),
       FastExpansionBoardModels::FpExp0071 => Some("FP-EXP-0071"),
