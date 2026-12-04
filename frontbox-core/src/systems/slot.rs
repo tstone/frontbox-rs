@@ -75,7 +75,7 @@
 //!
 //! [`SlotChanged<S>`] goes to every active system, as any event does, and the slot has already changed by then. So a
 //! system whose `is_active` follows the slot doesn't hear the change that takes the slot from it (it's inactive), and
-//! does hear the one that gives it back ([`SlotChange::ReturnedToPrevious`]), after its `on_reactivate`.
+//! does hear the one that gives it back ([`SlotChangedReason::ReturnedToPrevious`]), after its `on_reactivate`.
 //!
 //! - A previous holder that calls `release` comes off the list, and no longer gets the slot back. The holder keeps it,
 //!   so no [`SlotChanged<S>`] is broadcast.
@@ -86,7 +86,7 @@
 //! ## Despawning
 //!
 //! When the holder is despawned, the most recent previous holder gets the slot back
-//! ([`SlotChange::HolderDespawned`]). A previous holder that's despawned is forgotten.
+//! ([`SlotChangedReason::HolderDespawned`]). A previous holder that's despawned is forgotten.
 
 use std::any::{Any, TypeId, type_name};
 use std::cell::RefCell;
@@ -153,9 +153,9 @@ pub struct SlotHeld {
   pub holder: SlotHolder,
 }
 
-/// How a slot came to change hands, in [`SlotChanged<S>`]
+/// Why a slot changed hands, in [`SlotChanged<S>`]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-pub enum SlotChange {
+pub enum SlotChangedReason {
   /// Claimed while no one held it
   Claimed,
   /// Taken over from the system that held it, which became a previous holder
@@ -186,16 +186,16 @@ pub enum SlotChange {
 pub struct SlotChanged<S: Slot> {
   pub from: Option<SlotHolder>,
   pub to: Option<SlotHolder>,
-  pub change: SlotChange,
+  pub reason: SlotChangedReason,
   slot: PhantomData<fn() -> S>,
 }
 
 impl<S: Slot> SlotChanged<S> {
-  fn new(from: Option<SlotHolder>, to: Option<SlotHolder>, change: SlotChange) -> Self {
+  fn new(from: Option<SlotHolder>, to: Option<SlotHolder>, reason: SlotChangedReason) -> Self {
     Self {
       from,
       to,
-      change,
+      reason,
       slot: PhantomData,
     }
   }
@@ -212,7 +212,7 @@ impl<S: Slot> Event for SlotChanged<S> {
       "name": type_name::<S>(),
       "from": self.from,
       "to": self.to,
-      "change": self.change,
+      "reason": self.reason,
     }))
   }
 }
@@ -241,7 +241,9 @@ impl Slots {
     match entry.holder {
       Some(holder) if holder.id == system.id => Ok(None),
       Some(holder) => Err(SlotHeld { holder }),
-      None => Ok(Some(entry.change_to(Some(system), SlotChange::Claimed))),
+      None => Ok(Some(
+        entry.change_to(Some(system), SlotChangedReason::Claimed),
+      )),
     }
   }
 
@@ -257,10 +259,10 @@ impl Slots {
         // one waiting to get it back takes it now, so it isn't waiting behind itself
         entry.previous.retain(|previous| previous.id != system.id);
         entry.previous.push(holder);
-        Some(entry.change_to(Some(system), SlotChange::TakenOver))
+        Some(entry.change_to(Some(system), SlotChangedReason::TakenOver))
       }
       // with no holder, no one is waiting to get it back
-      None => Some(entry.change_to(Some(system), SlotChange::Claimed)),
+      None => Some(entry.change_to(Some(system), SlotChangedReason::Claimed)),
     }
   }
 
@@ -274,8 +276,8 @@ impl Slots {
     if entry.holder.is_some_and(|holder| holder.id == system) {
       let next = entry.previous.pop();
       let change = match next {
-        Some(_) => SlotChange::ReturnedToPrevious,
-        None => SlotChange::Released,
+        Some(_) => SlotChangedReason::ReturnedToPrevious,
+        None => SlotChangedReason::Released,
       };
       return Ok(Some(entry.change_to(next, change)));
     }
@@ -297,7 +299,7 @@ impl Slots {
       entry.previous.retain(|previous| previous.id != system);
       if entry.holder.is_some_and(|holder| holder.id == system) {
         let next = entry.previous.pop();
-        changed.push(entry.change_to(next, SlotChange::HolderDespawned));
+        changed.push(entry.change_to(next, SlotChangedReason::HolderDespawned));
       }
     }
     changed
@@ -319,7 +321,7 @@ struct SlotEntry {
   /// Most recent last
   previous: Vec<SlotHolder>,
   /// Makes the slot's `SlotChanged`, which needs its type
-  changed: fn(Option<SlotHolder>, Option<SlotHolder>, SlotChange) -> EventBox,
+  changed: fn(Option<SlotHolder>, Option<SlotHolder>, SlotChangedReason) -> EventBox,
 }
 
 impl SlotEntry {
@@ -333,10 +335,10 @@ impl SlotEntry {
   }
 
   /// Gives the slot to `to`
-  fn change_to(&mut self, to: Option<SlotHolder>, change: SlotChange) -> SlotUpdate {
+  fn change_to(&mut self, to: Option<SlotHolder>, reason: SlotChangedReason) -> SlotUpdate {
     let from = std::mem::replace(&mut self.holder, to);
     SlotUpdate {
-      changed: (self.changed)(from, to, change),
+      changed: (self.changed)(from, to, reason),
       trace: TraceEvent::StateChange {
         name: self.name,
         value: to.and_then(|holder| serde_json::to_value(holder).ok()),
@@ -379,7 +381,7 @@ mod tests {
   }
 
   /// The changes to `Mode` broadcast since the last call
-  fn changes(context: &mut TestContext) -> Vec<(Option<u64>, Option<u64>, SlotChange)> {
+  fn changes(context: &mut TestContext) -> Vec<(Option<u64>, Option<u64>, SlotChangedReason)> {
     context
       .events_emitted()
       .iter()
@@ -388,7 +390,7 @@ mod tests {
         (
           changed.from.map(|holder| holder.id),
           changed.to.map(|holder| holder.id),
-          changed.change,
+          changed.reason,
         )
       })
       .collect()
@@ -406,7 +408,7 @@ mod tests {
     assert!(!slots(&context, b).holds::<Mode>());
     assert_eq!(
       changes(&mut context),
-      [(None, Some(a.id), SlotChange::Claimed)]
+      [(None, Some(a.id), SlotChangedReason::Claimed)]
     );
   }
 
@@ -435,10 +437,14 @@ mod tests {
     assert_eq!(
       changes(&mut context),
       [
-        (None, Some(a.id), SlotChange::Claimed),
-        (Some(a.id), Some(b.id), SlotChange::TakenOver),
-        (Some(b.id), Some(a.id), SlotChange::ReturnedToPrevious),
-        (Some(a.id), None, SlotChange::Released),
+        (None, Some(a.id), SlotChangedReason::Claimed),
+        (Some(a.id), Some(b.id), SlotChangedReason::TakenOver),
+        (
+          Some(b.id),
+          Some(a.id),
+          SlotChangedReason::ReturnedToPrevious
+        ),
+        (Some(a.id), None, SlotChangedReason::Released),
       ]
     );
   }
@@ -450,7 +456,7 @@ mod tests {
     assert!(slots(&context, a).holds::<Mode>());
     assert_eq!(
       changes(&mut context),
-      [(None, Some(a.id), SlotChange::Claimed)]
+      [(None, Some(a.id), SlotChangedReason::Claimed)]
     );
   }
 
@@ -532,9 +538,9 @@ mod tests {
 
     fn on_event(&mut self, event: &dyn Event, _ctx: &SystemContext) {
       if let Some(changed) = event.downcast_ref::<SlotChanged<Mode>>() {
-        self.0.lock().unwrap().push(match changed.change {
-          SlotChange::TakenOver => "heard taken over",
-          SlotChange::ReturnedToPrevious => "heard returned",
+        self.0.lock().unwrap().push(match changed.reason {
+          SlotChangedReason::TakenOver => "heard taken over",
+          SlotChangedReason::ReturnedToPrevious => "heard returned",
           _ => "heard another change",
         });
       }

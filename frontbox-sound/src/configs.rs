@@ -5,6 +5,8 @@
 //! MenuSection::new("Sound").configs(vec![frontbox_sound::configs::VOLUME.display()])
 //! ```
 //!
+//! `frontbox-pinball` re-exports these from its own `configs`, so a pinball game writes `configs::VOLUME`.
+//!
 //! See [`frontbox_core::operator_config`] for how configs work.
 
 use std::sync::LazyLock;

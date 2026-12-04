@@ -5,6 +5,8 @@ use frontbox_display::bundled_sounds;
 use frontbox_sound::SoundSystemExt;
 
 use crate::coin_door::{CoinDoor, CoinDoorSystem, MenuButton, MenuButtonPressed};
+#[cfg(feature = "sound")]
+use crate::configs;
 
 const SELECT_SND: &str = bundled_sounds::MENU_FWD;
 const INC_SOUND: &str = bundled_sounds::MENU_UP;
@@ -225,12 +227,12 @@ impl OperatorMenuSystem {
   fn change_volume(&mut self, up: bool, ctx: &SystemContext) -> bool {
     #[cfg(feature = "sound")]
     {
-      let config = frontbox_sound::configs::VOLUME.display();
+      let config = configs::VOLUME.display();
       match up {
         true => ctx.config.inc(config),
         false => ctx.config.dec(config),
       };
-      let volume = ctx.config.get(&frontbox_sound::configs::VOLUME);
+      let volume = ctx.config.get(&configs::VOLUME);
       log::debug!(target: "frontbox::display", "Volume set to {volume} from the door warning");
       self.volume_shown = Some((volume, VOLUME_SHOWN_FOR));
       true
@@ -499,19 +501,10 @@ mod tests {
 
     menu.navigate_dec(&ctx);
     menu.navigate_dec(&ctx);
-    assert_eq!(
-      ctx.config.get(&frontbox_sound::configs::VOLUME),
-      frontbox_sound::configs::MAX_VOLUME - 2
-    );
-    assert_eq!(
-      menu.view().unwrap().volume,
-      Some(frontbox_sound::configs::MAX_VOLUME - 2)
-    );
+    assert_eq!(ctx.config.get(&configs::VOLUME), configs::MAX_VOLUME - 2);
+    assert_eq!(menu.view().unwrap().volume, Some(configs::MAX_VOLUME - 2));
     menu.navigate_inc(&ctx);
-    assert_eq!(
-      menu.view().unwrap().volume,
-      Some(frontbox_sound::configs::MAX_VOLUME - 1)
-    );
+    assert_eq!(menu.view().unwrap().volume, Some(configs::MAX_VOLUME - 1));
     assert_eq!(menu.view().unwrap().page, OperatorMenuPage::DoorOpen);
 
     menu.on_tick(VOLUME_SHOWN_FOR - Duration::from_millis(1), &ctx);
