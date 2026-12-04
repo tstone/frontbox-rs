@@ -1,12 +1,11 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use chrono::Local;
+use chrono::{Local, NaiveTime};
 use frontbox_core::prelude::*;
 
 use crate::coin_door::{CoinDoor, MenuButton, MenuButtonPressed, MenuButtonReleased};
 use crate::configs;
 use crate::operator_menu::MetricsReport;
-use crate::operator_menu::metric_bars::{self, BarRange, MetricBars};
 use crate::operator_menu::operator_menu_system::{
   BACK_SOUND, DEC_SOUND, INC_SOUND, SELECT_SOUND, play_sound,
 };
@@ -25,7 +24,8 @@ const DEAD_SWITCHES_LABEL: &str = "Dead Switches";
 /// - A category lists its counters with what each has counted since it was last reset, then a row that resets them
 ///   all.
 /// - A counter shows its count, and bars of what it counted over the last 3 days. Inc zooms in (24 hours) and dec
-///   zooms out (2 weeks, then 30 days). Select resets it, once confirmed with select again; back cancels.
+///   zooms out (2 weeks, 30 days, 90 days, a year, then all of it). Beneath the bars, its totals take turns with
+///   what it counted per game over the range. Select resets it, once confirmed with select again; back cancels.
 ///
 /// ## Dead Switches
 ///
@@ -222,7 +222,7 @@ impl MetricsReportSystem {
             confirming: false,
           },
           None => Page::DeadSwitches {
-            rows: dead_switches(ctx),
+            rows: dead_switch_rows(ctx),
             highlighted: 0,
           },
         };
@@ -503,6 +503,26 @@ pub struct CounterView {
   pub confirming: bool,
 }
 
+/// A counter's bars over a range, and the totals shown with them
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+pub struct MetricBars {
+  pub range: BarRange,
+  /// How much it counted in each bar, oldest first
+  pub counts: Vec<u64>,
+  /// The bars that start at local midnight, for bars of hours. None for longer bars.
+  pub day_starts: Vec<usize>,
+  /// Since local midnight
+  pub today: u64,
+  /// Over the whole range
+  pub in_range: u64,
+  /// Games played over the range
+  pub games: u32,
+  /// What it counted in those games
+  pub in_games: u64,
+  /// How many of those games it counted in
+  pub games_counted_in: u32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct CounterReset {
   /// In milliseconds since the Unix epoch
@@ -571,64 +591,130 @@ fn reset(counter: &mut CounterTotal) {
   );
 }
 
-/// A counter's bars over `range`, ending now. Empty bars if they can't be read.
+/// A counter's bars over `range`, ending now. No bars if they can't be read.
 fn read_bars(metric: &str, range: BarRange, ctx: &SystemContext) -> MetricBars {
-  let now = Local::now();
-  let bounds = range.bounds(&now);
-  let since = SystemTime::from(bounds[0]);
-  let hours = ctx
+  let Ok(mut bars) = ctx.metrics.bars(&[metric], range, false) else {
+    return MetricBars {
+      range,
+      ..MetricBars::default()
+    };
+  };
+  let counter = bars.counters.remove(0);
+  let midnight = Local::now()
+    .date_naive()
+    .and_time(NaiveTime::MIN)
+    .and_local_timezone(Local)
+    .earliest()
+    .map_or(UNIX_EPOCH, SystemTime::from);
+  let today = ctx
     .metrics
-    .counts_by_hour(metric, since)
-    .unwrap_or_default();
-  metric_bars::group(&hours, range, &bounds, &now)
+    .counts_by_hour(metric, midnight)
+    .map_or(0, |hours| hours.iter().map(|hour| hour.count).sum());
+  MetricBars {
+    range,
+    in_range: counter.counts.iter().sum(),
+    counts: counter.counts,
+    day_starts: bars.day_starts,
+    today,
+    games: bars.games.iter().sum(),
+    in_games: counter.counts_in_games.iter().sum(),
+    games_counted_in: counter.games_counted_in.iter().sum(),
+  }
 }
 
 /// The rows of Dead Switches: each switch not hit in the last `configs::DEAD_SWITCH_GAMES` games, worst first
-fn dead_switches(ctx: &SystemContext) -> Vec<MetricsReportRow> {
-  let check_games = ctx.config.get(&configs::DEAD_SWITCH_GAMES) as u32;
-  let games = match ctx.metrics.games(UNIX_EPOCH) {
-    Ok(games) => games.len() as u32,
-    Err(_) => return vec![MetricsReportRow::text("Metrics couldn't be read", "")],
-  };
-  if games < check_games {
-    return vec![MetricsReportRow::text(
-      &format!("After {check_games} games"),
-      &format!("{games} so far"),
-    )];
-  }
-
-  let switches = ctx.switches.regularly_hit();
-  let names: Vec<&str> = switches.iter().map(|(switch, _)| switch.name).collect();
-  let keys: Vec<&str> = switches.iter().map(|(_, key)| *key).collect();
-  let within = games.min(DEAD_SWITCH_MOST_GAMES);
-  let Ok(found) = ctx.metrics.games_since_counted(&keys, within) else {
+fn dead_switch_rows(ctx: &SystemContext) -> Vec<MetricsReportRow> {
+  let needed_games = ctx.config.get(&configs::DEAD_SWITCH_GAMES) as u32;
+  let Ok(dead) = dead_switches(&ctx.switches, needed_games, &ctx.metrics) else {
     return vec![MetricsReportRow::text("Metrics couldn't be read", "")];
   };
-
-  // games since each was last hit. Never within those looked at sorts first.
-  let mut dead: Vec<(&str, Option<u32>)> = names
-    .iter()
-    .zip(&found)
-    .map(|(name, found)| (*name, found.games))
-    .filter(|(_, games)| games.is_none_or(|games| games >= check_games))
-    .collect();
-  dead.sort_by_key(|(name, games)| (games.map_or(0, |g| u32::MAX - g), *name));
-  if dead.is_empty() {
+  if dead.games < dead.needed_games {
+    return vec![MetricsReportRow::text(
+      &format!("After {} games", dead.needed_games),
+      &format!("{} so far", dead.games),
+    )];
+  }
+  if dead.switches.is_empty() {
     return vec![MetricsReportRow::text("All switches hit", "")];
   }
-  // with every game looked at, a switch not found in them was never hit in one
-  let every_game = within == games;
   dead
-    .into_iter()
-    .map(|(name, since)| {
-      let value = match since {
-        Some(since) => format!("{since} games"),
-        None if every_game => "never".into(),
-        None => format!("{within}+ games"),
-      };
-      MetricsReportRow::text(name, &value)
-    })
+    .switches
+    .iter()
+    .map(|switch| MetricsReportRow::text(&switch.name, &dead.games_since_hit_text(switch)))
     .collect()
+}
+
+/// The switches not hit in the last `needed_games` games, worst first. A switch marked `infrequently_hit()` is left
+/// out. None are looked for until that many games have been played.
+pub fn dead_switches(
+  switches: &SwitchLookup,
+  needed_games: u32,
+  metrics: &MetricsCollection,
+) -> Result<DeadSwitches, MetricsReadError> {
+  let games = metrics.games(UNIX_EPOCH)?.len() as u32;
+  let looked_back = games.min(DEAD_SWITCH_MOST_GAMES);
+  let mut dead = DeadSwitches {
+    needed_games,
+    games,
+    looked_back,
+    switches: Vec::new(),
+  };
+  if games < needed_games {
+    return Ok(dead);
+  }
+
+  let switches = switches.regularly_hit();
+  let keys: Vec<&str> = switches.iter().map(|(_, key)| *key).collect();
+  let found = metrics.games_since_counted(&keys, looked_back)?;
+  dead.switches = switches
+    .iter()
+    .zip(found)
+    .filter(|(_, found)| found.games.is_none_or(|games| games >= needed_games))
+    .map(|((switch, _), found)| DeadSwitch {
+      name: switch.name.to_string(),
+      games_since_hit: found.games,
+    })
+    .collect();
+  // not hit in any of the games looked back over sorts first
+  dead.switches.sort_by_key(|switch| {
+    (
+      switch.games_since_hit.map_or(0, |games| u32::MAX - games),
+      switch.name.clone(),
+    )
+  });
+  Ok(dead)
+}
+
+/// The switches not hit lately, from [`dead_switches`]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DeadSwitches {
+  /// How many games in a row a switch goes unhit before it's listed
+  pub needed_games: u32,
+  /// Every game played
+  pub games: u32,
+  /// How many of the latest games were looked through
+  pub looked_back: u32,
+  /// Worst first. Empty until `needed_games` have been played.
+  pub switches: Vec<DeadSwitch>,
+}
+
+impl DeadSwitches {
+  /// How long ago a switch was hit, as "35 games", "never", or "500+ games"
+  pub fn games_since_hit_text(&self, switch: &DeadSwitch) -> String {
+    match switch.games_since_hit {
+      Some(games) => format!("{games} games"),
+      // with every game looked through, a switch not found in them was never hit in one
+      None if self.looked_back == self.games => "never".into(),
+      None => format!("{}+ games", self.looked_back),
+    }
+  }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DeadSwitch {
+  pub name: String,
+  /// Games played since it was last hit. None if it wasn't hit in any of the games looked through.
+  pub games_since_hit: Option<u32>,
 }
 
 /// A count with commas between thousands
@@ -857,8 +943,21 @@ mod tests {
       (BarRange::TwoWeeks, 14)
     );
     assert_eq!(
-      range(press(&context, handle, &[MenuButton::Dec, MenuButton::Dec])),
+      range(press(&context, handle, &[MenuButton::Dec])),
       (BarRange::ThirtyDays, 30)
+    );
+    assert_eq!(
+      range(press(&context, handle, &[MenuButton::Dec])),
+      (BarRange::NinetyDays, 90)
+    );
+    assert_eq!(
+      range(press(&context, handle, &[MenuButton::Dec])),
+      (BarRange::Year, 52)
+    );
+    // everything was counted just now, so all of it is one bar
+    assert_eq!(
+      range(press(&context, handle, &[MenuButton::Dec, MenuButton::Dec])),
+      (BarRange::All, 1)
     );
 
     // back to the counter's row in its category

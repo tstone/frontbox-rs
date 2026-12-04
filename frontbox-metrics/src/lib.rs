@@ -85,8 +85,10 @@
 //! ### Reading History
 //!
 //! [`MetricsDb`] also answers queries: [`totals`](MetricsDb::totals),
-//! [`counts_by_hour`](MetricsDb::counts_by_hour), [`samples`](MetricsDb::samples), [`games`](MetricsDb::games), and
-//! [`games_since_counted`](MetricsDb::games_since_counted) for switches nothing hits any more. A system reads them
+//! [`counts_by_hour`](MetricsDb::counts_by_hour), [`samples`](MetricsDb::samples), [`games`](MetricsDb::games),
+//! [`bars`](MetricsDb::bars) for counters' counts and the games played over a [`BarRange`] in the machine's local
+//! time, and [`games_since_counted`](MetricsDb::games_since_counted) for switches nothing hits any more. A system
+//! reads them
 //! through `ctx.metrics`, which answers straight away:
 //!
 //! ```rust,ignore
@@ -110,6 +112,7 @@
 //! start counters over, for when a coil or switch is replaced. The total over all time is kept, and
 //! [`CounterTotal::since_reset`] counts from the reset.
 
+mod bars;
 mod counter;
 mod metric_definition;
 mod metrics_collection;
@@ -117,6 +120,7 @@ mod metrics_db;
 mod metrics_store;
 mod sample;
 
+pub use bars::{BarRange, BarWidth, Bars, CounterBars};
 pub use counter::*;
 pub use metric_definition::*;
 pub use metrics_collection::*;

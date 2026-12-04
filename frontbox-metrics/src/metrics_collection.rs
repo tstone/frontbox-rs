@@ -7,8 +7,8 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::{
-  Counter, CounterTotal, GamesSinceCounted, HourCount, MetricDefinition, MetricsDb, MetricsStore,
-  Sample, SampleType, StoreResult, StoredGame, StoredSample,
+  BarRange, Bars, Counter, CounterTotal, GamesSinceCounted, HourCount, MetricDefinition, MetricsDb,
+  MetricsStore, Sample, SampleType, StoreResult, StoredGame, StoredSample,
 };
 
 /// A game recording more samples of one metric than this is probably recording a sample where a counter belongs
@@ -101,6 +101,16 @@ impl MetricsCollection {
     within: u32,
   ) -> Result<Vec<GamesSinceCounted>, MetricsReadError> {
     self.read(|db| db.games_since_counted(metrics, within))
+  }
+
+  /// Each of `metrics` summed into bars over `range`, ending now. See [`MetricsDb::bars`].
+  pub fn bars(
+    &self,
+    metrics: &[&str],
+    range: BarRange,
+    fine: bool,
+  ) -> Result<Bars, MetricsReadError> {
+    self.read(|db| db.bars(metrics, range, fine))
   }
 
   fn read<T>(

@@ -20,7 +20,7 @@ const BARS_WIDTH: f32 = 120.0;
 const BARS_BOTTOM: f32 = 23.0;
 /// Height of the tallest bar
 const BARS_HEIGHT: f32 = 12.0;
-/// How long each of a reset counter's two lines of totals shows before the other takes its turn
+/// How long each line of a counter's totals shows before the next takes its turn
 const TOTALS_TURN: Duration = Duration::from_secs(3);
 
 /// Shows the metrics report on the DMD while it runs. It only draws: [`MetricsReportSystem`] takes the buttons and
@@ -34,8 +34,9 @@ const TOTALS_TURN: Duration = Duration::from_secs(3);
 /// [`scene_folder`](Self::scene_folder) names another, over the menu's `frame`. The code sets their variables:
 ///
 /// - `counter`: `label`; `count`; `left` and `right`, the totals beneath the bars; `totals_shown`, and
-///   `prompt_shown` while it asks whether to reset the counter. A reset counter's totals take turns with when it was
-///   reset and its total over all time.
+///   `prompt_shown` while it asks whether to reset the counter. The totals take turns with what it counted per game
+///   over the range (once a game has been played in it) and, for a reset counter, with when it was reset and its
+///   total over all time.
 /// - `bar`: `position` (its center), `width` and `height`, one for each bar with a count
 /// - `day_mark`: `position`, in the gap before each bar that starts at midnight
 ///
@@ -53,9 +54,9 @@ pub struct DmdMetricsReportScreenSystem {
   shown: ShownParts<Fragment>,
   /// The view last shown. `None` while the report isn't running.
   last: Option<MetricsReportView>,
-  /// A reset counter shows when it was reset, in place of its totals
-  reset_shown: bool,
-  /// Until the other line of a reset counter's totals takes its turn
+  /// Which line of a counter's totals shows, counting through `totals_lines`
+  line_shown: usize,
+  /// Until the next line of a counter's totals takes its turn
   turn_left: Duration,
 }
 
@@ -68,7 +69,7 @@ impl DmdMetricsReportScreenSystem {
       fragments: None,
       shown: ShownParts::new(),
       last: None,
-      reset_shown: false,
+      line_shown: 0,
       turn_left: TOTALS_TURN,
     }
   }
@@ -112,10 +113,10 @@ impl DmdMetricsReportScreenSystem {
       ) if last_heading == heading && last != highlighted
     );
     if !matches!(&view, MetricsReportView::Counter(_)) {
-      self.reset_shown = false;
+      self.line_shown = 0;
       self.turn_left = TOTALS_TURN;
     }
-    let parts = parts(&view, self.reset_shown, fragments);
+    let parts = parts(&view, self.line_shown, fragments);
     self.shown.show(
       &parts,
       slide,
@@ -151,17 +152,18 @@ impl System for DmdMetricsReportScreenSystem {
   }
 
   fn on_tick(&mut self, delta: Duration, ctx: &SystemContext) {
-    // a reset counter's two lines of totals take turns
+    // the lines of a counter's totals take turns
     let Some(MetricsReportView::Counter(counter)) = &self.last else {
       return;
     };
-    if counter.reset.is_none() || counter.confirming {
+    let lines = totals_lines(counter).len();
+    if lines < 2 || counter.confirming {
       return;
     }
     self.turn_left = self.turn_left.saturating_sub(delta);
     if self.turn_left.is_zero() {
       self.turn_left = TOTALS_TURN;
-      self.reset_shown = !self.reset_shown;
+      self.line_shown = (self.line_shown + 1) % lines;
       let view = self.last.take();
       self.draw(view, ctx);
     }
@@ -175,7 +177,7 @@ impl System for DmdMetricsReportScreenSystem {
 }
 
 /// What `view` shows, in the order it's drawn
-fn parts(view: &MetricsReportView, reset_shown: bool, fragments: &Fragments) -> Vec<Part> {
+fn parts(view: &MetricsReportView, line_shown: usize, fragments: &Fragments) -> Vec<Part> {
   match view {
     MetricsReportView::Confirm { label } => {
       vec![Part::new(Fragment::Confirm, 0).variable("label", label.as_str())]
@@ -209,22 +211,36 @@ fn parts(view: &MetricsReportView, reset_shown: bool, fragments: &Fragments) -> 
       }
       parts
     }
-    MetricsReportView::Counter(counter) => counter_parts(counter, reset_shown),
+    MetricsReportView::Counter(counter) => counter_parts(counter, line_shown),
   }
 }
 
-fn counter_parts(counter: &CounterView, reset_shown: bool) -> Vec<Part> {
+/// The lines of a counter's totals beneath its bars, each a left and a right, which take turns
+fn totals_lines(counter: &CounterView) -> Vec<(String, String)> {
   let bars = &counter.bars;
-  let (left, right) = match counter.reset {
-    Some(reset) if reset_shown => (
+  let mut lines = vec![(
+    format!("Today {}", grouped(bars.today)),
+    format!("{} {}", bars.range.label(), grouped(bars.in_range)),
+  )];
+  if bars.games > 0 {
+    lines.push((
+      format!("{} per game", per_game(bars.in_games, bars.games)),
+      format!("{} of games", percent(bars.games_counted_in, bars.games)),
+    ));
+  }
+  if let Some(reset) = counter.reset {
+    lines.push((
       format!("Since {}", day_of(reset.at)),
       format!("Life {}", grouped(reset.lifetime)),
-    ),
-    _ => (
-      format!("Today {}", grouped(bars.today)),
-      format!("{} {}", bars.range.label(), grouped(bars.in_range)),
-    ),
-  };
+    ));
+  }
+  lines
+}
+
+fn counter_parts(counter: &CounterView, line_shown: usize) -> Vec<Part> {
+  let bars = &counter.bars;
+  let lines = totals_lines(counter);
+  let (left, right) = lines[line_shown % lines.len()].clone();
   let mut parts = vec![
     Part::new(Fragment::Frame, 0),
     Part::new(Fragment::Counter, 0)
@@ -255,7 +271,8 @@ fn counter_parts(counter: &CounterView, reset_shown: bool) -> Vec<Part> {
     let height = ((value as f32 / tallest as f32) * BARS_HEIGHT)
       .round()
       .max(1.0);
-    let width = pitch - 1.0;
+    // bars a pixel wide (90 days) have no gap between them
+    let width = if pitch >= 2.0 { pitch - 1.0 } else { pitch };
     let x = left_edge + bar as f32 * pitch;
     parts.push(
       Part::new(Fragment::Bar, 0)
@@ -268,6 +285,26 @@ fn counter_parts(counter: &CounterView, reset_shown: bool) -> Vec<Part> {
     );
   }
   parts
+}
+
+/// An average, to a tenth under 10 ("2.4") and whole above ("1,350")
+fn per_game(count: u64, games: u32) -> String {
+  let average = count as f64 / games as f64;
+  if average < 10.0 {
+    format!("{average:.1}")
+  } else {
+    grouped(average.round() as u64)
+  }
+}
+
+/// A share as a whole percent, or "<1%" for one too small to round up to 1
+fn percent(part: u32, whole: u32) -> String {
+  let share = part as f64 / whole as f64 * 100.0;
+  if part > 0 && share < 1.0 {
+    "<1%".into()
+  } else {
+    format!("{}%", share.round())
+  }
 }
 
 /// The local day of a time in milliseconds since the Unix epoch, as "Dec 4"
@@ -412,7 +449,7 @@ const DAY_MARK_SENDS: Sends = Sends {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::operator_menu::{BarRange, CounterReset, MetricBars, MetricsReportRow};
+  use crate::operator_menu::{CounterReset, MetricBars, MetricsReportRow};
 
   fn bundled() -> Fragments {
     Fragments::open(
@@ -434,6 +471,7 @@ mod tests {
         counts,
         day_starts,
         today: 7,
+        ..MetricBars::default()
       },
       confirming: false,
     }
@@ -473,7 +511,7 @@ mod tests {
       ],
       highlighted: 0,
     };
-    let fragments: Vec<_> = parts(&view, false, &bundled())
+    let fragments: Vec<_> = parts(&view, 0, &bundled())
       .iter()
       .map(|part| (part.fragment, part.row))
       .collect();
@@ -496,7 +534,7 @@ mod tests {
     counts[0] = 10;
     counts[1] = 5;
     counts[23] = 1;
-    let parts = counter_parts(&counter(counts, vec![8]), false);
+    let parts = counter_parts(&counter(counts, vec![8]), 0);
     let bars: Vec<_> = parts
       .iter()
       .filter(|part| part.fragment == Fragment::Bar)
@@ -525,13 +563,13 @@ mod tests {
       at: 0,
       lifetime: 18204,
     });
-    let totals = counter_parts(&view, false);
+    let totals = counter_parts(&view, 0);
     assert_eq!(variable(&totals[1], "left"), Some(&Value::from("Today 7")));
     assert_eq!(
       variable(&totals[1], "right"),
       Some(&Value::from("3 days 24"))
     );
-    let reset = counter_parts(&view, true);
+    let reset = counter_parts(&view, 1);
     assert_eq!(
       variable(&reset[1], "right"),
       Some(&Value::from("Life 18,204"))
@@ -539,10 +577,51 @@ mod tests {
   }
 
   #[test]
+  fn once_games_are_played_the_totals_take_turns_with_per_game() {
+    let mut view = counter(vec![1; 24], vec![]);
+    view.bars.games = 40;
+    view.bars.in_games = 96;
+    view.bars.games_counted_in = 2;
+    view.reset = Some(CounterReset {
+      at: 0,
+      lifetime: 18204,
+    });
+    assert_eq!(totals_lines(&view).len(), 3);
+    let parts = counter_parts(&view, 1);
+    assert_eq!(
+      variable(&parts[1], "left"),
+      Some(&Value::from("2.4 per game"))
+    );
+    assert_eq!(
+      variable(&parts[1], "right"),
+      Some(&Value::from("5% of games"))
+    );
+  }
+
+  #[test]
+  fn averages_and_shares_are_rounded_for_the_display() {
+    assert_eq!(per_game(96, 40), "2.4");
+    assert_eq!(per_game(54000, 40), "1,350");
+    assert_eq!(percent(1, 400), "<1%");
+    assert_eq!(percent(0, 400), "0%");
+    assert_eq!(percent(400, 400), "100%");
+  }
+
+  #[test]
+  fn bars_a_pixel_wide_have_no_gap() {
+    let parts = counter_parts(&counter(vec![1; 90], vec![]), 0);
+    let bar = parts
+      .iter()
+      .find(|part| part.fragment == Fragment::Bar)
+      .unwrap();
+    assert_eq!(variable(bar, "width"), Some(&Value::from(1.0)));
+  }
+
+  #[test]
   fn asking_to_reset_hides_the_totals() {
     let mut view = counter(vec![1; 24], vec![]);
     view.confirming = true;
-    let parts = counter_parts(&view, false);
+    let parts = counter_parts(&view, 0);
     assert_eq!(
       variable(&parts[1], "prompt_shown"),
       Some(&Value::from(true))

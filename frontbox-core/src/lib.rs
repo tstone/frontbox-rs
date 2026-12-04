@@ -45,8 +45,9 @@ pub mod prelude {
     PowerFilterReading, SwitchClosed, SwitchOpened,
   };
   pub use crate::metrics::{
-    Counter, CounterTotal, GameId, GamesSinceCounted, HourCount, MetricDefinition, MetricKind,
-    MetricsCollection, MetricsReadError, Sample, SampleType, StoredGame, StoredSample,
+    BarRange, BarWidth, Bars, Counter, CounterBars, CounterTotal, GameId, GamesSinceCounted,
+    HourCount, MetricDefinition, MetricKind, MetricsCollection, MetricsReadError, Sample,
+    SampleType, StoredGame, StoredSample,
   };
   pub use crate::operator_config::*;
   pub use crate::routine;

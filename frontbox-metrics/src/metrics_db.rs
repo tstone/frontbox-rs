@@ -1,10 +1,12 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use chrono::{DateTime, Local, TimeZone};
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 
+use crate::bars::{self, BarRange, Bars, CounterBars};
 use crate::{MetricKind, MetricsBatch, MetricsReset, MetricsStore, StoreResult};
 
 /// The version of the tables below. Bump it when they change, and convert older files in [`MetricsDb::open`].
@@ -217,6 +219,100 @@ impl MetricsDb {
         })
         .collect(),
     )
+  }
+
+  /// Each of `metrics` summed into bars over `range`, ending now in the machine's local time, with the games that
+  /// started in each. `fine` is for a large chart: more bars, each narrower.
+  pub fn bars(&self, metrics: &[&str], range: BarRange, fine: bool) -> StoreResult<Bars> {
+    self.bars_at(metrics, range, fine, &Local::now())
+  }
+
+  /// [`bars`](Self::bars), ending at `now`
+  pub fn bars_at<Tz: TimeZone>(
+    &self,
+    metrics: &[&str],
+    range: BarRange,
+    fine: bool,
+    now: &DateTime<Tz>,
+  ) -> StoreResult<Bars> {
+    let tx = self.db.begin_read()?;
+    let by_hour = tx.open_table(COUNTS_BY_HOUR)?;
+    let by_game = tx.open_table(COUNTS_BY_GAME)?;
+    let games_table = tx.open_table(GAMES)?;
+
+    let first = if range == BarRange::All {
+      let mut first: Option<u64> = None;
+      for metric in metrics {
+        if let Some(entry) = by_hour.range((*metric, 0)..=(*metric, u64::MAX))?.next() {
+          let hour = entry?.0.value().1;
+          first = Some(first.map_or(hour, |first| first.min(hour)));
+        }
+      }
+      first.and_then(|ms| now.timezone().timestamp_millis_opt(ms as i64).single())
+    } else {
+      None
+    };
+
+    let (width, bounds) = bars::edges(range, fine, now, first);
+    let day_starts = bars::day_starts(width, &bounds);
+    let edges: Vec<u64> = bounds
+      .iter()
+      .map(|edge| edge.timestamp_millis().max(0) as u64)
+      .collect();
+    let bar_count = edges.len() - 1;
+    let (start, end) = (edges[0], edges[bar_count]);
+    // the bar whose start is the last edge at or before `at`
+    let bar_of = |at: u64| {
+      let bar = edges.partition_point(|&edge| edge <= at);
+      (bar >= 1 && bar <= bar_count).then(|| bar - 1)
+    };
+
+    let mut counters: Vec<CounterBars> = metrics
+      .iter()
+      .map(|metric| CounterBars::empty(metric, bar_count))
+      .collect();
+    for (counter, metric) in counters.iter_mut().zip(metrics) {
+      for entry in by_hour.range((*metric, hour_of(start))..(*metric, end))? {
+        let (key, count) = entry?;
+        if let Some(bar) = bar_of(key.value().1) {
+          counter.counts[bar] += count.value();
+        }
+      }
+    }
+
+    let index: HashMap<&str, usize> = metrics
+      .iter()
+      .enumerate()
+      .map(|(index, metric)| (*metric, index))
+      .collect();
+    let mut games = vec![0; bar_count];
+    for entry in games_table.range(start..end)? {
+      let (id, game) = entry?;
+      let id = id.value();
+      let Some(bar) = bar_of(game.value().0) else {
+        continue;
+      };
+      games[bar] += 1;
+      for entry in by_game.range((id, "")..(id + 1, ""))? {
+        let (key, count) = entry?;
+        if let Some(&counter) = index.get(key.value().1) {
+          let count = count.value();
+          counters[counter].counts_in_games[bar] += count;
+          if count > 0 {
+            counters[counter].games_counted_in[bar] += 1;
+          }
+        }
+      }
+    }
+
+    Ok(Bars {
+      range,
+      width,
+      edges,
+      day_starts,
+      games,
+      counters,
+    })
   }
 }
 
@@ -643,6 +739,55 @@ mod tests {
     // looking back over fewer games than it's been
     let spinner = store.games_since_counted(&["spinner"], 2).unwrap();
     assert_eq!(spinner[0].games, None);
+  }
+
+  #[tokio::test]
+  async fn bars_hold_counts_and_the_games_counted_in() {
+    let dir = TempDir::new("bars");
+    let store = MetricsDb::open(&dir.file()).unwrap();
+    let sling = Counter::new("sling", "");
+    let spinner = Counter::new("spinner", "");
+    let metrics = MetricsCollection::default();
+    metrics.begin_store_task(store.clone());
+
+    metrics.inc(&sling); // outside a game
+    for game in 0..4 {
+      metrics.begin_game();
+      metrics.add(&sling, 2);
+      if game == 1 {
+        metrics.add(&spinner, 5);
+      }
+      metrics.end_game();
+    }
+    written(&metrics, &store).await;
+
+    let bars = store
+      .bars(
+        &["sling", "spinner", "never_counted"],
+        BarRange::ThreeDays,
+        false,
+      )
+      .unwrap();
+    assert_eq!(bars.edges.len(), 25);
+    // everything was just now, in the last bar
+    assert_eq!(bars.games[23], 4);
+    assert_eq!(bars.games.iter().sum::<u32>(), 4);
+    let last = |counter: &CounterBars| {
+      (
+        counter.counts[23],
+        counter.counts_in_games[23],
+        counter.games_counted_in[23],
+      )
+    };
+    assert_eq!(last(&bars.counters[0]), (9, 8, 4));
+    assert_eq!(last(&bars.counters[1]), (5, 5, 1));
+    assert_eq!(last(&bars.counters[2]), (0, 0, 0));
+
+    // all of it, in one bar of an hour
+    let all = store.bars(&["sling"], BarRange::All, false).unwrap();
+    assert_eq!(all.width, crate::BarWidth::Hour);
+    assert_eq!(all.counters[0].counts, [9]);
+    metrics.close().await;
   }
 
   #[tokio::test]

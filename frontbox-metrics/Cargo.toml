@@ -10,6 +10,7 @@ humantime = "2.4.0"
 serde = { version = "1.0.228", features = ["derive"] }
 ts-rs = { version = "12.0.1", optional = true }
 redb = "5.0.1"
+chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

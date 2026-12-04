@@ -2,74 +2,229 @@
   padding: 1rem;
 }
 
-.metrics-tab > header {
+.metrics-tab .metrics-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 1rem;
-  margin-bottom: 1rem;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
 }
 
 .metrics-tab .hint {
-  flex: 1;
-  margin: 0;
+  margin: 0 0 1rem;
   color: var(--muted);
   font-size: 0.75rem;
 }
 
 .metrics-tab button {
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.metrics-tab button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ---- range and form ---- */
+
+.metrics-tab .segments {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.metrics-tab .segments [data-part='item'] {
+  padding: 0.25rem 0.625rem;
+  border: none;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.metrics-tab .segments [data-part='item']:first-child {
+  border-left: none;
+}
+
+.metrics-tab .segments [data-part='item']:hover {
+  background: var(--surface-hover);
+}
+
+.metrics-tab .segments [data-part='item'][data-state='on'] {
+  background: var(--surface-selected);
+  color: var(--text);
+}
+
+.metrics-tab .refresh {
+  margin-left: auto;
   padding: 0.25rem 0.75rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg);
-  color: var(--text);
-  font: inherit;
   font-size: 0.8125rem;
-  cursor: pointer;
 }
 
-.metrics-tab button:hover {
+.metrics-tab .refresh:hover {
   background: var(--surface-hover);
 }
 
-.metrics-tab button:focus-visible {
-  border-color: var(--accent);
-  outline: none;
-}
+/* ---- sections ---- */
 
-.metrics-tab section {
-  max-width: 48rem;
-  margin-bottom: 1.5rem;
-}
-
-.metrics-tab table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.metrics-tab td {
-  padding: 0.5rem 0;
+.metrics-section {
   border-bottom: 1px solid var(--border);
-  vertical-align: top;
 }
 
-.metrics-tab .label {
+.metrics-section > .hint,
+.metrics-section > .empty,
+.metrics-section > table {
+  margin-left: 1.75rem;
+}
+
+.metrics-section .section-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.625rem 0;
+  border: none;
+  background: none;
+  text-align: left;
+}
+
+.metrics-section .section-header:hover .name {
+  color: var(--accent);
+}
+
+.metrics-section .chevron {
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+
+.metrics-section.open .chevron {
+  transform: rotate(90deg);
+}
+
+.metrics-section .name {
   font-weight: 600;
 }
 
-.metrics-tab .key {
-  margin-left: 0.5rem;
+.metrics-section .count {
   color: var(--muted);
   font-size: 0.75rem;
 }
 
-.metrics-tab .desc {
-  margin: 0.125rem 0 0;
+/* ---- counters ---- */
+
+.metrics-tab .cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.75rem;
+  padding: 0 0 1rem 1.75rem;
+}
+
+.counter-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.counter-card.expanded {
+  grid-column: 1 / -1;
+}
+
+.counter-card .card-header {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0;
+  border: none;
+  background: none;
+  text-align: left;
+}
+
+.counter-card .label {
+  overflow: hidden;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.counter-card .card-header:hover .label {
+  color: var(--accent);
+}
+
+.counter-card .big {
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.counter-card .caption,
+.counter-card .lifetime {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.counter-card .desc {
+  margin: 0;
   color: var(--muted);
   font-size: 0.8125rem;
 }
 
-.metrics-tab .total {
-  padding-left: 1rem;
+.counter-card .key {
+  margin-left: 0.5rem;
+  font-size: 0.75rem;
+}
+
+.counter-card .sparkline {
+  display: block;
+  width: 100%;
+  height: 40px;
+}
+
+.counter-card .sparkline .hit {
+  fill: transparent;
+}
+
+.counter-card .sparkline .bar {
+  fill: var(--accent);
+}
+
+.counter-card .sparkline g:hover .hit {
+  fill: var(--surface-hover);
+}
+
+.metric-chart {
+  width: 100%;
+  height: 18rem;
+}
+
+/* ---- dead switches ---- */
+
+.metrics-tab .dead-switches {
+  max-width: 28rem;
+  margin-bottom: 1rem;
+  border-collapse: collapse;
+}
+
+.metrics-tab .dead-switches td {
+  padding: 0.375rem 1.5rem 0.375rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.875rem;
+}
+
+.metrics-tab .dead-switches td.mono {
+  color: var(--muted);
   text-align: right;
   white-space: nowrap;
 }

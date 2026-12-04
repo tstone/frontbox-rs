@@ -25,7 +25,7 @@ pub static GAMES_PLAYED: LazyLock<Counter> = LazyLock::new(|| {
   .category("Games")
 });
 
-pub static TURNS_PLAYED:LazyLock<Counter> = LazyLock::new(|| {
+pub static TURNS_PLAYED: LazyLock<Counter> = LazyLock::new(|| {
   Counter::new("Turns Played", "Turns (balls) started")
     .key("turns_played")
     .category("Games")

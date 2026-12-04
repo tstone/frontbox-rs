@@ -7,8 +7,8 @@ use frontbox_core::prelude::{
   AppPlane, ConfigDomainValue, DEFAULT_LIGHT_RADIUS, Hardware, Resources, Rgb, RoutineCompleted,
   RoutineStarted, SwitchState, SystemDespawned, SystemSpawned,
 };
-use frontbox_metrics::MetricsDb;
-use frontbox_pinball::{GameEnding, GameStarting, TurnStarting};
+use frontbox_metrics::{BarRange, MetricsCollection, MetricsDb, StoreResult};
+use frontbox_pinball::{GameEnding, GameStarting, TurnStarting, configs, dead_switches};
 use frontbox_scene::Scene;
 use std::any::type_name;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -386,18 +386,57 @@ impl ConsoleHub {
     }
   }
 
-  /// Every counter's total, read from the metrics database off the async runtime, as a message for one client
+  /// Every counter's total and the dead switches, read from the metrics database off the async runtime, as a message
+  /// for one client
   pub async fn metric_totals(&self) -> Option<Utf8Bytes> {
-    let db = self.state.lock().unwrap().metrics.clone();
+    let (db, switches, needed_games) = {
+      let state = self.state.lock().unwrap();
+      let switches = state
+        .snapshot
+        .hardware
+        .as_ref()
+        .map(|hardware| hardware.switches.clone());
+      // the operator's setting once the app has used it, and the default until then
+      let key = configs::DEAD_SWITCH_GAMES.display().key;
+      let needed_games = match state.snapshot.configs.get(key).map(|config| &config.value) {
+        Some(ConfigDomainValue::Int(games)) => *games as u32,
+        _ => configs::DEAD_SWITCH_GAMES.default() as u32,
+      };
+      (state.metrics.clone(), switches, needed_games)
+    };
     let totals = match db {
       None => MetricTotals {
         stored: false,
         counters: Vec::new(),
+        dead_switches: None,
       },
-      Some(db) => match tokio::task::spawn_blocking(move || db.totals()).await {
-        Ok(Ok(counters)) => MetricTotals {
+      Some(db) => match tokio::task::spawn_blocking(move || -> StoreResult<_> {
+        let counters = db.totals()?;
+        let dead = switches.and_then(|switches| {
+          let metrics = MetricsCollection::default();
+          metrics.read_from(db);
+          let dead = dead_switches(&switches, needed_games, &metrics).ok()?;
+          Some(DeadSwitchList {
+            needed_games: dead.needed_games,
+            games: dead.games,
+            switches: dead
+              .switches
+              .iter()
+              .map(|switch| DeadSwitchRow {
+                name: switch.name.clone(),
+                since_hit: dead.games_since_hit_text(switch),
+              })
+              .collect(),
+          })
+        });
+        Ok((counters, dead))
+      })
+      .await
+      {
+        Ok(Ok((counters, dead_switches))) => MetricTotals {
           stored: true,
           counters,
+          dead_switches,
         },
         Ok(Err(err)) => {
           log::error!(target: "frontbox::console", "Unable to read metric totals: {err}");
@@ -410,6 +449,43 @@ impl ConsoleHub {
       },
     };
     serialize(&ServerMessage::MetricTotals(totals))
+  }
+
+  /// Counters' counts summed into bars, read from the metrics database off the async runtime, as a message for one
+  /// client
+  pub async fn metric_bars(
+    &self,
+    request: u32,
+    metrics: Vec<String>,
+    range: BarRange,
+    fine: bool,
+  ) -> Option<Utf8Bytes> {
+    let db = self.state.lock().unwrap().metrics.clone();
+    let bars = match db {
+      None => None,
+      Some(db) => {
+        let read = tokio::task::spawn_blocking(move || {
+          let metrics: Vec<&str> = metrics.iter().map(String::as_str).collect();
+          db.bars(&metrics, range, fine)
+        })
+        .await;
+        match read {
+          Ok(Ok(bars)) => Some(bars),
+          Ok(Err(err)) => {
+            log::error!(target: "frontbox::console", "Unable to read metric bars: {err}");
+            None
+          }
+          Err(err) => {
+            log::error!(target: "frontbox::console", "Reading metric bars panicked: {err}");
+            None
+          }
+        }
+      }
+    };
+    serialize(&ServerMessage::MetricBars(MetricBarsReply {
+      request,
+      bars,
+    }))
   }
 
   pub fn plane_image(&self, index: usize) -> Option<PathBuf> {

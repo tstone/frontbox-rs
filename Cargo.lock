@@ -1128,6 +1128,7 @@ dependencies = [
 name = "frontbox-metrics"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "humantime",
  "log",
  "redb",
