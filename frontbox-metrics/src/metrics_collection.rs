@@ -142,6 +142,27 @@ impl MetricsCollection {
     });
   }
 
+  /// Start a counter over from zero, for when the part it counts was replaced. Its total over all time is kept.
+  /// Flushes, so what it counted before is counted before the reset.
+  pub fn reset_counter(&self, key: &str) {
+    self
+      .state
+      .borrow_mut()
+      .resets
+      .push(MetricsReset::Counter(key.to_string()));
+    self.flush();
+  }
+
+  /// [`reset_counter`](Self::reset_counter) for every counter in a category
+  pub fn reset_category(&self, category: &str) {
+    self
+      .state
+      .borrow_mut()
+      .resets
+      .push(MetricsReset::Category(category.to_string()));
+    self.flush();
+  }
+
   /// Start tagging recordings with a new game. A game still in progress is ended first.
   pub fn begin_game(&self) {
     let mut state = self.state.borrow_mut();
@@ -199,6 +220,7 @@ impl MetricsCollection {
         .collect(),
       samples: std::mem::take(&mut state.samples),
       games: std::mem::take(&mut state.games),
+      resets: std::mem::take(&mut state.resets),
     }
   }
 }
@@ -217,6 +239,8 @@ pub struct MetricsBatch {
   pub samples: Vec<SampleRecord>,
   /// Games that ended
   pub games: Vec<GameRecord>,
+  /// Counters started over, after the counts above are added
+  pub resets: Vec<MetricsReset>,
 }
 
 impl MetricsBatch {
@@ -225,7 +249,17 @@ impl MetricsBatch {
       && self.counts.is_empty()
       && self.samples.is_empty()
       && self.games.is_empty()
+      && self.resets.is_empty()
   }
+}
+
+/// Counters to start over from zero
+#[derive(Clone, Debug, PartialEq)]
+pub enum MetricsReset {
+  /// One counter, by key
+  Counter(String),
+  /// Every counter in a category
+  Category(String),
 }
 
 /// How much a counter went up since the previous batch
@@ -262,6 +296,7 @@ struct State {
   counts: HashMap<CountKey, u64>,
   samples: Vec<SampleRecord>,
   games: Vec<GameRecord>,
+  resets: Vec<MetricsReset>,
   game: Option<GameInProgress>,
   last_game_id: GameId,
 }

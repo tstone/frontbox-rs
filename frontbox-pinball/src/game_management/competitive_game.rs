@@ -324,6 +324,9 @@ impl CompetitiveGame {
     self.set_game_phase(GamePhase::Ending, ctx);
     self.cancel_ejects(ctx);
 
+    if reason == GameEndReason::Completed {
+      ctx.metrics.inc(&metrics::GAMES_PLAYED);
+    }
     let scores = self.scores(ctx);
     for (player, score) in scores.iter().enumerate() {
       ctx

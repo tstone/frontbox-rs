@@ -1,3 +1,4 @@
+- Menu: set the date and time. The Pi has no clock that keeps time while off and no network at shows, so it boots at the time it shut down, and metrics land on the wrong days. After the metrics move to redb.
 - Sound: SFX, music, and callout volumes as configs next to `configs::VOLUME`, for the menu. On its own branch.
   - SFX play on kira's main track, so they need a sub-track of their own to have a volume.
   - The music track's volume is used for ducking under callouts, so put it inside a music-volume track and keep ducking relative.
@@ -25,6 +26,7 @@
 - Menu: ease left/right between sections (a scene transition, see above)
 - Sound: music loop point support
 - Proper BPM sync between music+scenes: a playback clock that follows music
+- Revisit if `Synchronize` event still makes sense or not 
 - Changing a sound's volume while it plays (fades, modulators). Scene sound volume is a fixed number for now, as sounds are fire-and-forget; kira's `set_volume` on a kept handle could do it, but it may not belong in the scene.
 - Sound: multi-stem music support
 - Motor and servo support: new MotorDefinition w/ FAST protocol + Machine support for motor commands
@@ -46,10 +48,8 @@
 - Editor: ability to compose LightQ (are Reverse, Take, etc. still needed?)
 - All the different scene features will probably need a library of demos/templates ("presets")
 - System::tagged as a "convention over configuration" alternative
-- Revisit if `Synchronize` event still makes sense or not
 - DMD speed: skip a layer for samples outside its region's transformed bounds; build DMD graphs from the pixel grid instead of O(n²) `Graph::build`.
 - Sound: schedule scene sound starts a tick ahead on the audio clock, for starts finer than a tick.
-- DMD: limited-palette `DisplayDevice` for classic mono DMDs (4 or 16 shades).
 - Sound: apply-able effects (warble, reverb, glitch)
 - Docs: there seems to be a layering emerging: setup hardware + verify that works; setup systems for hardware (Scoop) and shots (ShotSystem); build modes on top of that
 - Setup guide/script/tool

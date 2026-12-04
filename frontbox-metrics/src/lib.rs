@@ -73,10 +73,10 @@
 //!
 //! ### Storage
 //!
-//! Recordings are held in memory and flushed to a [`MetricsDb`], an embedded database in the directory set by
-//! Frontbox's `BootConfig::metrics_path` (`metrics.db` in the working directory by default). Nothing on the run loop
-//! touches disk; a background task writes each flush as one transaction. Counters are written as how much they went up
-//! since the previous flush, so a total is the sum of its rows.
+//! Recordings are held in memory and flushed to a [`MetricsDb`], a database file set by Frontbox's
+//! `BootConfig::metrics_path` (`metrics.redb` in the working directory by default). Nothing on the run loop touches
+//! disk; a background task writes each flush as one transaction. A counter is kept as its total, by the hour, and by
+//! the game it counted in.
 //!
 //! A flush happens when a game ends, every 30 seconds, and at shutdown. Call [`flush`](MetricsCollection::flush) at
 //! other natural pauses; `frontbox-pinball` flushes at the end of each turn. Without a `metrics_path`, flushed
@@ -84,8 +84,17 @@
 //!
 //! ### Reading History
 //!
-//! [`MetricsDb`] also answers queries, such as [`totals`](MetricsDb::totals). In the running machine, readers share the
-//! database the app writes to, and see each flush once it's written. Recordings since the last flush aren't in it yet.
+//! [`MetricsDb`] also answers queries: [`totals`](MetricsDb::totals),
+//! [`counts_by_hour`](MetricsDb::counts_by_hour), [`samples`](MetricsDb::samples), [`games`](MetricsDb::games), and
+//! [`games_since_counted`](MetricsDb::games_since_counted) for switches nothing hits any more. In the running machine,
+//! readers share the database the app writes to, and see each flush once it's written. Recordings since the last
+//! flush aren't in it yet.
+//!
+//! ### Resets
+//!
+//! [`reset_counter`](MetricsCollection::reset_counter) and [`reset_category`](MetricsCollection::reset_category)
+//! start counters over, for when a coil or switch is replaced. The total over all time is kept, and
+//! [`CounterTotal::since_reset`] counts from the reset.
 
 mod counter;
 mod metric_definition;
