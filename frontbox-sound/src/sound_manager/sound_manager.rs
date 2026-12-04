@@ -5,7 +5,6 @@ use std::time::Instant;
 
 use frontbox_core::connection_retry_wait;
 use frontbox_core::prelude::*;
-use frontbox_scene::PlaybackId;
 use kira::sound::PlaybackState;
 use kira::sound::static_sound::StaticSoundData;
 use tokio::sync::oneshot::error::TryRecvError;
@@ -15,7 +14,7 @@ use tokio::time::MissedTickBehavior;
 use super::connection::Connection;
 use super::output::{ActiveCallout, Output};
 use super::output_device::{Opened, OutputDevice};
-use super::sound_manager_message::{SoundManagerMessage, Volumes};
+use super::sound_manager_message::{SceneSound, SoundManagerMessage, Volumes};
 use crate::callout::{CalloutQueue, CalloutRequest};
 use crate::{CalloutCompleted, SoundKey};
 
@@ -87,8 +86,13 @@ impl SoundManager {
       SoundManagerMessage::PreloadPath(name, path) => self.preload(name, path),
       SoundManagerMessage::PreloadEmbedded(name, bytes) => self.preload_embedded(name, bytes),
       SoundManagerMessage::PreloadAdded(name, bytes) => self.preload_embedded(name, bytes),
-      SoundManagerMessage::PlaySfx(key, volume, skip, length, playback) => {
-        self.play_sfx(key, volume, skip, length, playback)
+      SoundManagerMessage::PlaySfx(key, volume, skip, length, scene) => {
+        self.play_sfx(key, volume, skip, length, scene)
+      }
+      SoundManagerMessage::SetSceneSoundVolume(scene, volume, over) => {
+        if let Connection::Connected(output) = &mut self.connection {
+          output.set_scene_sound_volume(scene, volume, over);
+        }
       }
       SoundManagerMessage::StopPlaybackSfx(playback) => {
         if let Connection::Connected(output) = &mut self.connection {
@@ -294,7 +298,7 @@ impl SoundManager {
     volume: f32,
     skip: Duration,
     length: Option<Duration>,
-    playback: Option<PlaybackId>,
+    scene: Option<SceneSound>,
   ) {
     let Some(sound) = self.sounds.get(&key) else {
       log::error!(target: "frontbox::sound", "🔊 Sound with key '{}' not found", key);
@@ -304,7 +308,7 @@ impl SoundManager {
       log::debug!(target: "frontbox::sound", "🔇 No audio output, skipped SFX '{}'", key);
       return;
     };
-    output.play_sfx(&key, sound.clone(), volume, skip, length, playback);
+    output.play_sfx(&key, sound.clone(), volume, skip, length, scene);
   }
 
   fn play_callout(&mut self, request: CalloutRequest) {

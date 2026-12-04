@@ -14,14 +14,17 @@ pub(crate) enum SoundManagerMessage {
   /// A sound code added to the app's resources, as the contents a file of it would have
   PreloadAdded(SoundKey, Arc<[u8]>),
   /// A preloaded sound, at a volume where 1.0 is as recorded, from a time into it, and cut off after a time if given.
-  /// One a scene's playback plays names it, so [`StopPlaybackSfx`](Self::StopPlaybackSfx) can cut it off.
+  /// One a scene plays names its layer, so [`SetSceneSoundVolume`](Self::SetSceneSoundVolume) can change its volume
+  /// and [`StopPlaybackSfx`](Self::StopPlaybackSfx) can cut it off.
   PlaySfx(
     SoundKey,
     f32,
     Duration,
     Option<Duration>,
-    Option<PlaybackId>,
+    Option<SceneSound>,
   ),
+  /// Ease the sounds a scene's sound layer is playing to a volume where 1.0 is as recorded, over the time given
+  SetSceneSoundVolume(SceneSound, f32, Duration),
   /// Cut off the sounds a playback is still playing
   StopPlaybackSfx(PlaybackId),
   PlayCallout(CalloutRequest),
@@ -32,6 +35,14 @@ pub(crate) enum SoundManagerMessage {
   /// Fade the music out over the time given, keeping where it was to pick up from
   PauseMusic(Duration),
   ResumeMusic,
+}
+
+/// The sound layer of a scene's playback that plays a sound
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct SceneSound {
+  pub playback: PlaybackId,
+  /// Its place among the scene's layers
+  pub layer: usize,
 }
 
 /// The operator's volumes, each in decibels where 0 is as recorded. `None` is silent.

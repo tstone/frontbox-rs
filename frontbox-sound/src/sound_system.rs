@@ -9,7 +9,7 @@ use tokio::sync::mpsc;
 
 use crate::callout::CalloutRequest;
 use crate::sound_manager::SoundManagerMessage::*;
-use crate::sound_manager::{OutputDevice, SoundManager, SoundManagerMessage, Volumes};
+use crate::sound_manager::{OutputDevice, SceneSound, SoundManager, SoundManagerMessage, Volumes};
 use crate::{CalloutCompleted, SoundKey, configs};
 
 pub struct SoundSystem {
@@ -31,6 +31,8 @@ pub struct SoundSystem {
   load_on_spawn: Vec<String>,
   /// The scene time each playback was at on the last tick, so each start it passes is played once
   playback_times: HashMap<PlaybackId, f32>,
+  /// The volume last sent for each sound layer that has played, so a change is sent once
+  scene_volumes: HashMap<SceneSound, f32>,
 }
 
 impl SoundSystem {
@@ -55,6 +57,7 @@ impl SoundSystem {
       content_loaded: HashSet::new(),
       load_on_spawn: Vec::new(),
       playback_times: HashMap::new(),
+      scene_volumes: HashMap::new(),
     }
   }
 
@@ -132,14 +135,14 @@ impl SoundSystem {
   }
 
   /// Play a sound from the app's resources at `volume`, from `skip` seconds in, and cut off after `length` seconds if
-  /// given, loading it first if it hasn't been. `playback` is the scene playback that plays it, if one does.
+  /// given, loading it first if it hasn't been. `scene` is the scene's sound layer that plays it, if one does.
   fn play_from_content(
     &mut self,
     name: &str,
     volume: f32,
     skip: f32,
     length: Option<f32>,
-    playback: Option<PlaybackId>,
+    scene: Option<SceneSound>,
   ) {
     if self.load_from_content(name) {
       let length = length.map(|length| Duration::from_secs_f32(length.max(0.0)));
@@ -149,7 +152,7 @@ impl SoundSystem {
         volume,
         skip,
         length,
-        playback,
+        scene,
       ));
     }
   }
@@ -174,13 +177,16 @@ impl SoundSystem {
     true
   }
 
-  /// Play the sounds each playback shown has passed the start of since the last tick
-  fn play_scenes(&mut self, ctx: &SystemContext) {
+  /// Play the sounds each playback shown has passed the start of since the last tick, and have those already playing
+  /// ease to their layer's volume now over `tick`
+  fn play_scenes(&mut self, tick: Duration, ctx: &SystemContext) {
     let Some(scenes) = ctx.systems.get::<SceneSystem>() else {
       self.playback_times.clear();
+      self.scene_volumes.clear();
       return;
     };
     let mut started = Vec::new();
+    let mut changed = Vec::new();
     for (id, playback) in scenes.shown() {
       // one that's paused plays nothing, and goes on from where it's resumed
       if playback.is_paused() {
@@ -196,23 +202,48 @@ impl SoundSystem {
         // it has just started, or was put back at its top, so plays what's right at its top
         _ => None,
       };
-      let sounds = playback.scene().sounds_started(&moment, after);
-      started.extend(sounds.into_iter().map(|start| {
-        (
-          id,
+      let scene = playback.scene();
+      for start in scene.sounds_started(&moment, after) {
+        let layer = SceneSound {
+          playback: id,
+          layer: start.layer,
+        };
+        self.scene_volumes.insert(layer, start.volume);
+        started.push((
+          layer,
           start.sound.to_string(),
           start.volume,
           start.skip,
           start.length,
-        )
-      }));
+        ));
+      }
+      // only the layers that have played have sounds to change
+      for (index, volume) in scene.sound_volumes(&moment) {
+        let layer = SceneSound {
+          playback: id,
+          layer: index,
+        };
+        if let Some(last) = self.scene_volumes.get_mut(&layer)
+          && *last != volume
+        {
+          *last = volume;
+          changed.push((layer, volume));
+        }
+      }
     }
     // a paused playback keeps its time, so it doesn't play its top again when it's shown again
     self.playback_times.retain(|id, _| scenes.contains(*id));
+    self
+      .scene_volumes
+      .retain(|layer, _| scenes.contains(layer.playback));
     drop(scenes);
 
-    for (playback, sound, volume, skip, length) in started {
-      self.play_from_content(&sound, volume, skip, length, Some(playback));
+    // started first, so a sound started this tick takes the change too
+    for (layer, sound, volume, skip, length) in started {
+      self.play_from_content(&sound, volume, skip, length, Some(layer));
+    }
+    for (layer, volume) in changed {
+      let _ = self.tx.send(SetSceneSoundVolume(layer, volume, tick));
     }
   }
 
@@ -276,12 +307,12 @@ impl System for SoundSystem {
     }
   }
 
-  fn on_tick(&mut self, _delta: Duration, ctx: &SystemContext) {
+  fn on_tick(&mut self, delta: Duration, ctx: &SystemContext) {
     while let Ok(completed) = self.completed_rx.try_recv() {
       self.callouts_pending = self.callouts_pending.saturating_sub(1);
       ctx.emit(completed);
     }
-    self.play_scenes(ctx);
+    self.play_scenes(delta, ctx);
   }
 
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
@@ -591,7 +622,10 @@ mod tests {
     let Ok(PreloadPath(..)) = rx.try_recv() else {
       panic!("the sound is loaded first");
     };
-    let Ok(PlaySfx(.., Some(playing))) = rx.try_recv() else {
+    let Ok(PlaySfx(.., Some(SceneSound {
+      playback: playing, ..
+    }))) = rx.try_recv()
+    else {
       panic!("the sound says which playback plays it");
     };
 
@@ -603,6 +637,69 @@ mod tests {
       panic!("its sounds are cut off");
     };
     assert_eq!(stopped, playing);
+  }
+
+  /// The volume changes asked for since the last call, each with its layer and how long it takes
+  fn volume_changes(
+    rx: &mut mpsc::UnboundedReceiver<SoundManagerMessage>,
+  ) -> Vec<(usize, f32, Duration)> {
+    let mut changes = Vec::new();
+    while let Ok(message) = rx.try_recv() {
+      if let SetSceneSoundVolume(scene, volume, over) = message {
+        changes.push((scene.layer, volume, over));
+      }
+    }
+    changes
+  }
+
+  #[test]
+  fn a_playing_sound_follows_its_layers_volume() {
+    let (context, mut rx) = context();
+    let layers = vec![
+      SoundLayer::new("sounds/a.wav").into(),
+      SoundLayer::new("sounds/b.wav")
+        .volume(frontbox_gfx::scene::Prop::Variable("level".into()))
+        .into(),
+    ];
+    let scene: PlayableScene = Scene::new(layers)
+      .timing(Timing::new(1.0, Cycle::Forever))
+      .into();
+    let mut player = ScenePlayer::new(scene.variable("level", 0.5));
+    player.start(&context.sys_ctx());
+    tick(&context, Duration::from_millis(100));
+    let started: Vec<_> = played(&mut rx).into_iter().map(|(_, volume, ..)| volume).collect();
+    assert_eq!(started, [1.0, 0.5]);
+
+    tick(&context, Duration::from_millis(100));
+    assert_eq!(volume_changes(&mut rx), [], "nothing changed");
+
+    player.set_variable("level", 0.25, &context.sys_ctx());
+    tick(&context, Duration::from_millis(80));
+    assert_eq!(
+      volume_changes(&mut rx),
+      [(1, 0.25, Duration::from_millis(80))],
+      "eased to over the tick, and only the layer that can change"
+    );
+  }
+
+  #[test]
+  fn a_layer_that_hasnt_played_sends_no_volume() {
+    let (context, mut rx) = context();
+    let layers = vec![
+      SoundLayer::new("sounds/a.wav")
+        .start(0.5)
+        .volume(frontbox_gfx::scene::Prop::Variable("level".into()))
+        .into(),
+    ];
+    let scene: PlayableScene = Scene::new(layers)
+      .timing(Timing::new(1.0, Cycle::Once))
+      .into();
+    let mut player = ScenePlayer::new(scene);
+    player.start(&context.sys_ctx());
+    tick(&context, Duration::from_millis(100));
+    player.set_variable("level", 0.25, &context.sys_ctx());
+    tick(&context, Duration::from_millis(100));
+    assert_eq!(volume_changes(&mut rx), []);
   }
 
   #[test]

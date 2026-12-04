@@ -192,10 +192,7 @@ impl Scene {
   /// The first sound layer named `name`, and where it is among the layers
   fn sound_layer(&self, name: &str) -> Option<(usize, &SoundLayer)> {
     self
-      .layers
-      .iter()
-      .enumerate()
-      .filter_map(|(index, layer)| Some((index, layer.as_sound()?)))
+      .sound_layers()
       .find(|(_, layer)| layer.name.as_deref() == Some(name))
   }
 
@@ -269,13 +266,32 @@ impl Scene {
     moment: &Moment<'a>,
     after: Option<f32>,
   ) -> Vec<SoundStart<'a>> {
-    let layers = self.layers.iter().filter_map(SceneLayer::as_sound);
-    let starts = layers.filter_map(|layer| {
+    let starts = self.sound_layers().filter_map(|(index, layer)| {
       layer
         .started(self.timing, after, moment.time)
-        .map(|start| (layer, start))
+        .map(|start| (index, layer, start))
     });
     self.sound_starts(starts, moment)
+  }
+
+  /// The volume at `moment` of each sound layer whose volume can change, by its place among the layers, for the sounds
+  /// it's playing to follow. One with a fixed volume isn't given, as its sounds keep the volume they started at.
+  pub fn sound_volumes(&self, moment: &Moment) -> Vec<(usize, f32)> {
+    let frame = self.frame(moment, scene::Surface::Area, Vec2::ZERO, None);
+    self
+      .sound_layers()
+      .filter(|(_, layer)| !matches!(layer.volume, scene::Prop::Fixed(_)))
+      .map(|(index, layer)| (index, layer.volume_at(&frame)))
+      .collect()
+  }
+
+  /// Its sound layers, each with its place among the layers
+  fn sound_layers(&self) -> impl Iterator<Item = (usize, &SoundLayer)> {
+    self
+      .layers
+      .iter()
+      .enumerate()
+      .filter_map(|(index, layer)| Some((index, layer.as_sound()?)))
   }
 
   /// Where each sound starts in cycle `cycle` (counting from zero), in the order they start, for previewing a cycle. A
@@ -289,8 +305,9 @@ impl Scene {
       };
       cycle as f32 * timing.duration
     });
-    let layers = self.layers.iter().filter_map(SceneLayer::as_sound);
-    let starts = layers.map(|layer| (layer, top + layer.start));
+    let starts = self
+      .sound_layers()
+      .map(|(index, layer)| (index, layer, top + layer.start));
     let moment = Moment {
       time: 0.0,
       playback_seed: 0,
@@ -302,14 +319,15 @@ impl Scene {
   /// Each layer's sound starting at its time, sorted by when they start, at the volume it has then
   fn sound_starts<'a>(
     &'a self,
-    starts: impl Iterator<Item = (&'a SoundLayer, f32)>,
+    starts: impl Iterator<Item = (usize, &'a SoundLayer, f32)>,
     moment: &Moment<'a>,
   ) -> Vec<SoundStart<'a>> {
     let mut started: Vec<_> = starts
-      .map(|(layer, time)| {
+      .map(|(index, layer, time)| {
         let at = Moment { time, ..*moment };
         let frame = self.frame(&at, scene::Surface::Area, Vec2::ZERO, None);
         SoundStart {
+          layer: index,
           sound: &layer.sound,
           time,
           volume: layer.volume_at(&frame),
@@ -1024,6 +1042,7 @@ mod tests {
     assert_eq!(
       started,
       [SoundStart {
+        layer: 0,
         sound: "a.wav",
         time: 0.0,
         volume: 1.0,
@@ -1057,6 +1076,7 @@ mod tests {
       started,
       [
         SoundStart {
+          layer: 1,
           sound: "b.wav",
           time: 1.25,
           volume: 0.25,
@@ -1064,6 +1084,7 @@ mod tests {
           length: None
         },
         SoundStart {
+          layer: 0,
           sound: "a.wav",
           time: 1.5,
           volume: 0.5,
@@ -1114,6 +1135,33 @@ mod tests {
     let started = scene.sounds_started(&moment, Some(0.1));
     assert_eq!(started.len(), 1);
     assert_eq!((started[0].time, started[0].volume), (0.25, 0.25));
+  }
+
+  #[test]
+  fn volumes_that_can_change_are_given_by_layer_at_the_moment() {
+    use frontbox_gfx::animation::Curve;
+    use frontbox_gfx::scene::{Key, Keyframes};
+    let keys = vec![
+      Key::new(0.0, 1.0, Curve::Linear),
+      Key::new(1.0, 0.0, Curve::Linear),
+    ];
+    let scene = Scene::new(vec![
+      SoundLayer::new("fixed.wav").volume(0.5).into(),
+      SoundLayer::new("fading.wav")
+        .volume(Prop::Keyframes(Keyframes::new(keys, Cycle::Once)))
+        .into(),
+      SoundLayer::new("told.wav")
+        .volume(Prop::Variable("level".into()))
+        .into(),
+    ])
+    .timing(Timing::new(1.0, Cycle::Once));
+    let variables = Variables::from([("level".to_string(), Value::Float(0.75))]);
+    let moment = Moment {
+      time: 0.25,
+      playback_seed: 0,
+      variables: &variables,
+    };
+    assert_eq!(scene.sound_volumes(&moment), [(1, 0.75), (2, 0.75)]);
   }
 
   #[test]

@@ -15,8 +15,9 @@ pub struct SoundLayer {
   pub name: Option<String>,
   /// The sound, by its name in the content folder
   pub sound: String,
-  /// How loud it plays: 1.0 is as recorded, 0.0 silent, and above 1.0 louder. It's read when the sound starts, at the
-  /// scene's time then, and holds while it plays, so a variable or a pick at random sets each play's volume.
+  /// How loud it plays: 1.0 is as recorded, 0.0 silent, and above 1.0 louder. It's read when the sound starts, and
+  /// then follows the scene's clock while the sound plays, a tick at a time. A sound that plays on past its cycle
+  /// follows the next cycle's.
   #[serde(default = "full_volume", skip_serializing_if = "is_full_volume")]
   #[cfg_attr(feature = "ts", ts(as = "Option<Prop<f32>>", optional))]
   pub volume: Prop<f32>,
@@ -83,7 +84,7 @@ impl SoundLayer {
     }
   }
 
-  /// Its volume in `frame`, which is at the time it starts. Never less than silent.
+  /// Its volume in `frame`. Never less than silent.
   pub fn volume_at(&self, frame: &LayerFrame) -> f32 {
     self.volume.at(frame).max(0.0)
   }
@@ -141,11 +142,14 @@ impl SoundLayer {
 /// A sound starting, from [`Scene::sounds_started`](crate::Scene::sounds_started)
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SoundStart<'a> {
+  /// The layer that plays it, by its place among the scene's layers, as [`Scene::sound_volumes`](crate::Scene::sound_volumes)
+  /// names it
+  pub layer: usize,
   /// The sound, by its name in the content folder
   pub sound: &'a str,
   /// Seconds since the scene started
   pub time: f32,
-  /// 1.0 is as recorded
+  /// When it starts. 1.0 is as recorded.
   pub volume: f32,
   /// Seconds cut from the beginning of the sound
   pub skip: f32,
