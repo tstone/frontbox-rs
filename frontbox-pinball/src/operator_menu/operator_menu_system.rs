@@ -1,9 +1,10 @@
 use frontbox_core::prelude::*;
-#[cfg(feature = "sound")]
-use frontbox_sound::*;
 
-use crate::menu::{CoinDoorClosed, CoinDoorOpened, MenuButton, MenuButtonPressed};
-use crate::*;
+use frontbox_display::bundled_sounds;
+#[cfg(feature = "sound")]
+use frontbox_sound::SoundSystemExt;
+
+use crate::coin_door::{CoinDoor, MenuButton, MenuButtonPressed};
 
 const SELECT_SND: &str = bundled_sounds::MENU_FWD;
 const INC_SOUND: &str = bundled_sounds::MENU_UP;
@@ -16,8 +17,8 @@ const MENU_END_SND: &str = "frontbox/sounds/menu-end.mp3";
 /// How long the volume stays on the door warning after inc or dec changes it
 const VOLUME_SHOWN_FOR: Duration = Duration::from_secs(2);
 
-/// The operator menu described by a [`MenuSection`], open while the coin door is ([`CoinDoorOpened`] to
-/// [`CoinDoorClosed`]). Opening the door shows a warning
+/// The operator menu described by a [`MenuSection`], open while the coin door is (the [`CoinDoor`] state). Opening the door
+/// shows a warning
 /// that the door is open ([`MenuPage::DoorOpen`]). There, inc and dec turn the machine's volume up and down (with the
 /// `sound` feature) and show it for a moment, and select opens the menu. The four menu buttons move through it: inc
 /// and dec move the selection or change the setting being edited, select opens the selected row, and back returns to
@@ -29,11 +30,11 @@ const VOLUME_SHOWN_FOR: Duration = Duration::from_secs(2);
 /// the slot back. If the door closes meanwhile, the menu stops waiting, and the tool hands the slot to what the menu
 /// took it from when it's done.
 ///
-/// It reads no switches. The system that does (`CoinDoorSystem` in `frontbox-pinball`) sends the door opening and
-/// closing and each button press ([`MenuButtonPressed`]), so the menu does nothing without one.
+/// It reads no switches. [`CoinDoorSystem`](crate::CoinDoorSystem) sets the state and sends each button press
+/// ([`MenuButtonPressed`]), so the menu does nothing without one.
 ///
 /// It draws nothing: [`view`](Self::view) says what's open, and a system for the machine's display draws it
-/// ([`DmdMenuSystem`](crate::menu::DmdMenuSystem) for a DMD).
+/// ([`DmdMenuSystem`](crate::operator_menu::DmdMenuSystem) for a DMD).
 ///
 /// ```rust,ignore
 /// app.system(CoinDoorSystem::new(DOOR).menu_buttons(BACK, SELECT, INC, DEC));
@@ -92,7 +93,7 @@ impl OperatorMenuSystem {
   pub(super) fn door_opened(&mut self, ctx: &SystemContext) {
     self.open = true;
     self.page = MenuPage::DoorOpen;
-    ctx.play_sound(MENU_BEGIN_SND);
+    play_sound(MENU_BEGIN_SND, ctx);
   }
 
   /// The door closed: the menu gives the slot back, or stops waiting to get it back from a tool, which carries on and
@@ -101,7 +102,7 @@ impl OperatorMenuSystem {
     self.open = false;
     self.volume_shown = None;
     self.give_back_program(ctx);
-    ctx.play_sound(MENU_END_SND);
+    play_sound(MENU_END_SND, ctx);
   }
 
   /// What the menu shows, or `None` while it's closed, or while a tool it started runs
@@ -126,7 +127,7 @@ impl OperatorMenuSystem {
 
   pub(super) fn navigate_fwd(&mut self, ctx: &SystemContext) {
     if self.page == MenuPage::DoorOpen {
-      ctx.play_sound(SELECT_SND);
+      play_sound(SELECT_SND, ctx);
       self.take_program(ctx);
       self.page = MenuPage::Lines;
       self.volume_shown = None;
@@ -138,7 +139,7 @@ impl OperatorMenuSystem {
     match (self.page, row) {
       (MenuPage::Lines, MenuRow::Heading(_))
       | (MenuPage::Edit | MenuPage::About | MenuPage::DoorOpen, _) => return,
-      _ => ctx.play_sound(SELECT_SND),
+      _ => play_sound(SELECT_SND, ctx),
     }
     match (self.page, row) {
       (MenuPage::Confirm, MenuRow::Action(_, _, action)) => {
@@ -159,9 +160,9 @@ impl OperatorMenuSystem {
 
   pub(super) fn navigate_back(&mut self, ctx: &SystemContext) {
     match self.page {
-      MenuPage::DoorOpen => ctx.play_sound(NOT_ALLOWED_SND),
+      MenuPage::DoorOpen => play_sound(NOT_ALLOWED_SND, ctx),
       MenuPage::Lines => {
-        ctx.play_sound(BACK_SND);
+        play_sound(BACK_SND, ctx);
         match self.parents.pop() {
           Some((parent, selected)) => self.activate_section(parent, selected),
           None => {
@@ -171,7 +172,7 @@ impl OperatorMenuSystem {
         }
       }
       MenuPage::Edit | MenuPage::About | MenuPage::Confirm => {
-        ctx.play_sound(BACK_SND);
+        play_sound(BACK_SND, ctx);
         self.page = MenuPage::Lines;
       }
     }
@@ -193,7 +194,7 @@ impl OperatorMenuSystem {
       }
       _ => return,
     }
-    ctx.play_sound(INC_SOUND);
+    play_sound(INC_SOUND, ctx);
   }
 
   pub(super) fn navigate_dec(&mut self, ctx: &SystemContext) {
@@ -211,7 +212,7 @@ impl OperatorMenuSystem {
       }
       _ => return,
     }
-    ctx.play_sound(DEC_SOUND);
+    play_sound(DEC_SOUND, ctx);
   }
 
   /// Turns the volume up or down a step from the door warning, and shows it there for a while. Returns whether there
@@ -219,12 +220,12 @@ impl OperatorMenuSystem {
   fn change_volume(&mut self, up: bool, ctx: &SystemContext) -> bool {
     #[cfg(feature = "sound")]
     {
-      let config = configs::VOLUME.display();
+      let config = frontbox_sound::configs::VOLUME.display();
       match up {
         true => ctx.config.inc(config),
         false => ctx.config.dec(config),
       };
-      let volume = ctx.config.get(&configs::VOLUME);
+      let volume = ctx.config.get(&frontbox_sound::configs::VOLUME);
       log::debug!(target: "frontbox::display", "Volume set to {volume} from the door warning");
       self.volume_shown = Some((volume, VOLUME_SHOWN_FOR));
       true
@@ -240,6 +241,26 @@ impl OperatorMenuSystem {
 impl System for OperatorMenuSystem {
   fn description() -> Option<&'static str> {
     Some("Runs the operator menu while the coin door is open")
+  }
+
+  /// While the door is open, so it hears the door close even while a tool it started runs
+  fn is_active(&self, ctx: &SystemContext) -> bool {
+    ctx.states.is(CoinDoor::Open)
+  }
+
+  fn on_spawn(&mut self, ctx: &SystemContext) {
+    // the door may already be open when the system starts
+    if self.is_active(ctx) {
+      self.door_opened(ctx);
+    }
+  }
+
+  fn on_reactivate(&mut self, ctx: &SystemContext) {
+    self.door_opened(ctx);
+  }
+
+  fn on_deactivate(&mut self, ctx: &SystemContext) {
+    self.door_closed(ctx);
   }
 
   fn on_tick(&mut self, delta: Duration, _ctx: &SystemContext) {
@@ -258,15 +279,7 @@ impl System for OperatorMenuSystem {
         self.took_program && changed.to.is_none_or(|holder| holder.id != ctx.id());
       return;
     }
-    if event.is::<CoinDoorOpened>() {
-      if !self.open {
-        self.door_opened(ctx);
-      }
-    } else if event.is::<CoinDoorClosed>() {
-      if self.open {
-        self.door_closed(ctx);
-      }
-    } else if let Some(pressed) = event.downcast_ref::<MenuButtonPressed>()
+    if let Some(pressed) = event.downcast_ref::<MenuButtonPressed>()
       && self.open
       && !self.waiting_for_tool
     {
@@ -278,6 +291,14 @@ impl System for OperatorMenuSystem {
       }
     }
   }
+}
+
+/// Plays `name` from the app's resources. A game's file at the same path replaces the one frontbox comes with.
+fn play_sound(name: &str, ctx: &SystemContext) {
+  #[cfg(feature = "sound")]
+  ctx.play_sound(name);
+  #[cfg(not(feature = "sound"))]
+  let _ = (name, ctx);
 }
 
 /// What the open operator menu shows, from [`OperatorMenuSystem::view`]
@@ -425,10 +446,19 @@ mod tests {
 
     menu.navigate_dec(&ctx);
     menu.navigate_dec(&ctx);
-    assert_eq!(ctx.config.get(&configs::VOLUME), configs::MAX_VOLUME - 2);
-    assert_eq!(menu.view().unwrap().volume, Some(configs::MAX_VOLUME - 2));
+    assert_eq!(
+      ctx.config.get(&frontbox_sound::configs::VOLUME),
+      frontbox_sound::configs::MAX_VOLUME - 2
+    );
+    assert_eq!(
+      menu.view().unwrap().volume,
+      Some(frontbox_sound::configs::MAX_VOLUME - 2)
+    );
     menu.navigate_inc(&ctx);
-    assert_eq!(menu.view().unwrap().volume, Some(configs::MAX_VOLUME - 1));
+    assert_eq!(
+      menu.view().unwrap().volume,
+      Some(frontbox_sound::configs::MAX_VOLUME - 1)
+    );
     assert_eq!(menu.view().unwrap().page, MenuPage::DoorOpen);
 
     menu.on_tick(VOLUME_SHOWN_FOR - Duration::from_millis(1), &ctx);

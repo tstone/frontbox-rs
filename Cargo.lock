@@ -1189,7 +1189,6 @@ dependencies = [
  "frontbox-core",
  "frontbox-gfx",
  "frontbox-scene",
- "frontbox-sound",
  "image",
  "log",
  "serde",

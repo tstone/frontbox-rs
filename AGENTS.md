@@ -65,7 +65,7 @@ second system's scenes, or the second system, and keeps everything else.
   draw on, so it isn't tied to one: it's named for what it shows (`ActivityMenuSystem`, `InitialsEntrySystem`), comes
   with bundled scenes, and has a builder for each scene's name so a game can name its own (`page_scene`).
 - Only a drawing system that lays things out for one display in code (a row height in pixels, how many rows fit) is
-  named for that display, and lives in the display crate (`DmdMenuSystem`).
+  named for that display (`DmdMenuSystem`).
 - A scene for a moment (the menu opening) is an optional builder on the working system, taking a scene that
   completes (`menu_opened_scene`).
 

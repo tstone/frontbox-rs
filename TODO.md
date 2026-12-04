@@ -4,7 +4,6 @@
   - A tool is started by a select press that's still held. `SwitchTestSystem` reports nothing until `MenuButtonReleased` for select. A tool where select does something (a coil test firing) needs the same.
   - Decide: a slam tilt during a pause is logged and counted, but doesn't end the game.
   - lotko: check each `on_deactivate` that assumes the turn or game is over (`DmdFlavorPanel` drops its art), as a pause deactivates them too. Clear on the event that says it's over (`TurnStarting`, as `BallSaveSystem` does) instead.
-  - Look at last: working systems that draw nothing (`OperatorMenuSystem`, `SwitchTestSystem`) live in `frontbox-display`, which `frontbox-pinball` depends on, so they can't see pinball's states. That's why `CoinDoorOpened`, `CoinDoorClosed`, and the menu button events are declared in `frontbox-display` though `CoinDoorSystem` sends them, and why the menu follows those events rather than gating `is_active` on the `CoinDoor` state.
 - Menu: fire a coil from its settings' edit screen
 - Sound: SFX, music, and callout volumes as configs next to `configs::VOLUME`, for the menu. On its own branch.
   - SFX play on kira's main track, so they need a sub-track of their own to have a volume.

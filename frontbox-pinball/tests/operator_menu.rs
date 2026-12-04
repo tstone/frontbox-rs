@@ -7,9 +7,6 @@ use std::time::Duration;
 use frontbox_core::machine::DriverTrigger;
 use frontbox_core::prelude::*;
 use frontbox_core::testing::Scenario;
-use frontbox_display::menu::{
-  MenuPage, OperatorMenuSystem, SwitchChange, SwitchTestSystem, SwitchTestView,
-};
 use frontbox_pinball::*;
 
 // The machine: a two-ball trough, a start button, a sling, a coin door, and the four menu buttons on it

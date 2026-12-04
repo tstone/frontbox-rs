@@ -1,6 +1,6 @@
 use frontbox_core::prelude::*;
 
-use crate::menu::{MenuButton, MenuButtonPressed, MenuButtonReleased};
+use crate::coin_door::{MenuButton, MenuButtonPressed, MenuButtonReleased};
 
 /// A switch test: while it runs, it reports each switch that closes or opens, so an operator can press switches by
 /// hand and see that each one is wired and working. It's a tool started from the operator menu, which it takes the
@@ -12,7 +12,7 @@ use crate::menu::{MenuButton, MenuButtonPressed, MenuButtonReleased};
 /// It keeps running if the coin door closes, and still ends with the back button.
 ///
 /// It draws nothing: [`view`](Self::view) says what to show, and
-/// [`SwitchTestScreenSystem`](crate::menu::SwitchTestScreenSystem) shows it.
+/// [`SwitchTestScreenSystem`](crate::operator_menu::SwitchTestScreenSystem) shows it.
 ///
 /// ```rust,ignore
 /// app.system(SwitchTestSystem::new());

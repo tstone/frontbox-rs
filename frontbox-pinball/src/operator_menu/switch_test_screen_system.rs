@@ -1,7 +1,7 @@
 use frontbox_core::prelude::*;
 use frontbox_scene::prelude::*;
 
-use crate::menu::{SwitchTestSystem, SwitchTestView};
+use crate::operator_menu::{SwitchTestSystem, SwitchTestView};
 
 const SWITCH_TEST_SCENE: &str = "frontbox/128x32/switch_test.scene";
 
@@ -72,7 +72,7 @@ impl System for SwitchTestScreenSystem {
       Err(error) => log::error!(
         target: "frontbox::display",
         "The switch test can't be drawn: {error}{}",
-        crate::bundle_hint(self.scene)
+        frontbox_display::bundle_hint(self.scene)
       ),
     }
   }
@@ -139,7 +139,7 @@ const SWITCH_TEST_SENDS: Sends = Sends {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::menu::SwitchChange;
+  use crate::operator_menu::SwitchChange;
 
   #[test]
   fn it_prompts_until_a_switch_changes() {
@@ -160,7 +160,7 @@ mod tests {
 
   #[test]
   fn the_bundled_scene_fits_what_is_sent() {
-    let scene = Scene::open(&crate::bundle::bundle(), SWITCH_TEST_SCENE).unwrap();
+    let scene = Scene::open(&crate::scenes::bundle(), SWITCH_TEST_SCENE).unwrap();
     assert_eq!(SWITCH_TEST_SENDS.check(&scene), []);
   }
 }

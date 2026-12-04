@@ -3,7 +3,7 @@ use frontbox_gfx::scene::{Prop, Transform};
 use frontbox_scene::OpenError;
 use frontbox_scene::prelude::*;
 
-use crate::menu::{MenuLine, MenuPage, MenuView, OperatorMenuSystem};
+use crate::operator_menu::{MenuLine, MenuPage, MenuView, OperatorMenuSystem};
 
 /// Rows shown at once
 const ROWS_SHOWN: usize = 4;
@@ -219,7 +219,7 @@ impl System for DmdMenuSystem {
       Err(error) => log::error!(
         target: "frontbox::display",
         "The menu can't be drawn: {error}{}",
-        crate::bundle_hint(&self.folder)
+        frontbox_display::bundle_hint(&self.folder)
       ),
     }
   }
@@ -545,7 +545,7 @@ mod tests {
   /// A context with the bundled scenes and the door open for `root`, and the DMD showing the warning
   fn door_opened(context: &mut TestContext, root: MenuSection) -> DmdMenuSystem {
     context.insert_system(SceneSystem::new());
-    context.set_resources(crate::bundle::bundle());
+    context.set_resources(crate::scenes::bundle());
     let mut menu = OperatorMenuSystem::new(Box::leak(Box::new(root)));
     menu.door_opened(&context.sys_ctx());
     context.insert_system(menu);
@@ -752,7 +752,7 @@ mod tests {
 
   #[test]
   fn the_bundled_fragments_fit_what_the_menu_sends() {
-    let fragments = Fragments::open(&crate::bundle::bundle(), "frontbox/128x32/menu").unwrap();
+    let fragments = Fragments::open(&crate::scenes::bundle(), "frontbox/128x32/menu").unwrap();
     for (scene, sends) in [
       (&fragments.door_open, DOOR_OPEN_SENDS),
       (&fragments.selection, SELECTION_SENDS),
@@ -768,7 +768,7 @@ mod tests {
 
   #[test]
   fn a_copy_is_moved_down_to_its_row_and_drawn_at_the_menus_z() {
-    let fragments = Fragments::open(&crate::bundle::bundle(), "frontbox/128x32/menu").unwrap();
+    let fragments = Fragments::open(&crate::scenes::bundle(), "frontbox/128x32/menu").unwrap();
     let copy = placed(&fragments.row, 2, 5);
     let layer = copy.layers[0].as_display().unwrap();
     assert_eq!(layer.z, 5);

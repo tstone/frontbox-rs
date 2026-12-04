@@ -1,10 +1,6 @@
 use frontbox_core::prelude::*;
 
-use frontbox_display::menu::{
-  CoinDoorClosed, CoinDoorOpened, MenuButton, MenuButtonPressed, MenuButtonReleased,
-};
-
-use crate::coin_door::CoinDoor;
+use crate::coin_door::{CoinDoor, MenuButton, MenuButtonPressed, MenuButtonReleased};
 
 /// Reads the coin door switch into the `CoinDoor` state, for systems that act differently while an operator has the
 /// door open. Ball search doesn't run, and with `configs::IGNORE_DRAINS_WITH_COIN_DOOR_OPEN` a drain is put back into
@@ -12,9 +8,9 @@ use crate::coin_door::CoinDoor;
 /// ball.
 ///
 ///
-/// It's also the one system that knows the door's switches by name. It sends `CoinDoorOpened` and `CoinDoorClosed`,
-/// and with [`menu_buttons`](Self::menu_buttons), `MenuButtonPressed` and `MenuButtonReleased` for the four menu
-/// buttons. The operator menu and its tools listen for those rather than reading switches.
+/// It's also the one system that knows the door's switches by name. With [`menu_buttons`](Self::menu_buttons), it sends
+/// `MenuButtonPressed` and `MenuButtonReleased` for the four menu buttons. The operator menu and its tools listen for
+/// those rather than reading switches.
 ///
 /// ## Setup
 /// ```rust,ignore
@@ -72,7 +68,6 @@ impl System for CoinDoorSystem {
   fn on_spawn(&mut self, ctx: &SystemContext) {
     if ctx.switches.is_open(self.switch).unwrap_or(false) {
       ctx.states.set(CoinDoor::Open);
-      ctx.emit(CoinDoorOpened);
     }
   }
 
@@ -81,7 +76,6 @@ impl System for CoinDoorSystem {
       if switch.name == self.switch {
         log::info!(target: "frontbox::coin_door", "Coin door opened");
         ctx.states.set(CoinDoor::Open);
-        ctx.emit(CoinDoorOpened);
       } else if let Some(button) = self.menu_button(switch) {
         ctx.emit(MenuButtonReleased { button });
       }
@@ -89,7 +83,6 @@ impl System for CoinDoorSystem {
       if switch.name == self.switch {
         log::info!(target: "frontbox::coin_door", "Coin door closed");
         ctx.states.set(CoinDoor::Closed);
-        ctx.emit(CoinDoorClosed);
       } else if let Some(button) = self.menu_button(switch) {
         ctx.emit(MenuButtonPressed { button });
       }
