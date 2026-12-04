@@ -15,7 +15,7 @@ use tokio::time::MissedTickBehavior;
 use super::connection::Connection;
 use super::output::{ActiveCallout, Output};
 use super::output_device::{Opened, OutputDevice};
-use super::sound_manager_message::SoundManagerMessage;
+use super::sound_manager_message::{SoundManagerMessage, Volumes};
 use crate::callout::{CalloutQueue, CalloutRequest};
 use crate::{CalloutCompleted, SoundKey};
 
@@ -31,9 +31,10 @@ pub(crate) struct SoundManager {
   rx: mpsc::UnboundedReceiver<SoundManagerMessage>,
   completed_tx: mpsc::UnboundedSender<CalloutCompleted>,
   sounds: HashMap<SoundKey, StaticSoundData>,
-  callout_volume: f32,
-  /// Of everything, in decibels. `None` is silent.
-  volume: Option<f32>,
+  /// The level the game mixes callouts at, in decibels
+  callout_mix: f32,
+  /// The operator's
+  volumes: Volumes,
   /// The music asked for, so it can be picked up again on a new connection
   music: Option<MusicRequest>,
   /// The music is paused: it's kept, with where it was, but doesn't play until resumed
@@ -54,8 +55,8 @@ impl SoundManager {
       rx,
       completed_tx,
       sounds: HashMap::new(),
-      callout_volume: 0.0,
-      volume: Some(0.0),
+      callout_mix: 0.0,
+      volumes: Volumes::default(),
       music: None,
       music_paused: false,
       callout_queue: CalloutQueue::default(),
@@ -98,8 +99,8 @@ impl SoundManager {
         }
       }
       SoundManagerMessage::PlayCallout(request) => self.play_callout(request),
-      SoundManagerMessage::SetCalloutVolume(db) => self.set_callout_volume(db),
-      SoundManagerMessage::SetVolume(db) => self.set_volume(db),
+      SoundManagerMessage::SetCalloutVolume(db) => self.set_callout_mix(db),
+      SoundManagerMessage::SetVolumes(volumes) => self.set_volumes(volumes),
       SoundManagerMessage::PlayMusic(path, crossfade) => self.play_music(path, crossfade),
       SoundManagerMessage::StopMusic(crossfade) => self.stop_music(crossfade),
       SoundManagerMessage::PauseMusic(fade) => self.pause_music(fade),
@@ -177,7 +178,7 @@ impl SoundManager {
   }
 
   fn on_opened(&mut self, opened: Opened, failures: u32, now: Instant) {
-    let output = match Output::new(opened.manager, self.volume, self.callout_volume, now) {
+    let output = match Output::new(opened.manager, self.volumes, self.callout_mix, now) {
       Ok(output) => output,
       Err(_) => {
         self.retry_later(
@@ -360,17 +361,17 @@ impl SoundManager {
     }
   }
 
-  fn set_volume(&mut self, db: Option<f32>) {
-    self.volume = db;
+  fn set_volumes(&mut self, volumes: Volumes) {
+    self.volumes = volumes;
     if let Connection::Connected(output) = &mut self.connection {
-      output.set_volume(db);
+      output.set_volumes(volumes);
     }
   }
 
-  fn set_callout_volume(&mut self, db: f32) {
-    self.callout_volume = db;
+  fn set_callout_mix(&mut self, db: f32) {
+    self.callout_mix = db;
     if let Connection::Connected(output) = &mut self.connection {
-      output.set_callout_volume(db);
+      output.set_callout_mix(db);
     }
   }
 

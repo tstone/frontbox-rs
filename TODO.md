@@ -1,8 +1,3 @@
-- Sound: SFX, music, and callout volumes as configs next to `configs::VOLUME`, for the menu. On its own branch.
-  - SFX play on kira's main track, so they need a sub-track of their own to have a volume.
-  - The music track's volume is used for ducking under callouts, so put it inside a music-volume track and keep ducking relative.
-  - Callouts: `set_callout_volume` (in code) becomes a config.
-- Menu: global volume, SFX volume, music volume, callout volume all as menu options
 - Console: a graph of which systems need which (`System::requires`, from `SystemDependenciesChecked`)
 - `System::requires` on the systems that draw with scenes (they need `SceneSystem`) and the rest not listing theirs yet
 - Some kind of process (+dependency?) view for run loop
@@ -13,7 +8,10 @@
 - RandSystem (interface) that manages seed per game.
 - Config overrides that last for the duration of a game (e.g. tournament mode)
 - Revisit SwitchCombo system. Holding a button should be a thing, and why is there 'quit_game_combo"
-- General purpose Jukebox that both handles music in-game and plays tracks as a program in the player's menu (or music tracks are resources)
+- Music as a resource: a music track is an item looked up by name, like a scene. Lotko's music is kept out of git, at an absolute path on the machine (`/userdata/home/armsom/music`), and `Resources` has one content folder, so it needs a second folder for music (a `BootConfig` path) or a way to put files from outside the content folder in it.
+  - A track is an audio file, plus an optional RON file beside it (`district.track`): title, loop start and end, BPM, whether the jukebox lists it. Later, its stems.
+- `MusicSystem`: holds the current track. Systems request a track with a priority (`request(ctx.id(), track, priority, ctx)`, `release(ctx.id(), ctx)`), and the highest request plays, falling back to the next when it's released. Takes over what lotko's `ModeManager::crossfade_music` does by hand, and pausing while the operator menu has the game. `SoundSystem` stays the player under it.
+- `JukeboxSystem`: a `MenuProgram` that lists every music track and plays one at a time, holding `MachineProgram`. Publishes `Jukebox(Option<JukeboxView>)`, drawn by `JukeboxScreenSystem`.
 - Scene clips, for a character or object that animates on its own. A clip is a named range of a scene's timeline with its own cycle (loop or once) and an optional next clip. A scene drawn inside another (a `Scene` fill) has its clip chosen by one of the outer scene's variables, and the clip's clock starts when it's chosen; that start time is playback state, kept in `Playback`. A character is then a scene with clips (`idle`, `walk`, `cheer`), and the game sets one variable.
 - Scene clips: import an Aseprite export (sheet plus JSON tags) as a scene with a clip for each tag, using its frame durations.
 - Scene editor: objects. A library of scenes to place inside the open one, double-click to edit one in place, and a clip picker on each one placed.
@@ -22,8 +20,9 @@
 - Sound: music loop point support
 - Proper BPM sync between music+scenes: a playback clock that follows music
 - Revisit if `Synchronize` event still makes sense or not 
-- Changing a sound's volume while it plays (fades, modulators). Scene sound volume is a fixed number for now, as sounds are fire-and-forget; kira's `set_volume` on a kept handle could do it, but it may not belong in the scene.
-- Sound: multi-stem music support
+- Scene sound volume as a `Prop<f32>`, read when the sound starts (`Prop::at` on a frame from `Scene::frame`), so a variable or `Random` can set it. `volume: 0.8` in files becomes `Fixed(0.8)` unless a bare number is still read. The console's clip preview (`scene_render.rs`) reads it at the start too, and the editor's volume field becomes a Prop editor.
+- Changing a scene sound's volume while it plays (fades, keyframes, modulators, envelopes), after the one above. `Output::playback_sfx` keeps each handle with its layer; `SoundSystem::play_scenes` works out each layer's volume each tick and sends it when it changes, and the manager tweens the handles to it over a tick. It follows the scene's clock, so a sound ringing past its cycle follows the next one. A layer can't follow its own envelope. Fast modulators sound stepped until updates are scheduled on the audio clock (see "a tick ahead" below).
+- Sound: multi-stem music support. A track's stems play on one clock under the music track, each with its own volume; a request names the stems it wants, so a change of stems fades them rather than restarting the track. Builds on `MusicSystem` and the volume changes above.
 - Motor and servo support: new MotorDefinition w/ FAST protocol + Machine support for motor commands
 - Low-voltage drivers over the EXP bus, on a FAST FP-LUM-0709: one LED channel as a PWM output for things that aren't lights (motors, relays, etc.), owned by a system and kept out of light management so scenes can't turn them on. Core's boot check should count these as using a channel too, so a light and an output can't share one.
 - Alphanumeric/NeoSeg support

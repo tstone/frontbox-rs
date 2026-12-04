@@ -12,6 +12,7 @@ use kira::track::{TrackBuilder, TrackHandle};
 use kira::{AudioManager, Decibels, ResourceLimitReached, StartTime, Tween};
 
 use super::music::Music;
+use super::sound_manager_message::Volumes;
 use crate::SoundKey;
 use crate::callout::CalloutRequest;
 
@@ -29,8 +30,19 @@ const ALSA_POLL_ERROR: &str = "POLLERR";
 /// An open audio device, and everything on it. All of it goes when the device does.
 pub(super) struct Output {
   manager: AudioManager,
+  /// Every sound that isn't music or a callout, at the operator's SFX volume
+  sfx_track: TrackHandle,
+  /// At the operator's music volume, holding `music_track`
+  music_volume_track: TrackHandle,
+  /// Where music plays, ducked under callouts. It's inside `music_volume_track`, so ducking is relative to the
+  /// operator's music volume.
   music_track: TrackHandle,
+  /// At the level the game mixes callouts at, plus the operator's callout volume
   callout_track: TrackHandle,
+  /// The level the game mixes callouts at, in decibels
+  callout_mix: f32,
+  /// The operator's callout volume, in decibels. `None` is silent.
+  callout_volume: Option<f32>,
   /// Times music passes, so each loop starts on the audio thread's clock rather than on a tick
   clock: ClockHandle,
   active_music: Option<Music>,
@@ -43,24 +55,34 @@ pub(super) struct Output {
 }
 
 impl Output {
+  /// An output playing at the operator's `volumes`, with callouts mixed at `callout_mix` decibels
   pub fn new(
     mut manager: AudioManager,
-    volume: Option<f32>,
-    callout_volume: f32,
+    volumes: Volumes,
+    callout_mix: f32,
     now: Instant,
   ) -> Result<Self, ResourceLimitReached> {
     manager
       .main_track()
-      .set_volume(volume_decibels(volume), Tween::default());
-    let music_track = manager.add_sub_track(TrackBuilder::default())?;
-    let callout_track =
-      manager.add_sub_track(TrackBuilder::default().volume(Decibels(callout_volume)))?;
+      .set_volume(volume_decibels(volumes.all), Tween::default());
+    let sfx_track =
+      manager.add_sub_track(TrackBuilder::default().volume(volume_decibels(volumes.sfx)))?;
+    let mut music_volume_track =
+      manager.add_sub_track(TrackBuilder::default().volume(volume_decibels(volumes.music)))?;
+    let music_track = music_volume_track.add_sub_track(TrackBuilder::default())?;
+    let callout_track = manager.add_sub_track(
+      TrackBuilder::default().volume(callout_decibels(callout_mix, volumes.callouts)),
+    )?;
     let mut clock = manager.add_clock(ClockSpeed::TicksPerSecond(1.0))?;
     clock.start();
     Ok(Self {
       manager,
+      sfx_track,
+      music_volume_track,
       music_track,
       callout_track,
+      callout_mix,
+      callout_volume: volumes.callouts,
       clock,
       active_music: None,
       playback_sfx: HashMap::new(),
@@ -126,7 +148,7 @@ impl Output {
           ..Default::default()
         });
     }
-    match self.manager.play(sound) {
+    match self.sfx_track.play(sound) {
       Ok(mut handle) => {
         if let Some(length) = length {
           let fade = CUT_FADE.min(length);
@@ -219,18 +241,33 @@ impl Output {
     last
   }
 
-  /// How loud everything is, in decibels where 0 is as recorded. `None` is silent.
-  pub fn set_volume(&mut self, db: Option<f32>) {
+  /// Play at the operator's `volumes`
+  pub fn set_volumes(&mut self, volumes: Volumes) {
     self
       .manager
       .main_track()
-      .set_volume(volume_decibels(db), Tween::default());
+      .set_volume(volume_decibels(volumes.all), Tween::default());
+    self
+      .sfx_track
+      .set_volume(volume_decibels(volumes.sfx), Tween::default());
+    self
+      .music_volume_track
+      .set_volume(volume_decibels(volumes.music), Tween::default());
+    self.callout_volume = volumes.callouts;
+    self.update_callout_track();
   }
 
-  pub fn set_callout_volume(&mut self, db: f32) {
-    self
-      .callout_track
-      .set_volume(Decibels(db), Tween::default());
+  /// Mix callouts at `db` decibels, where 0 is as recorded
+  pub fn set_callout_mix(&mut self, db: f32) {
+    self.callout_mix = db;
+    self.update_callout_track();
+  }
+
+  fn update_callout_track(&mut self) {
+    self.callout_track.set_volume(
+      callout_decibels(self.callout_mix, self.callout_volume),
+      Tween::default(),
+    );
   }
 
   /// Crossfade into the music at `path` from `from` seconds in, looping it until it's stopped. The crossfade is also
@@ -326,6 +363,11 @@ pub(super) struct ActiveCallout {
 
 fn volume_decibels(db: Option<f32>) -> Decibels {
   db.map_or(Decibels::SILENCE, Decibels)
+}
+
+/// Callouts mixed at `mix` decibels, turned down by the operator's `volume`
+fn callout_decibels(mix: f32, volume: Option<f32>) -> Decibels {
+  volume_decibels(volume.map(|volume| mix + volume))
 }
 
 /// A volume where 1.0 is as recorded, in decibels. Nothing is silence.

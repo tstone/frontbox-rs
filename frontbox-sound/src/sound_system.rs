@@ -9,7 +9,7 @@ use tokio::sync::mpsc;
 
 use crate::callout::CalloutRequest;
 use crate::sound_manager::SoundManagerMessage::*;
-use crate::sound_manager::{OutputDevice, SoundManager, SoundManagerMessage};
+use crate::sound_manager::{OutputDevice, SoundManager, SoundManagerMessage, Volumes};
 use crate::{CalloutCompleted, SoundKey, configs};
 
 pub struct SoundSystem {
@@ -105,8 +105,9 @@ impl SoundSystem {
     self.callouts_pending > 0
   }
 
-  /// Turn callouts up or down relative to everything else, in decibels. 0 is as recorded, and above it boosts them, which
-  /// can clip loud lines.
+  /// The level the game mixes callouts at relative to everything else, in decibels, for lines recorded quieter or louder
+  /// than its other sounds. 0 is as recorded, and above it boosts them, which can clip loud lines. The operator's
+  /// [`configs::CALLOUT_VOLUME`] turns them down from here.
   pub fn set_callout_volume(&mut self, db: f32) {
     let _ = self.tx.send(SetCalloutVolume(db));
   }
@@ -222,10 +223,15 @@ impl SoundSystem {
     }
   }
 
-  /// Has the manager play everything at the operator's [`configs::VOLUME`]
-  fn send_volume(&self, ctx: &SystemContext) {
-    let volume = ctx.config.get(&configs::VOLUME);
-    let _ = self.tx.send(SetVolume(configs::volume_db(volume)));
+  /// Has the manager play at the operator's volumes ([`configs::volumes`])
+  fn send_volumes(&self, ctx: &SystemContext) {
+    let db = |config: &Config<u8>| configs::volume_db(ctx.config.get(config));
+    let _ = self.tx.send(SetVolumes(Volumes {
+      all: db(&configs::VOLUME),
+      music: db(&configs::MUSIC_VOLUME),
+      callouts: db(&configs::CALLOUT_VOLUME),
+      sfx: db(&configs::SFX_VOLUME),
+    }));
   }
 }
 
@@ -236,7 +242,7 @@ impl System for SoundSystem {
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
     self.resources = ctx.resources.clone();
-    self.send_volume(ctx);
+    self.send_volumes(ctx);
     let Some((rx, completed_tx)) = self.manager_channels.take() else {
       return;
     };
@@ -287,9 +293,9 @@ impl System for SoundSystem {
 
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
     if let Some(ConfigChanged(key)) = event.downcast_ref()
-      && *key == configs::VOLUME.display().key
+      && configs::volumes().iter().any(|volume| volume.key == *key)
     {
-      self.send_volume(ctx);
+      self.send_volumes(ctx);
     } else if let Some(SoundPreviewRequested {
       sound,
       volume,
@@ -376,31 +382,59 @@ mod tests {
   }
 
   /// The volumes asked for since the last call
-  fn volumes(rx: &mut mpsc::UnboundedReceiver<SoundManagerMessage>) -> Vec<Option<f32>> {
+  fn volumes(rx: &mut mpsc::UnboundedReceiver<SoundManagerMessage>) -> Vec<Volumes> {
     let mut volumes = Vec::new();
     while let Ok(message) = rx.try_recv() {
-      if let SetVolume(db) = message {
-        volumes.push(db);
+      if let SetVolumes(sent) = message {
+        volumes.push(sent);
       }
     }
     volumes
   }
 
+  /// Sets `config` to `value`, and tells the sound system it changed
+  fn set(context: &TestContext, config: &Config<u8>, value: u8) {
+    let ctx = context.sys_ctx();
+    ctx.config.set(config, value);
+    ctx.systems.with::<SoundSystem, _>(|sound| {
+      sound.on_event(&ConfigChanged(config.display().key), &ctx)
+    });
+  }
+
   #[test]
-  fn the_operators_volume_is_sent_when_it_changes() {
+  fn the_operators_volumes_are_sent_when_one_changes() {
+    let (context, mut rx) = context();
+    set(&context, &configs::VOLUME, 18);
+    assert_eq!(
+      volumes(&mut rx),
+      [Volumes {
+        all: Some(-4.0),
+        ..Volumes::default()
+      }]
+    );
+
+    set(&context, &configs::MUSIC_VOLUME, 19);
+    set(&context, &configs::SFX_VOLUME, 0);
+    set(&context, &configs::CALLOUT_VOLUME, 10);
+    assert_eq!(
+      volumes(&mut rx).last(),
+      Some(&Volumes {
+        all: Some(-4.0),
+        music: Some(-2.0),
+        callouts: Some(-20.0),
+        sfx: None,
+      })
+    );
+  }
+
+  #[test]
+  fn other_configs_send_no_volumes() {
     let (context, mut rx) = context();
     let ctx = context.sys_ctx();
-    ctx.config.set(&configs::VOLUME, 18);
     ctx.systems.with::<SoundSystem, _>(|sound| {
-      sound.on_event(&ConfigChanged(configs::VOLUME.display().key), &ctx)
+      sound.on_event(&ConfigChanged("turn_count"), &ctx)
     });
-    assert_eq!(volumes(&mut rx), [Some(-4.0)]);
-
-    ctx.config.set(&configs::VOLUME, 0);
-    ctx.systems.with::<SoundSystem, _>(|sound| {
-      sound.on_event(&ConfigChanged(configs::VOLUME.display().key), &ctx)
-    });
-    assert_eq!(volumes(&mut rx), [None]);
+    assert_eq!(volumes(&mut rx), []);
   }
 
   #[test]

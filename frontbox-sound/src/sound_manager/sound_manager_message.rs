@@ -25,12 +25,35 @@ pub(crate) enum SoundManagerMessage {
   /// Cut off the sounds a playback is still playing
   StopPlaybackSfx(PlaybackId),
   PlayCallout(CalloutRequest),
+  /// The level the game mixes callouts at, in decibels where 0 is as recorded
   SetCalloutVolume(f32),
-  /// How loud everything is, in decibels where 0 is as recorded. `None` is silent.
-  SetVolume(Option<f32>),
+  /// The operator's volumes
+  SetVolumes(Volumes),
   PlayMusic(PathBuf, Duration),
   StopMusic(Duration),
   /// Fade the music out over the time given, keeping where it was to pick up from
   PauseMusic(Duration),
   ResumeMusic,
+}
+
+/// The operator's volumes, each in decibels where 0 is as recorded. `None` is silent.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Volumes {
+  /// Of everything
+  pub all: Option<f32>,
+  pub music: Option<f32>,
+  pub callouts: Option<f32>,
+  pub sfx: Option<f32>,
+}
+
+impl Default for Volumes {
+  /// As recorded
+  fn default() -> Self {
+    Self {
+      all: Some(0.0),
+      music: Some(0.0),
+      callouts: Some(0.0),
+      sfx: Some(0.0),
+    }
+  }
 }
