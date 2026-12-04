@@ -5,6 +5,9 @@ use std::any::Any;
 /// Set multiple LEDs to entries of the color table in a single command, binary encoded (RC). Each LED shows its
 /// entry's color, set with [`SetColorTableCommand`].
 ///
+/// It only changes an LED's color, and doesn't switch it on: an LED is switched on by a color sent directly (RA, RD),
+/// even black. After a board resets its LEDs are off, so one only set by entry stays dark until then.
+///
 /// LED indexes are `0x00`-`0x7F`, or `0x80`-`0xFF` for mapped LED sets created with `LM:`.
 #[derive(Debug, Clone)]
 pub struct SetLedsFromTableBinaryCommand {

@@ -97,7 +97,7 @@ pub async fn connect(setup: &NeuronSetup) -> Result<NeuronConnection, BootError>
     &setup.expansion_boards
   ))?;
   configure_led_ports(&mut exp_port, &setup.expansion_boards).await;
-  turn_off_leds(&mut exp_port, &setup.expansion_boards).await;
+  switch_on_leds(&mut exp_port, &setup.expansion_boards).await;
 
   // the steps that only warn carry on past a lost port, so check nothing was lost along the way
   if !io_port.is_connected() || !exp_port.is_connected() {
@@ -466,10 +466,11 @@ pub async fn resolve_io_network(
   })
 }
 
-/// Turn off every LED (RA), one breakout at a time. Besides starting the lights dark, after a reset a board ignores LEDs
-/// set from its color table (RC) until it's been sent a color directly (RA or RD). FAST doesn't document this, but on
-/// firmware 0.48 RT then RC after a reset leaves the LEDs dark, and one RA first lets them show.
-pub async fn turn_off_leds(
+/// Switch every LED on at black (RA), one breakout at a time, so the lights start dark and LEDs set from the color
+/// table (RC) show. An EXP board keeps whether each LED is on apart from its color: a color sent directly (RA, RD)
+/// switches an LED on, even black, but an entry of the table (RC, RI) only changes its color. A board switches its
+/// LEDs off when it resets, so without this an LED only ever set by entry would stay dark.
+pub async fn switch_on_leds(
   exp_port: &mut SerialInterface,
   expansion_boards: &Vec<ResolvedExpansionBoard>,
 ) {
@@ -570,7 +571,7 @@ mod tests {
   const MINIMUM: FirmwareVersion = FirmwareVersion::new(0, 48);
 
   #[test]
-  fn leds_are_turned_off_on_each_breakout_with_leds() {
+  fn leds_are_switched_on_on_each_breakout_with_leds() {
     static LAMP: std::sync::LazyLock<LedDefinition> =
       std::sync::LazyLock::new(|| LedDefinition::single("boot_lamp").build());
     // ports 2 and 6 (numbered from 1) are on breakouts 0 and 1, and no other port has LEDs

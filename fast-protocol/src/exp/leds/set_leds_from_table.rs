@@ -3,6 +3,8 @@ use crate::*;
 /// Set multiple LEDs to entries of the color table in a single command (RI). Each LED shows its entry's color, set with
 /// [`SetColorTableCommand`].
 ///
+/// Like RC, it only changes an LED's color, and doesn't switch it on: see [`SetLedsFromTableBinaryCommand`].
+///
 /// LED indexes are `0x00`-`0x7F`, or `0x80`-`0xFF` for mapped LED sets created with `LM:`.
 #[derive(Debug, Clone)]
 pub struct SetLedsFromTableCommand {
