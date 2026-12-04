@@ -1,0 +1,718 @@
+import { Dialog } from '@ark-ui/solid/dialog'
+import { createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, type JSX } from 'solid-js'
+import { createStore, reconcile, unwrap } from 'solid-js/store'
+import { Portal } from 'solid-js/web'
+import * as icons from '../../components/icons'
+import { machine } from '../../state/console'
+import { contentImageInfo, contentImageUrl } from '../../state/contentImages'
+import { addFontFromGallery, fontCredit, fontFamily, fontPreviewSize, refreshContentFonts } from '../../state/contentFonts'
+import { readContentScene } from '../../state/contentScenes'
+import { playContentSound } from '../../state/contentSounds'
+import { imageGenerator, refreshImageGenerators } from '../../state/imageGenerators'
+import { musicUrl, readTrack, saveTrack, soundUrl } from '../../state/resources'
+import { renderScene, sceneRender } from '../../state/sceneRender'
+import { refreshShapeGenerators, shapeGenerator } from '../../state/shapeGenerators'
+import type { GeneratorSettingInfo } from '../../types/generated/GeneratorSettingInfo'
+import type { RenderedCanvas } from '../../types/generated/RenderedCanvas'
+import type { Rgb } from '../../types/generated/Rgb'
+import type { Scene } from '../../types/generated/Scene'
+import type { Track } from '../../types/generated/Track'
+import { deletable, type Item, type Kind } from './kinds'
+
+/** Every letter, digit, and common mark, in lines short enough to fit the preview at its size */
+const FONT_SAMPLE = ['ABCDEFGHIJKLM', 'NOPQRSTUVWXYZ', 'abcdefghijklm', 'nopqrstuvwxyz', '0123456789', '!?.,:;+-*/%()']
+
+/** How tall a font's capitals are drawn in its preview, in CSS pixels */
+const FONT_CAP_HEIGHT = 28
+
+/** The most an image is scaled up to, to fill where it's shown */
+const MAX_IMAGE_SCALE = 16
+
+/** How wide an image is scaled up to fill in its card, in CSS pixels */
+const PREVIEW_IMAGE_WIDTH = 520
+
+/** Where the BitFontMaker2 gallery is, to find a font to add */
+const FONT_GALLERY = 'https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/'
+
+/** What a scene's preview is drawn at: the scene editor's size until it's changed there */
+const SCENE_SIZE = { lights: 32, width: 128, height: 32 }
+
+/**
+ * An item: a toolbar of what can be done with it, what it's called and where it's from, then what it is, in cards: a
+ * scene's displays and what it's made of, an image, a font's letters, a sound, a track and its settings
+ */
+export default function ResourcePreview(props: {
+  kind: Kind
+  item: Item
+  /** What can be made of the kind, at the start of the toolbar */
+  create?: JSX.Element
+  onEdit?: () => void
+  onRename?: () => void
+  onDelete: () => void
+}) {
+  const name = () => props.item.name
+  const [enlarged, setEnlarged] = createSignal(false)
+  const credit = () => (props.kind === 'fonts' ? fontCredit(name()) : undefined)
+  onMount(() => {
+    if (props.kind === 'fonts') refreshContentFonts()
+  })
+
+  const meta = () => {
+    const lines: string[] = []
+    if (props.item.generator) lines.push(props.item.generator === 'shape' ? 'A shape generator.' : 'An image generator.')
+    if (name().includes('/')) lines.push(`In ${name().slice(0, name().lastIndexOf('/'))}`)
+    if (props.item.built_in) lines.push('Comes with frontbox.')
+    else if (props.item.from_code && props.kind !== 'generators') lines.push("Added by the app's code.")
+    if (props.item.replaced) lines.push('A file at this path in the content folder is used in its place.')
+    const known = credit()
+    if (known) lines.push([known.author && `By ${known.author}`, known.license].filter(Boolean).join(', '))
+    return lines
+  }
+
+  return (
+    <>
+      <div class="resource-toolbar">
+        <div class="resource-toolbar-group">{props.create}</div>
+        <div class="resource-toolbar-group">
+          <Switch>
+            <Match when={props.kind === 'images'}>
+              <button type="button" class="resource-button" onClick={() => setEnlarged(true)}>
+                <icons.Maximize2 aria-hidden="true" /> Show bigger
+              </button>
+            </Match>
+            <Match when={props.kind === 'sounds'}>
+              <button type="button" class="resource-button" onClick={() => playContentSound(name(), 1)}>
+                <icons.Monitor aria-hidden="true" /> Play on the machine
+              </button>
+            </Match>
+            <Match when={credit()}>
+              {(known) => (
+                <a class="resource-button" href={known().url} target="_blank" rel="noreferrer" title="Its page in the BitFontMaker2 gallery">
+                  <icons.ExternalLink aria-hidden="true" /> Source
+                </a>
+              )}
+            </Match>
+          </Switch>
+          <Show when={props.onRename && deletable(props.kind, props.item) && !props.item.replaced}>
+            <button type="button" class="resource-button" onClick={() => props.onRename?.()}>
+              <icons.PenLine aria-hidden="true" /> Rename
+            </button>
+          </Show>
+          <Show when={deletable(props.kind, props.item)}>
+            <button
+              type="button"
+              class="resource-button danger"
+              title={props.item.replaced ? 'Delete the file, going back to the one that comes with it' : undefined}
+              onClick={() => props.onDelete()}
+            >
+              <icons.Trash aria-hidden="true" /> Delete
+            </button>
+          </Show>
+          <Show when={props.onEdit}>
+            <button type="button" class="resource-button primary" onClick={() => props.onEdit?.()}>
+              <icons.SquarePen aria-hidden="true" /> Edit
+            </button>
+          </Show>
+        </div>
+      </div>
+      <header class="resource-header">
+        <div class="resource-heading">
+          <h2 title={name()}>{name().split('/').pop() ?? name()}</h2>
+          <For each={meta()}>{(line) => <p class="resource-meta">{line}</p>}</For>
+        </div>
+      </header>
+      <Switch>
+        <Match when={props.kind === 'scenes'}>
+          <SceneDetail name={name()} />
+        </Match>
+        <Match when={props.kind === 'images'}>
+          <ImagePreview name={name()} enlarged={enlarged()} onEnlarge={setEnlarged} />
+        </Match>
+        <Match when={props.kind === 'fonts'}>
+          <FontPreview name={name()} />
+        </Match>
+        <Match when={props.kind === 'sounds'}>
+          <SoundPlayer src={soundUrl(name())} />
+        </Match>
+        <Match when={props.kind === 'music'}>
+          <TrackEditor name={name()} />
+        </Match>
+        <Match when={props.item.generator === 'shape'}>
+          <GeneratorPreview settings={shapeGenerator(name())?.settings} refresh={refreshShapeGenerators} />
+        </Match>
+        <Match when={props.item.generator === 'image'}>
+          <GeneratorPreview settings={imageGenerator(name())?.settings} refresh={refreshImageGenerators} />
+        </Match>
+      </Switch>
+    </>
+  )
+}
+
+/**
+ * A scene as the machine draws it at a moment, on each display it draws on and the lights it lights, with a slider for
+ * the moment, and what it's made of: its timing, its layers, what it reads, and what it plays
+ */
+function SceneDetail(props: { name: string }) {
+  const [source] = createResource(() => props.name, readContentScene)
+  const [time, setTime] = createSignal<number | null>(null)
+  // the scene as the machine read it, kept while the next moment is drawn
+  const [scene, setScene] = createSignal<Scene | null>(null)
+  const [canvases, setCanvases] = createSignal<RenderedCanvas[]>([])
+  const [lights, setLights] = createSignal<[string, Rgb][]>([])
+  const [failed, setFailed] = createSignal<string | null>(null)
+
+  const duration = () => scene()?.timing?.duration ?? null
+  // halfway through, as many scenes start empty and build up
+  const moment = () => time() ?? (duration() ?? 0) / 2
+
+  createEffect(() => {
+    const ron = source()
+    if (ron === undefined || machine.connection !== 'connected') return
+    renderScene({ Ron: ron }, SCENE_SIZE, moment(), null, null)
+  })
+
+  // only the reply for this scene, as the editor asks for its own
+  createEffect(() => {
+    const reply = sceneRender()
+    const ron = source()
+    if (!reply || ron === undefined || !('Ron' in reply.source) || reply.source.Ron !== ron) return
+    if ('error' in reply) {
+      setFailed(reply.error)
+      return
+    }
+    setFailed(null)
+    setScene(reply.rendered.scene)
+    setCanvases(reply.rendered.canvases.filter((canvas) => canvas.display !== null))
+    setLights(Object.entries(reply.rendered.light_colors).filter(([, { r, g, b }]) => r + g + b > 0))
+  })
+
+  const facts = createMemo(() => sceneFacts(scene()))
+
+  return (
+    <>
+      <Show when={source.error}>
+        <p class="resource-error">{String(source.error)}</p>
+      </Show>
+      <Show when={failed()}>{(text) => <p class="resource-error">{text()}</p>}</Show>
+      <section class="resource-card">
+        <div class="resource-card-bar">
+          <h3 class="pane-title">Preview</h3>
+          <Show when={duration()}>
+            {(seconds) => (
+              <label class="resource-moment">
+                <input type="range" min="0" max={seconds()} step="0.01" value={moment()} onInput={(e) => setTime(e.currentTarget.valueAsNumber)} aria-label="Moment" />
+                <span class="mono">{moment().toFixed(2)} s</span>
+              </label>
+            )}
+          </Show>
+        </div>
+        <Show when={machine.connection === 'connected'} fallback={<p class="resource-hint">The machine draws the preview, once it's connected.</p>}>
+          <Show when={canvases().length > 0 || lights().length > 0} fallback={<p class="resource-hint">{scene() ? 'Nothing is drawn at this moment.' : 'Drawing…'}</p>}>
+            <For each={canvases()}>
+              {(canvas) => (
+                <figure class="resource-scene-canvas">
+                  <PixelCanvas canvas={canvas} />
+                  <figcaption>{canvas.display}</figcaption>
+                </figure>
+              )}
+            </For>
+            <Show when={lights().length > 0}>
+              <figure class="resource-scene-canvas">
+                <div class="resource-lights">
+                  <For each={lights()}>{([light, { r, g, b }]) => <span class="resource-light" style={{ background: `rgb(${r}, ${g}, ${b})` }} title={light} />}</For>
+                </div>
+                <figcaption>{lights().length === 1 ? '1 light lit' : `${lights().length} lights lit`}</figcaption>
+              </figure>
+            </Show>
+          </Show>
+        </Show>
+      </section>
+      <Show when={facts()}>
+        {(known) => (
+          <section class="resource-card">
+            <h3 class="pane-title">What it's made of</h3>
+            <dl class="resource-facts">
+              <For each={known()}>
+                {([term, value]) => (
+                  <>
+                    <dt>{term}</dt>
+                    <dd>{value}</dd>
+                  </>
+                )}
+              </For>
+            </dl>
+          </section>
+        )}
+      </Show>
+    </>
+  )
+}
+
+/** A scene's timing, layers, variables, and sounds, as terms and what they are */
+function sceneFacts(scene: Scene | null): [string, string][] | null {
+  if (!scene) return null
+  const facts: [string, string][] = []
+  const timing = scene.timing
+  facts.push(['Timing', timing ? `${timing.duration} s, ${cycleText(timing.cycle)}` : 'Still: nothing in it changes over time'])
+  const displays = new Map<string, number>()
+  let lightLayers = 0
+  const sounds: string[] = []
+  for (const layer of scene.layers) {
+    if ('Display' in layer) displays.set(layer.Display.display, (displays.get(layer.Display.display) ?? 0) + 1)
+    else if ('Lights' in layer) lightLayers += 1
+    else sounds.push(layer.Sound.sound)
+  }
+  const layers = [
+    ...[...displays].map(([display, count]) => `${count} on ${display}`),
+    lightLayers > 0 ? `${lightLayers} on lights` : null,
+    sounds.length > 0 ? (sounds.length === 1 ? '1 sound' : `${sounds.length} sounds`) : null,
+  ].filter(Boolean)
+  facts.push(['Layers', layers.length > 0 ? layers.join(', ') : 'None'])
+  const variables = Object.keys(scene.variables ?? {})
+  if (variables.length > 0) facts.push(['Variables', variables.join(', ')])
+  if (sounds.length > 0) facts.push(['Sounds', [...new Set(sounds)].join(', ')])
+  return facts
+}
+
+/** How a scene's timing repeats */
+function cycleText(cycle: unknown): string {
+  if (cycle === 'Once') return 'once'
+  if (cycle === 'Forever') return 'over and over'
+  const times = (cycle as { Times?: number }).Times
+  return times === undefined ? String(cycle) : `${times} times`
+}
+
+/** A display as the machine drew it, scaled up to fill its card at a whole multiple so its pixels stay square */
+function PixelCanvas(props: { canvas: RenderedCanvas }) {
+  let element!: HTMLCanvasElement
+  const scale = () => Math.max(1, Math.min(MAX_IMAGE_SCALE, Math.floor(PREVIEW_IMAGE_WIDTH / Math.max(props.canvas.width, 1))))
+  createEffect(() => {
+    const { width, height, colors } = props.canvas
+    element.width = width
+    element.height = height
+    if (width === 0 || height === 0) return
+    element.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(colors), width, height), 0, 0)
+  })
+  return <canvas ref={element} style={{ width: `${props.canvas.width * scale()}px`, height: `${props.canvas.height * scale()}px` }} />
+}
+
+/** An image, which opens bigger in a window of its own when it's clicked */
+function ImagePreview(props: { name: string; enlarged: boolean; onEnlarge: (enlarged: boolean) => void }) {
+  const info = () => contentImageInfo(props.name)
+  // a small image fills the card at a whole multiple of its size, as a DMD's art is small
+  const scale = () => {
+    const known = info()
+    return known ? Math.max(1, Math.min(MAX_IMAGE_SCALE, Math.floor(PREVIEW_IMAGE_WIDTH / known.width))) : 1
+  }
+  const size = () => {
+    const known = info()
+    return known ? { width: `${known.width * scale()}px`, height: `${known.height * scale()}px` } : {}
+  }
+  return (
+    <section class="resource-card">
+      <div class="resource-card-bar">
+        <h3 class="pane-title">Image</h3>
+        <Show when={info()}>
+          {(known) => (
+            <span class="resource-hint">
+              {known().width} × {known().height}
+              {known().frames > 1 ? `, ${known().frames} frames over ${known().duration.toFixed(2)} s` : ''}
+              {scale() > 1 ? `, shown at ${scale()}×` : ''}
+            </span>
+          )}
+        </Show>
+      </div>
+      <button type="button" class="resource-image" title="Show it bigger" onClick={() => props.onEnlarge(true)}>
+        <img src={contentImageUrl(props.name)} alt="" style={size()} />
+      </button>
+      <ImageDialog name={props.name} open={props.enlarged} onClose={() => props.onEnlarge(false)} />
+    </section>
+  )
+}
+
+/**
+ * An image as big as fits the window, at a whole multiple of its size so each of its pixels is the same number of the
+ * screen's, as a DMD's art is meant to be seen
+ */
+function ImageDialog(props: { name: string; open: boolean; onClose: () => void }) {
+  const info = () => contentImageInfo(props.name)
+  const scale = () => {
+    const known = info()
+    if (!known) return 1
+    const fit = Math.min((window.innerWidth * 0.9) / known.width, (window.innerHeight * 0.8) / known.height)
+    return Math.max(1, Math.min(MAX_IMAGE_SCALE, Math.floor(fit)))
+  }
+  return (
+    <Dialog.Root lazyMount unmountOnExit open={props.open} onOpenChange={(details) => !details.open && props.onClose()}>
+      <Portal>
+        <Dialog.Backdrop class="scene-dialog-backdrop" />
+        <Dialog.Positioner class="scene-dialog-positioner">
+          <Dialog.Content class="scene-dialog resource-image-dialog">
+            <header>
+              <Dialog.Title>{props.name}</Dialog.Title>
+              <Show when={info()}>{(known) => <span class="resource-hint">{`${known().width} × ${known().height}, shown at ${scale()}×`}</span>}</Show>
+            </header>
+            <div class="resource-image-large">
+              <img src={contentImageUrl(props.name)} alt="" style={info() ? { width: `${info()!.width * scale()}px`, height: `${info()!.height * scale()}px` } : {}} />
+            </div>
+            <footer>
+              <Dialog.CloseTrigger class="resource-button">Close</Dialog.CloseTrigger>
+            </footer>
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Portal>
+    </Dialog.Root>
+  )
+}
+
+/** A font's letters, digits, and marks, a line each so none wraps, and a pixel font at a whole multiple of its size */
+function FontPreview(props: { name: string }) {
+  return (
+    <section class="resource-card">
+      <h3 class="pane-title">Letters</h3>
+      <div class="resource-font" style={{ 'font-family': fontFamily(props.name), 'font-size': fontPreviewSize(props.name, FONT_CAP_HEIGHT) }}>
+        <For each={FONT_SAMPLE}>{(line) => <p>{line}</p>}</For>
+      </div>
+    </section>
+  )
+}
+
+/** Asks for a font in the BitFontMaker2 gallery, by a link to it or its id, and adds it to the content folder */
+export function AddFontButton(props: { onAdded: (name: string) => void }) {
+  const [open, setOpen] = createSignal(false)
+  const [typed, setTyped] = createSignal('')
+  const [busy, setBusy] = createSignal(false)
+  const [error, setError] = createSignal<string | null>(null)
+
+  const add = async (e: Event) => {
+    e.preventDefault()
+    if (!typed().trim() || busy()) return
+    setBusy(true)
+    setError(null)
+    try {
+      const name = await addFontFromGallery(typed())
+      setOpen(false)
+      setTyped('')
+      props.onAdded(name)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <button type="button" class="resource-button" onClick={() => setOpen(true)}>
+        <icons.Plus aria-hidden="true" /> Add from BitFontMaker2
+      </button>
+      <Dialog.Root lazyMount unmountOnExit open={open()} onOpenChange={(details) => setOpen(details.open)}>
+        <Portal>
+          <Dialog.Backdrop class="scene-dialog-backdrop" />
+          <Dialog.Positioner class="scene-dialog-positioner">
+            <Dialog.Content class="scene-dialog scene-dialog-small">
+              <form class="resource-dialog-form" onSubmit={add}>
+                <header>
+                  <Dialog.Title>Add a font from BitFontMaker2</Dialog.Title>
+                </header>
+                <Dialog.Description class="resource-hint">
+                  Pixel fonts people have made and shared.{' '}
+                  <a href={FONT_GALLERY} target="_blank" rel="noreferrer">
+                    Browse the gallery <icons.ExternalLink aria-hidden="true" class="resource-inline-icon" />
+                  </a>
+                  , open a font, and paste its link here. The machine fetches it into the content folder's fonts folder, with where it came from.
+                </Dialog.Description>
+                <input
+                  class="resource-dialog-input"
+                  type="text"
+                  placeholder="A link, like …/gallery/?id=4440, or its id"
+                  value={typed()}
+                  onInput={(e) => setTyped(e.currentTarget.value)}
+                  spellcheck={false}
+                  autocapitalize="off"
+                  aria-label="Gallery link or id"
+                />
+                <Show when={error()}>{(text) => <p class="resource-error">{text()}</p>}</Show>
+                <footer>
+                  <Dialog.CloseTrigger class="resource-button">Cancel</Dialog.CloseTrigger>
+                  <button type="submit" class="resource-button primary" disabled={!typed().trim() || busy()}>
+                    {busy() ? 'Adding…' : 'Add font'}
+                  </button>
+                </footer>
+              </form>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
+    </>
+  )
+}
+
+function GeneratorPreview(props: { settings: GeneratorSettingInfo[] | undefined; refresh: () => Promise<void> }) {
+  onMount(() => {
+    if (!props.settings) props.refresh()
+  })
+  return (
+    <section class="resource-card">
+      <h3 class="pane-title">Settings</h3>
+      <p class="resource-hint">A scene that uses it sets these. It's the app's code, so there's nothing here to change.</p>
+      <Show when={props.settings} fallback={<p class="resource-hint">Reading the generator…</p>}>
+        {(settings) => (
+          <Show when={settings().length > 0} fallback={<p class="resource-hint">It has no settings.</p>}>
+            <table class="resource-settings">
+              <thead>
+                <tr>
+                  <th>Setting</th>
+                  <th>Default</th>
+                  <th>Range</th>
+                </tr>
+              </thead>
+              <tbody>
+                <For each={settings()}>
+                  {(setting) => (
+                    <tr>
+                      <td>{setting.name}</td>
+                      <td class="mono">{setting.default}</td>
+                      <td class="mono">{setting.range ? `${setting.range[0]} to ${setting.range[1]}` : 'any'}</td>
+                    </tr>
+                  )}
+                </For>
+              </tbody>
+            </table>
+          </Show>
+        )}
+      </Show>
+    </section>
+  )
+}
+
+/**
+ * Space plays or pauses `audio` while nothing that takes typing or pressing has the focus, so a sound can be tried while
+ * moving through the list
+ */
+function useSpaceToPlay(audio: () => HTMLAudioElement | undefined) {
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== ' ' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
+    const target = e.target as HTMLElement | null
+    if (target?.closest('input, textarea, select, button, a, audio, [contenteditable="true"], [role="dialog"]')) return
+    const player = audio()
+    if (!player) return
+    e.preventDefault()
+    if (player.paused) player.play().catch(() => {})
+    else player.pause()
+  }
+  window.addEventListener('keydown', onKey)
+  onCleanup(() => window.removeEventListener('keydown', onKey))
+}
+
+/** A sound to listen to, which Space plays */
+function SoundPlayer(props: { src: string }) {
+  let audio: HTMLAudioElement | undefined
+  useSpaceToPlay(() => audio)
+  return (
+    <section class="resource-card">
+      <div class="resource-card-bar">
+        <h3 class="pane-title">Listen</h3>
+        <span class="resource-hint">Space plays it</span>
+      </div>
+      <audio ref={audio} class="resource-audio" controls preload="metadata" src={props.src} />
+    </section>
+  )
+}
+
+/** A track's settings, each a field left empty for one it doesn't have */
+const TEXT_FIELDS = [
+  { key: 'title', label: 'Title' },
+  { key: 'artist', label: 'Artist' },
+] as const
+
+/** Times are seconds into the track, which the playhead can set */
+const NUMBER_FIELDS = [
+  { key: 'bpm', label: 'BPM', unit: '', playhead: false },
+  { key: 'first_beat', label: 'First beat', unit: 's', playhead: true },
+  { key: 'loop_start', label: 'Loop start', unit: 's', playhead: true },
+  { key: 'loop_end', label: 'Loop end', unit: 's', playhead: true },
+  { key: 'gain', label: 'Gain', unit: 'dB', playhead: false },
+  { key: 'crossfade', label: 'Crossfade', unit: 's', playhead: false },
+] as const
+
+/** How long before the loop end hearing the loop starts, so the seam comes a moment in */
+const SEAM_LEAD = 4
+
+/**
+ * A music track to listen to, and its settings to change. The loop can be heard here, in the browser, going round from
+ * a few seconds before its end to its start with no gap; a crossfade between loops is only heard on the machine.
+ */
+function TrackEditor(props: { name: string }) {
+  const [saved, { mutate }] = createResource(() => props.name, readTrack)
+  const [draft, setDraft] = createStore<Track>({})
+  const [error, setError] = createSignal<string | null>(null)
+  const [saving, setSaving] = createSignal(false)
+  let audio: HTMLAudioElement | undefined
+  useSpaceToPlay(() => audio)
+
+  // the draft starts as what's saved, once that's been read, and is what's saved again after a save
+  createEffect(
+    on(saved, (track) => {
+      if (track) setDraft(reconcile(structuredClone(track)))
+    }),
+  )
+
+  const changed = () => JSON.stringify(clean(unwrap(draft))) !== JSON.stringify(clean(saved() ?? {}))
+
+  const save = async () => {
+    setSaving(true)
+    setError(null)
+    try {
+      const track = clean(unwrap(draft))
+      await saveTrack(props.name, track)
+      mutate(track)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const loop = useLoopAudition(props.name)
+
+  const reading = () => (saved.error ? <p class="resource-error">{String(saved.error)}</p> : <p class="resource-hint">Reading the track…</p>)
+
+  return (
+    <Show when={saved()} fallback={reading()}>
+      <section class="resource-card">
+        <div class="resource-card-bar">
+          <h3 class="pane-title">Listen</h3>
+          <button
+            type="button"
+            class="resource-button"
+            classList={{ active: loop.playing() }}
+            disabled={loop.loading()}
+            onClick={() => (loop.playing() ? loop.stop() : (audio?.pause(), loop.play(draft)))}
+            title="Plays from a few seconds before the loop end, round to the loop start, and on"
+          >
+            {loop.playing() ? 'Stop the loop' : loop.loading() ? 'Loading…' : 'Hear the loop'}
+          </button>
+        </div>
+        <audio ref={audio} class="resource-audio" controls preload="metadata" src={musicUrl(props.name)} />
+        <Show when={loop.error()}>{(text) => <p class="resource-error">{text()}</p>}</Show>
+        <p class="resource-hint">Space plays it. The loop goes round here with no gap; a crossfade between loops is only heard on the machine.</p>
+      </section>
+      <form
+        class="resource-card resource-track"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save()
+        }}
+      >
+        <div class="resource-card-bar">
+          <h3 class="pane-title">Settings</h3>
+          <div class="resource-actions">
+            <button type="button" class="resource-button" disabled={!changed() || saving()} onClick={() => setDraft(reconcile(structuredClone(saved() ?? {})))}>
+              Revert
+            </button>
+            <button type="submit" class="resource-button primary" disabled={!changed() || saving()}>
+              {saving() ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        </div>
+        <For each={TEXT_FIELDS}>
+          {(field) => (
+            <label class="resource-field">
+              <span class="resource-field-label">{field.label}</span>
+              <input type="text" value={draft[field.key] ?? ''} onInput={(e) => setDraft(field.key, e.currentTarget.value || undefined)} />
+            </label>
+          )}
+        </For>
+        <For each={NUMBER_FIELDS}>
+          {(field) => (
+            <label class="resource-field">
+              <span class="resource-field-label">{field.label}</span>
+              <span class="resource-number">
+                <input
+                  type="number"
+                  step="any"
+                  value={draft[field.key] ?? ''}
+                  onInput={(e) => {
+                    const value = e.currentTarget.valueAsNumber
+                    setDraft(field.key, Number.isFinite(value) ? value : undefined)
+                  }}
+                />
+                <span class="resource-unit">{field.unit}</span>
+                <Show when={field.playhead}>
+                  <button type="button" class="resource-button" title="Set to where the player above is" onClick={() => audio && setDraft(field.key, round(audio.currentTime))}>
+                    Here
+                  </button>
+                </Show>
+              </span>
+            </label>
+          )}
+        </For>
+        <Show when={error()}>{(text) => <p class="resource-error">{text()}</p>}</Show>
+        <p class="resource-hint">A field left empty is one the track doesn't have. The machine uses the settings the next time it plays the track.</p>
+      </form>
+    </Show>
+  )
+}
+
+/** Plays a track's loop in the browser, which goes round with no gap at the loop points as the machine's does */
+function useLoopAudition(name: string) {
+  const [playing, setPlaying] = createSignal(false)
+  const [loading, setLoading] = createSignal(false)
+  const [error, setError] = createSignal<string | null>(null)
+  let context: AudioContext | null = null
+  let buffer: AudioBuffer | null = null
+  let source: AudioBufferSourceNode | null = null
+
+  const stop = () => {
+    source?.stop()
+    source = null
+    setPlaying(false)
+  }
+
+  const play = async (track: Track) => {
+    setError(null)
+    context ??= new AudioContext()
+    if (!buffer) {
+      setLoading(true)
+      try {
+        const response = await fetch(musicUrl(name))
+        buffer = await context.decodeAudioData(await response.arrayBuffer())
+      } catch {
+        setError("The track couldn't be loaded to hear")
+        return
+      } finally {
+        setLoading(false)
+      }
+    }
+    const end = Math.min(track.loop_end ?? buffer.duration, buffer.duration)
+    const start = Math.min(track.loop_start ?? 0, end)
+    const gain = context.createGain()
+    gain.gain.value = 10 ** ((track.gain ?? 0) / 20)
+    gain.connect(context.destination)
+    source = context.createBufferSource()
+    source.buffer = buffer
+    source.loop = true
+    source.loopStart = start
+    source.loopEnd = end
+    source.connect(gain)
+    source.onended = () => setPlaying(false)
+    source.start(0, Math.max(start, end - SEAM_LEAD))
+    setPlaying(true)
+  }
+
+  onCleanup(() => {
+    stop()
+    context?.close()
+  })
+
+  return { play, stop, playing, loading, error }
+}
+
+/** A track with the fields it doesn't have left out, as its file leaves them out */
+function clean(track: Track): Track {
+  return Object.fromEntries(Object.entries(track).filter(([, value]) => value !== undefined && value !== null && value !== '')) as Track
+}
+
+/** A time from the player, to the millisecond */
+const round = (seconds: number) => Math.round(seconds * 1000) / 1000

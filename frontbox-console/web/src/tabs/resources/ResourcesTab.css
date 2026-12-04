@@ -1,0 +1,674 @@
+/* The kinds down the left, and the one chosen in a frame beside them: its list in a sidebar, and what's selected beside
+   that, with a toolbar along its top */
+.resource-page {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  gap: 1.5rem;
+  box-sizing: border-box;
+  height: 100%;
+  max-width: 96rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+/* ---- the kinds ---- */
+
+.resource-kinds {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.resource-kinds h2 {
+  margin: 0 0 0.75rem 0.625rem;
+  font-size: 1.25rem;
+}
+
+.resource-kind {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.625rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9375rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.resource-kind:hover {
+  background: var(--surface-hover);
+}
+
+.resource-kind:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.resource-kind[aria-current='page'] {
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.resource-kind-count {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- the frame, and what's in it ---- */
+
+.resource-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.resource-columns {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 25rem minmax(0, 1fr);
+  min-height: 0;
+}
+
+/* what can be made, on the left, and what can be done to what's selected, on the right */
+.resource-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.875rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.resource-toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.resource-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-height: 0;
+  padding: 1.25rem 1.5rem;
+  overflow: auto;
+}
+
+.resource-main > * {
+  width: 100%;
+  max-width: 56rem;
+  box-sizing: border-box;
+}
+
+.resource-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+
+.resource-heading {
+  min-width: 0;
+}
+
+.resource-heading h2 {
+  margin: 0;
+  overflow: hidden;
+  font-size: 1.5rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resource-meta {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.resource-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.resource-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+/* a card's and the sidebar's titles, the palette's included, a step up from elsewhere in the console */
+.resource-panel .pane-title {
+  margin: 0;
+  font-size: 0.8125rem;
+}
+
+.resource-card-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.resource-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.resource-error {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--danger);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--danger);
+  font-size: 0.9375rem;
+}
+
+/* the palette's buttons, as everything in the frame looks alike */
+.resource-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  box-sizing: border-box;
+  padding: 0.375rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+
+.resource-button svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+
+.resource-button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.resource-button.active {
+  border-color: var(--accent);
+  background: var(--surface-selected);
+}
+
+.resource-button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.resource-button.primary:hover:not(:disabled) {
+  background: var(--accent);
+  filter: brightness(1.1);
+}
+
+.resource-button.danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+a.resource-button {
+  text-decoration: none;
+}
+
+.resource-button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.resource-button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+/* ---- the sidebar, with the list ---- */
+
+.resource-side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 0;
+  padding: 1.25rem 1rem;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.resource-side-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.resource-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.resource-filter .filter-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.4rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9375rem;
+}
+
+.resource-filter .filter-input::placeholder {
+  color: var(--muted);
+}
+
+.resource-filter .filter-input:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+/* on while what's built in is listed */
+.resource-built-in-toggle.active {
+  color: var(--accent);
+}
+
+/* the sidebar is its frame, so the tree has none of its own */
+.resource-side .resource-tree {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -0.5rem;
+  padding: 0;
+  border: none;
+  background: none;
+  overflow-y: auto;
+}
+
+/* marks what's built in or from code, as it can't be changed here */
+.resource-tag {
+  flex: none;
+  padding: 0.0625rem 0.4375rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+/* which sort of generator a row is */
+.resource-tree-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+}
+
+.resource-tree-icon svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+/* ---- scenes opened recently, a few, over the list ---- */
+
+.resource-recent {
+  display: flex;
+  flex-direction: column;
+  margin: 0 -0.5rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.resource-recent-title {
+  margin: 0 0.5rem 0.25rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.resource-recent button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.3rem 0.5rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9375rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.resource-recent button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resource-recent button svg {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  color: var(--muted);
+}
+
+.resource-recent button:hover {
+  background: var(--surface-hover);
+}
+
+.resource-recent button.active {
+  background: var(--surface-selected);
+}
+
+.resource-recent button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+/* ---- a scene ---- */
+
+.resource-moment {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.resource-moment input {
+  width: 12rem;
+}
+
+/* each display it draws on, as the machine drew it, and the lights it lights */
+.resource-scene-canvas {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #000;
+}
+
+.resource-scene-canvas canvas {
+  max-width: 100%;
+  image-rendering: pixelated;
+}
+
+.resource-scene-canvas figcaption {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.resource-lights {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem;
+}
+
+.resource-light {
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 50%;
+}
+
+.resource-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.5rem 1.25rem;
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.resource-facts dt {
+  color: var(--muted);
+}
+
+.resource-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---- a dialog asking for something to add ---- */
+
+.resource-dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.resource-dialog-form a {
+  color: var(--accent);
+}
+
+.resource-inline-icon {
+  width: 0.8125rem;
+  height: 0.8125rem;
+  vertical-align: -0.0625rem;
+}
+
+.resource-dialog-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.4rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9375rem;
+}
+
+.resource-dialog-input:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.resource-dialog-form footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+/* ---- images ---- */
+
+/* on a checkerboard, so a transparent image's edges show. Clicking it shows it bigger. */
+.resource-image,
+.resource-image-large {
+  display: flex;
+  justify-content: center;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: repeating-conic-gradient(var(--surface) 0 25%, var(--bg) 0 50%) 0 0 / 1rem 1rem;
+}
+
+.resource-image {
+  cursor: zoom-in;
+}
+
+.resource-image:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+/* pixel art stays sharp when scaled up */
+.resource-image img,
+.resource-image-large img {
+  max-width: 100%;
+  image-rendering: pixelated;
+}
+
+.resource-image img {
+  max-height: 28rem;
+  object-fit: contain;
+}
+
+/* as wide as the image needs, up to the window */
+.resource-image-dialog {
+  width: auto;
+  max-width: 100%;
+}
+
+.resource-image-dialog > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.resource-image-large {
+  overflow: auto;
+}
+
+.resource-image-large img {
+  max-width: none;
+}
+
+/* ---- fonts ---- */
+
+/* a line each, kept whole: one too long for the card scrolls rather than wrapping */
+.resource-font {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  overflow-x: auto;
+}
+
+/* the font's own line height can be far from its letters' height, as a pixel font's often is */
+.resource-font p {
+  margin: 0;
+  line-height: 1.4;
+  white-space: pre;
+}
+
+/* ---- sounds and tracks ---- */
+
+.resource-audio {
+  width: 100%;
+}
+
+.resource-field {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.resource-field-label {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.resource-field input {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9375rem;
+}
+
+.resource-field input:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.resource-number {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.resource-number input {
+  flex: 1;
+}
+
+.resource-unit {
+  width: 1.5rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+/* ---- generators ---- */
+
+.resource-settings {
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.resource-settings th,
+.resource-settings td {
+  padding: 0.375rem 1.25rem 0.375rem 0;
+  text-align: left;
+}
+
+.resource-settings th {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+/* ---- narrower screens: the sidebar goes under, then the kinds go across the top ---- */
+
+@media (max-width: 1100px) {
+  .resource-columns {
+    grid-template-columns: 21rem minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .resource-page {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  .resource-kinds {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .resource-kinds h2 {
+    width: 100%;
+  }
+
+  .resource-columns {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .resource-side {
+    max-height: 24rem;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+}

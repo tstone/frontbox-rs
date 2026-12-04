@@ -358,6 +358,33 @@ pub struct ImageInfo {
   pub duration: f32,
 }
 
+/// Everything in the app's resources that the Resources tab lists, by kind, each sorted by name
+#[derive(Clone, serde::Serialize, TS)]
+pub struct ResourceListing {
+  pub scenes: Vec<ResourceEntry>,
+  pub images: Vec<ResourceEntry>,
+  pub fonts: Vec<ResourceEntry>,
+  /// Leaving out music, which is listed on its own
+  pub sounds: Vec<ResourceEntry>,
+  pub music: Vec<ResourceEntry>,
+  pub palettes: Vec<ResourceEntry>,
+  pub shape_generators: Vec<ResourceEntry>,
+  pub image_generators: Vec<ResourceEntry>,
+}
+
+/// One item in the app's resources. One that's neither built in nor from code is a file in the content folder.
+#[derive(Clone, serde::Serialize, TS)]
+pub struct ResourceEntry {
+  /// Its path in the content folder, or the name code added it by
+  pub name: String,
+  /// Frontbox comes with it, in the bundle every app adds
+  pub built_in: bool,
+  /// The app's own code added it, such as a generator, which can't be a file
+  pub from_code: bool,
+  /// For one built in or from code, a file at its path in the content folder is used in its place
+  pub replaced: bool,
+}
+
 /// A font a scene can use, so an editor can offer sizes it draws crisply at
 #[derive(Clone, serde::Serialize, TS)]
 pub struct FontInfo {
@@ -366,6 +393,8 @@ pub struct FontInfo {
   pub pixel_size: Option<f32>,
   /// For a pixel font, how many of its pixels tall its capital letters are
   pub cap_height: Option<f32>,
+  /// Where it came from, if that's known
+  pub credit: Option<crate::font_credits::FontCredit>,
 }
 
 /// A shape generator the app has added, which a scene's `External` shape can name, so an editor can offer it and a

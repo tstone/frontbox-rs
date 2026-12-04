@@ -9,6 +9,7 @@ mod display_system;
 mod warning_system;
 
 pub use bundle::{add_bundle, bundle_hint};
+pub use bundled_fonts::{FontCredit, font_credit};
 pub use display_definition::*;
 pub use display_device::*;
 pub use display_system::*;

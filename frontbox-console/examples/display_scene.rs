@@ -9,7 +9,7 @@
 //! `frontbox/128x32/points.scene`. The console's scene editor saves to that folder, so
 //! `--content frontbox-display/assets/scenes` edits the scenes frontbox comes with. With a Neuron's ports it runs on the
 //! machine, with no hardware defined, and opens the PIN2DMD. Without them it runs virtually, where the display is only
-//! shown in the console.
+//! shown in the console. Set `CONSOLE_PORT` to serve the console on another port, such as beside a running game.
 
 use std::io::Write;
 
@@ -55,7 +55,11 @@ async fn main() {
     let scene = Scene::open(app.resources(), &name)
       .unwrap_or_else(|err| panic!("Couldn't play {name}: {err}"));
 
-    let console = WebTracer::new();
+    // another port, for running beside a game that has 3000
+    let console = match std::env::var("CONSOLE_PORT").ok().and_then(|port| port.parse().ok()) {
+      Some(port) => WebTracer::new().port(port),
+      None => WebTracer::new(),
+    };
     app.system(SceneSystem::new());
     app.system(
       DisplaySystem::new().display(

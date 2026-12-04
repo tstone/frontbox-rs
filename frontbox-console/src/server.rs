@@ -10,18 +10,21 @@ use frontbox_gfx::scene::{GeneratorFrame, GeneratorSetting, ImageGenerator, Shap
 use frontbox_scene::{
   Fonts, GAME_PALETTE, ImageGenerators, Images, Palette, Palettes, Scenes, ShapeGenerators, Sounds,
 };
+use frontbox_sound::{Music, Track};
 use rust_embed::RustEmbed;
 use std::collections::HashSet;
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::console_hub::{ConsoleHub, Subscription};
+use crate::font_credits::{self, FontCredit};
 use crate::macro_player::PlayerInput;
 use crate::macros::{Macro, Macros};
 use crate::protocol::{
   ClientMessage, FontInfo, GeneratorHandleInfo, GeneratorSettingInfo, ImageGeneratorInfo,
-  ImageInfo, MacroInfo, PaletteInfo, PaletteList, SceneSource, ShapeGeneratorInfo,
+  ImageInfo, MacroInfo, PaletteInfo, PaletteList, ResourceEntry, ResourceListing, SceneSource,
+  ShapeGeneratorInfo,
 };
 use crate::scene_render::scene_file;
 
@@ -50,6 +53,10 @@ pub(crate) async fn serve(hub: ConsoleHub, addr: SocketAddr) {
     .route("/content/sounds", get(content_sounds))
     .route("/content/fonts", get(content_fonts))
     .route("/content/fonts/{*name}", get(content_font))
+    .route(
+      "/content/font-gallery",
+      axum::routing::post(add_font_from_gallery),
+    )
     .route("/content/shape-generators", get(content_shape_generators))
     .route("/content/image-generators", get(content_image_generators))
     .route("/content/sounds/{*name}", get(content_sound))
@@ -65,6 +72,16 @@ pub(crate) async fn serve(hub: ConsoleHub, addr: SocketAddr) {
     .route(
       "/content/palettes/{*name}",
       axum::routing::put(save_content_palette).delete(delete_content_palette),
+    )
+    .route("/content/resources", get(content_resources))
+    .route(
+      "/content/files/{kind}/{*name}",
+      axum::routing::delete(delete_content_file),
+    )
+    .route("/content/music/{*name}", get(content_music))
+    .route(
+      "/content/tracks/{*name}",
+      get(content_track).put(save_content_track),
     )
     .route("/content/macros", get(content_macros))
     .route(
@@ -319,10 +336,16 @@ async fn add_content_image(
   }
 }
 
-/// The name of every sound a scene can play: those in the content folder, and those the app's code added
+/// The name of every sound a scene can play: those in the content folder, and those the app's code added. Music is
+/// left out, as a track is never what a scene's sound is.
 async fn content_sounds(State(hub): State<ConsoleHub>) -> Response {
   let resources = hub.resources();
-  match tokio::task::spawn_blocking(move || resources.names::<Sounds>()).await {
+  let names = move || {
+    let mut names = resources.names::<Sounds>();
+    names.retain(|name| !is_music(name));
+    names
+  };
+  match tokio::task::spawn_blocking(names).await {
     Ok(names) => Json(names).into_response(),
     Err(err) => {
       log::error!(target: "frontbox::console", "Scanning the content folder stopped: {err}");
@@ -343,6 +366,7 @@ async fn content_fonts(State(hub): State<ConsoleHub>) -> Response {
         .and_then(|(font, size)| font.cap_height(size))
         .map(f32::round);
       FontInfo {
+        credit: FontCredit::of(&name, &resources),
         name,
         pixel_size,
         cap_height,
@@ -358,6 +382,20 @@ async fn content_fonts(State(hub): State<ConsoleHub>) -> Response {
     Ok(fonts) => Json(fonts).into_response(),
     Err(err) => {
       log::error!(target: "frontbox::console", "Scanning the content folder stopped: {err}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
+/// Adds a font from the BitFontMaker2 gallery, by its id or the link to its page in the body. The reply is the font's
+/// name, or to a failure, text for showing to whoever is adding it.
+async fn add_font_from_gallery(State(hub): State<ConsoleHub>, typed: String) -> Response {
+  let resources = hub.resources();
+  match tokio::task::spawn_blocking(move || font_credits::add_from_gallery(&typed, &resources)).await {
+    Ok(Ok(name)) => (StatusCode::CREATED, name).into_response(),
+    Ok(Err(text)) => (StatusCode::UNPROCESSABLE_ENTITY, text).into_response(),
+    Err(err) => {
+      log::error!(target: "frontbox::console", "Adding a font from the gallery stopped: {err}");
       StatusCode::INTERNAL_SERVER_ERROR.into_response()
     }
   }
@@ -391,6 +429,149 @@ async fn content_sound(Path(name): Path<String>, State(hub): State<ConsoleHub>) 
   };
   let mime = mime_guess::from_path(&name).first_or_octet_stream();
   ([(header::CONTENT_TYPE, mime.to_string())], bytes).into_response()
+}
+
+/// Everything the Resources tab lists, by kind
+async fn content_resources(State(hub): State<ConsoleHub>) -> Response {
+  let resources = hub.resources();
+  let listing = move || {
+    let mut sounds = entries::<Sounds>(&resources);
+    sounds.retain(|entry| !is_music(&entry.name));
+    ResourceListing {
+      scenes: entries::<Scenes>(&resources),
+      images: entries::<Images>(&resources),
+      fonts: entries::<Fonts>(&resources),
+      sounds,
+      music: entries::<Music>(&resources),
+      palettes: entries::<Palettes>(&resources),
+      shape_generators: entries::<ShapeGenerators>(&resources),
+      image_generators: entries::<ImageGenerators>(&resources),
+    }
+  };
+  match tokio::task::spawn_blocking(listing).await {
+    Ok(listing) => Json(listing).into_response(),
+    Err(err) => {
+      log::error!(target: "frontbox::console", "Scanning the content folder stopped: {err}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
+/// Each of a resource's items, saying which frontbox comes with, which the app's code added, and which of those a file
+/// in the content folder replaces
+fn entries<R: Resource>(resources: &Resources) -> Vec<ResourceEntry> {
+  let added: HashSet<&str> = resources.added::<R>().map(|(name, _)| name).collect();
+  let bundled: HashSet<&str> = bundle().added::<R>().map(|(name, _)| name).collect();
+  resources
+    .names::<R>()
+    .into_iter()
+    .map(|name| {
+      let is_added = added.contains(name.as_str());
+      let built_in = is_added && bundled.contains(name.as_str());
+      let replaced = is_added && matches!(resources.find::<R>(&name), Ok(Found::File(_)));
+      ResourceEntry {
+        name,
+        built_in,
+        from_code: is_added && !built_in,
+        replaced,
+      }
+    })
+    .collect()
+}
+
+/// What frontbox comes with, as an app adds it, to tell it apart from what the app's own code adds
+fn bundle() -> &'static Resources {
+  static BUNDLE: OnceLock<Resources> = OnceLock::new();
+  BUNDLE.get_or_init(|| {
+    let mut bundle = Resources::without_folder();
+    frontbox_display::add_bundle(&mut bundle);
+    bundle
+  })
+}
+
+/// Deletes a file from the content folder, of a kind in the Resources tab's listing: an image, font, sound, music track
+/// (with its settings), or palette. What's built in or from code isn't a file and stays, so deleting a file that
+/// replaces one brings it back. The reply to a failure is text for showing to whoever is deleting it.
+async fn delete_content_file(
+  Path((kind, name)): Path<(String, String)>,
+  State(hub): State<ConsoleHub>,
+) -> Response {
+  let resources = hub.resources();
+  let delete: fn(&Resources, &str) -> Result<(), ResourceError> = match kind.as_str() {
+    "images" => |resources, name| resources.delete::<Images>(name),
+    "fonts" => |resources, name| {
+      resources.delete::<Fonts>(name)?;
+      font_credits::delete_credit(name, resources)
+    },
+    "sounds" if !is_music(&name) => |resources, name| resources.delete::<Sounds>(name),
+    "palettes" => |resources, name| resources.delete::<Palettes>(name),
+    "music" => |resources, name| {
+      resources.delete::<Music>(name)?;
+      Track::default().write_for(name, resources)
+    },
+    _ => return StatusCode::NOT_FOUND.into_response(),
+  };
+  match tokio::task::spawn_blocking(move || delete(&resources, &name)).await {
+    Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+    Ok(Err(err)) => resources_failure(err),
+    Err(err) => {
+      log::error!(target: "frontbox::console", "Deleting a file stopped: {err}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
+/// Whether a sound's name is in the music folder, which makes it a music track
+fn is_music(name: &str) -> bool {
+  name
+    .strip_prefix(Music::FOLDER)
+    .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// A music track's audio: its file in the content folder, read from disk on each request, or else the one code added
+async fn content_music(Path(name): Path<String>, State(hub): State<ConsoleHub>) -> Response {
+  let bytes = match hub.resources().find::<Music>(&name) {
+    Ok(Found::File(path)) => match tokio::fs::read(&path).await {
+      Ok(bytes) => bytes,
+      Err(_) => return StatusCode::NOT_FOUND.into_response(),
+    },
+    Ok(Found::Added(bytes)) => bytes.to_vec(),
+    Err(_) => return StatusCode::NOT_FOUND.into_response(),
+  };
+  let mime = mime_guess::from_path(&name).first_or_octet_stream();
+  ([(header::CONTENT_TYPE, mime.to_string())], bytes).into_response()
+}
+
+/// A music track's settings, which have nothing in them for one without any
+async fn content_track(Path(name): Path<String>, State(hub): State<ConsoleHub>) -> Response {
+  let resources = hub.resources();
+  if resources.path::<Music>(&name).is_err() {
+    return StatusCode::NOT_FOUND.into_response();
+  }
+  match tokio::task::spawn_blocking(move || Track::of(&name, &resources)).await {
+    Ok(track) => Json(Track::clone(&track)).into_response(),
+    Err(err) => {
+      log::error!(target: "frontbox::console", "Reading a track's settings stopped: {err}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
+/// Writes a music track's settings. The reply to a failure is text for showing to whoever is saving them.
+async fn save_content_track(
+  Path(name): Path<String>,
+  State(hub): State<ConsoleHub>,
+  Json(track): Json<Track>,
+) -> Response {
+  let resources = hub.resources();
+  match tokio::task::spawn_blocking(move || track.write_for(&name, &resources)).await {
+    Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+    Ok(Err(err)) => resources_failure(err),
+    Err(err) => {
+      log::error!(target: "frontbox::console", "Saving a track's settings stopped: {err}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
 }
 
 /// The shape generators the app has added, by name. They're the app's code, so there are none in the content folder.

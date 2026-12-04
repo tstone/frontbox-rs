@@ -39,6 +39,7 @@ impl Resource for Music {
 ///   crossfade: 0.75,
 /// )
 /// ```
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(optional_fields))]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields, rename = "Track")]
 pub struct Track {

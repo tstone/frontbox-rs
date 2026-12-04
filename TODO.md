@@ -1,7 +1,11 @@
 - Console: a graph of which systems need which (`System::requires`, from `SystemDependenciesChecked`)
 - `System::requires` on the systems that draw with scenes (they need `SceneSystem`) and the rest not listing theirs yet
 - Some kind of process (+dependency?) view for run loop
+- Also improve state view or have a dedicated state view (maybe "Systems" + "Events" becomes a "Status" menu/drop down that has Systems, Events, States)
+- Events should have a timeline at the top
+- Implement proper downsampling of larger images for rendering on the DMD or at lower resolution displays (this is maybe some kind of "Adjust" (should be renamed "Filter"?) that applies a proper processing pipeline)
 - MCP that works off the Tracer interface (or Tracer evolves)
+- Can the console know the current scenes playing and have a single click to jump into editing them
 - Scenes: Feels like there needs to be game-wide variables (global)
 - FreePlay becomes the "you passed this score threshold and earn a game"/knocker hit
 - MatchSystem that plays a scene, with a builder for its name (as `AttractSystem` has). Its bundled scene (`frontbox/128x32/match.scene`) reads `match`, and `player_1` to `player_4` (each score's last two digits); the numbers cycling before the match lands are keyframes in the scene.
@@ -9,18 +13,17 @@
 - Config overrides that last for the duration of a game (e.g. tournament mode)
 - Revisit SwitchCombo system. Holding a button should be a thing, and why is there 'quit_game_combo"
 - `MusicSystem`: holds the current track. Systems request a track with a priority (`request(ctx.id(), track, priority, ctx)`, `release(ctx.id(), ctx)`), and the highest request plays, falling back to the next when it's released. Takes over what lotko's `ModeManager::crossfade_music` does by hand, and pausing while the operator menu has the game. `SoundSystem` stays the player under it.
-- Console: the Scenes tab becomes a Resources tab. It lists the app's resources by kind, and opens the one selected in that kind's preview or editor: scenes in the scene editor, music tracks in a track editor, palettes in the palette editor (moved from Color), and images, fonts, and sounds in a preview (show it, a font's letters, play it).
-  - Kinds: scenes, images, fonts, sounds, music, palettes. Shape and image generators are listed by name (and the settings each takes), to show the framework knows them; they're code, so there's nothing to open. Macros stay in the Machine tab.
-  - What a crate adds (`frontbox/fonts/DMDSmall.ttf`) is shown tagged as built in and read-only, and as replaced when a file at its path is in the content folder. Nice to have: copy one to a name of your own to change it.
-  - Track editor: a track's settings (`Track::of`, `Track::write_for`): title, artist, BPM, first beat, loop points, gain, crossfade, with the loop points and first beat marked on its waveform (as the scene timeline draws sounds'). Auditioning needs the machine to play a track from a time, as `SoundPreviewRequested` plays a sound, so a loop's seam can be heard from just before its end.
-  - The console doesn't depend on `frontbox-sound`, so it can't name `Music`: depend on it, or have resources describe themselves (name, folder, extensions, how to preview) so the console lists what an app has. Today each kind has its own endpoints in `server.rs`.
+- Console, Resources tab (a first draft is in; `tabs/resources`, `/content/resources`). What's left:
+  - Built in: copy one to a name of your own to change it. Rename for more than scenes; add images, fonts, sounds, and music as images can be added.
+  - Track editor: the loop points and first beat marked on the track's waveform (as the scene timeline draws sounds'), and dragged there. "Hear the loop" plays in the browser with no gap; hearing a loop's crossfade needs the machine to play a track from a time, as `SoundPreviewRequested` plays a sound.
+  - A track file that can't be read shows as having no settings; say why instead, from what `Track::of` logs.
+  - The console now depends on `frontbox-sound` to name `Music`. Resources describing themselves (name, folder, extensions, how to preview) would let it list whatever an app has, and replace each kind's own endpoints in `server.rs`.
 - `JukeboxSystem`: a `MenuProgram` that lists every music track (`Resources::names::<Music>()`) and plays one at a time, holding `MachineProgram`. Shows each one's title and artist from its `Track` file, or its file name without one. Publishes `Jukebox(Option<JukeboxView>)`, drawn by `JukeboxScreenSystem`.
 - Scene clips, for a character or object that animates on its own. A clip is a named range of a scene's timeline with its own cycle (loop or once) and an optional next clip. A scene drawn inside another (a `Scene` fill) has its clip chosen by one of the outer scene's variables, and the clip's clock starts when it's chosen; that start time is playback state, kept in `Playback`. A character is then a scene with clips (`idle`, `walk`, `cheer`), and the game sets one variable.
 - Scene clips: import an Aseprite export (sheet plus JSON tags) as a scene with a clip for each tag, using its frame durations.
 - Scene editor: objects. A library of scenes to place inside the open one, double-click to edit one in place, and a clip picker on each one placed.
 - Scene transitions (cut, cross-fade, wipe, push) between two playbacks. A `Scene` fill draws one scene inside another, so a transition is a scene with two of them.
 - Menu: ease left/right between sections (a scene transition, see above)
-- Console: the sound picker lists the music folder's tracks too, as `Sounds` takes any audio file in the content folder. Leave `music/` out of it, or say what each is.
 - Proper BPM sync between music+scenes: a playback clock that follows music. A track's `bpm` and `first_beat` are in its `Track` file.
 - Revisit if `Synchronize` event still makes sense or not 
 - Console: a clip's sounds follow their volume while they play. A `ClipSound` has one volume, read at its start, and the editor plays it on the machine with `PlaySound`, so a fade is only heard in the machine preview. The clip could carry each sound's volume at each of its frames.

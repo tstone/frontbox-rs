@@ -14,8 +14,9 @@ export type SoundLayer = { name?: string,
  */
 sound: string, 
 /**
- * How loud it plays: 1.0 is as recorded, 0.0 silent, and above 1.0 louder. It's read when the sound starts, at the
- * scene's time then, and holds while it plays, so a variable or a pick at random sets each play's volume.
+ * How loud it plays: 1.0 is as recorded, 0.0 silent, and above 1.0 louder. It's read when the sound starts, and
+ * then follows the scene's clock while the sound plays, a tick at a time. A sound that plays on past its cycle
+ * follows the next cycle's.
  */
 volume?: Prop<number>, 
 /**

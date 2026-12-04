@@ -14,6 +14,10 @@ tokio = { version = "1.53.1", features = ["macros", "rt", "sync", "time"] }
 ron = "0.12.3"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
+ts-rs = { version = "12.0.1", optional = true }
+
+[features]
+ts = ["dep:ts-rs"]
 
 [dev-dependencies]
 frontbox-core = { path = "../frontbox-core", features = ["testing"] }
