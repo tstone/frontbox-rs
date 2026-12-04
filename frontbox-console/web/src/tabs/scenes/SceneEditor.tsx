@@ -936,7 +936,7 @@ export default function SceneEditor(props: {
         <RegionVisibilityContext.Provider value={regionVisibility}>
         <ShapePosesContext.Provider value={shapePoses}>
         <div class="scene-editor" ref={root}>
-        <HeaderTakeover tab="scenes">
+        <HeaderTakeover tab="resources">
           <div class="scene-file-header">
             <button type="button" class="scene-button" onClick={close}>
               ← Scenes

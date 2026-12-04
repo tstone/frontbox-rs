@@ -1,10 +1,66 @@
 {
+    "version": "2.0.0",
     "tasks": [
         {
             "label": "Shutdown SBC",
             "type": "shell",
             "command": "sudo shutdown now",
             "problemMatcher": []
+        },
+        // Updating pinball1 to the latest code, with lotko-homebrew/scripts/update.sh (see there). Each runs the copy in
+        // the lotko-homebrew beside this repo, through Git Bash.
+        {
+            "label": "pinball1: test this branch",
+            "detail": "Switch the machine's frontbox to the branch checked out here, build, and start the game",
+            "type": "process",
+            "command": "C:/Program Files/Git/bin/bash.exe",
+            "args": ["../lotko-homebrew/scripts/remote-update.sh", "--this-branch", "--start"],
+            "problemMatcher": [],
+            "presentation": { "panel": "dedicated", "clear": true }
+        },
+        {
+            "label": "pinball1: update",
+            "detail": "Pull the latest on the branches the machine is on, and build",
+            "type": "process",
+            "command": "C:/Program Files/Git/bin/bash.exe",
+            "args": ["../lotko-homebrew/scripts/remote-update.sh", "--start"],
+            "problemMatcher": [],
+            "presentation": { "panel": "dedicated", "clear": true }
+        },
+        {
+            "label": "pinball1: switch frontbox branch…",
+            "detail": "Switch the machine's frontbox to a branch you name, build, and start the game",
+            "type": "process",
+            "command": "C:/Program Files/Git/bin/bash.exe",
+            "args": ["../lotko-homebrew/scripts/remote-update.sh", "${input:frontboxBranch}", "--start"],
+            "problemMatcher": [],
+            "presentation": { "panel": "dedicated", "clear": true }
+        },
+        {
+            "label": "pinball1: status",
+            "detail": "What the machine has checked out, and what's new on GitHub",
+            "type": "process",
+            "command": "C:/Program Files/Git/bin/bash.exe",
+            "args": ["../lotko-homebrew/scripts/remote-update.sh", "--status"],
+            "problemMatcher": [],
+            "presentation": { "panel": "dedicated", "clear": true }
+        },
+        {
+            "label": "pinball1: game log",
+            "detail": "Follow the game's log on the machine",
+            "type": "process",
+            "command": "ssh",
+            "args": ["pinball1", "journalctl", "-u", "lotko", "-f", "-n", "50"],
+            "problemMatcher": [],
+            "presentation": { "panel": "dedicated" }
+        }
+    ],
+    "inputs": [
+        {
+            "id": "frontboxBranch",
+            "type": "promptString",
+            "description": "The frontbox-rs branch for the machine to build (main to go back)",
+            "default": "main"
         }
     ]
 }

@@ -66,6 +66,17 @@ impl SoundSystem {
     }
   }
 
+  /// A system as if spawned on `resources`, with the manager's end of its channel to see what it's asked for
+  #[cfg(test)]
+  pub(crate) fn spawned_for_test(
+    resources: Arc<Resources>,
+  ) -> (Self, mpsc::UnboundedReceiver<SoundManagerMessage>) {
+    let mut sound = Self::new("test");
+    let (rx, _) = sound.manager_channels.take().unwrap();
+    sound.resources = resources;
+    (sound, rx)
+  }
+
   pub fn preload(&mut self, name: impl Into<SoundKey>, path: impl AsRef<Path>) {
     let _ = self
       .tx
@@ -117,6 +128,9 @@ impl SoundSystem {
   /// other music replaces it, looping and turned up or down as its [`Track`] file says. `crossfade` is how long it
   /// takes to fade in from music already playing, and how long each loop crossfades into the next, unless its track file
   /// gives its own. With no crossfade, it loops with no gap.
+  ///
+  /// A game asks [`MusicSystem`](crate::MusicSystem) for music rather than calling this, as it calls this itself and
+  /// expects to be the only one that does.
   pub fn play_music(&mut self, name: &str, crossfade: Duration) {
     if self.manager_channels.is_some() {
       // the app's resources aren't known until it spawns

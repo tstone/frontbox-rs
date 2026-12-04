@@ -31,10 +31,10 @@
 //! - Tracks are the app's [`Music`]: files in the content folder's `music` folder, named by their path
 //!   (`music/track1.mp3`). The folder can be a link to music kept elsewhere, such as out of the game's repository
 //! - Loaded from disk into memory when played
-//! - Can only play one at a time
-//! - Overlapping requests overwrite previous track
-//! - Loops until stopped or replaced
-//! - Can crossfade into each other, and into itself on each loop
+//! - One plays at a time, looping until it's stopped or replaced, crossfading into the next and into itself on each
+//!   loop
+//! - [`MusicSystem`] decides which: systems ask for a track with a [`MusicPriority`] and the highest one plays, so a
+//!   mode's music sits over a turn's and comes back when the mode releases it. What's playing is [`NowPlaying`].
 //!
 //! ```rust
 //! # use frontbox_core::prelude::*;
@@ -48,21 +48,27 @@
 //!
 //! sound_system.play_sfx("name");
 //! sound_system.play_callout("multiball");
-//! sound_system.play_music("music/track1.mp3", Duration::ZERO);
-//! // crossfade into the next track
-//! sound_system.play_music("music/track2.mp3", Duration::from_secs(2));
+//! drop(sound_system);
+//!
+//! ctx.request_music("music/track1.mp3", MusicPriority::BASE);
+//! // crossfades into this until it's released
+//! ctx.request_music("music/track2.mp3", MusicPriority::MODE);
 //! # }
 //! ```
 
 mod callout;
 pub mod configs;
 mod music;
+mod music_system;
+mod music_system_ext;
 mod sound_manager;
 mod sound_system;
 mod sound_system_ext;
 
 pub use callout::CalloutRequest;
 pub use music::{Music, Track};
+pub use music_system::*;
+pub use music_system_ext::*;
 pub use sound_system::*;
 pub use sound_system_ext::*;
 

@@ -1,7 +1,7 @@
 - Console: a graph of which systems need which (`System::requires`, from `SystemDependenciesChecked`)
 - `System::requires` on the systems that draw with scenes (they need `SceneSystem`) and the rest not listing theirs yet
 - Some kind of process (+dependency?) view for run loop
-- Also improve state view or have a dedicated state view (maybe "Systems" + "Events" becomes a "Status" menu/drop down that has Systems, Events, States)
+- Also improve state view or have a dedicated state view (maybe "Systems" + "Events" becomes a "Status" menu/drop down that has Systems, Events, States, Slots)
 - Events should have a timeline at the top
 - Implement proper downsampling of larger images for rendering on the DMD or at lower resolution displays (this is maybe some kind of "Adjust" (should be renamed "Filter"?) that applies a proper processing pipeline)
 - MCP that works off the Tracer interface (or Tracer evolves)
@@ -12,13 +12,12 @@
 - RandSystem (interface) that manages seed per game.
 - Config overrides that last for the duration of a game (e.g. tournament mode)
 - Revisit SwitchCombo system. Holding a button should be a thing, and why is there 'quit_game_combo"
-- `MusicSystem`: holds the current track. Systems request a track with a priority (`request(ctx.id(), track, priority, ctx)`, `release(ctx.id(), ctx)`), and the highest request plays, falling back to the next when it's released. Takes over what lotko's `ModeManager::crossfade_music` does by hand, and pausing while the operator menu has the game. `SoundSystem` stays the player under it.
 - Console, Resources tab (a first draft is in; `tabs/resources`, `/content/resources`). What's left:
   - Built in: copy one to a name of your own to change it. Rename for more than scenes; add images, fonts, sounds, and music as images can be added.
   - Track editor: the loop points and first beat marked on the track's waveform (as the scene timeline draws sounds'), and dragged there. "Hear the loop" plays in the browser with no gap; hearing a loop's crossfade needs the machine to play a track from a time, as `SoundPreviewRequested` plays a sound.
   - A track file that can't be read shows as having no settings; say why instead, from what `Track::of` logs.
   - The console now depends on `frontbox-sound` to name `Music`. Resources describing themselves (name, folder, extensions, how to preview) would let it list whatever an app has, and replace each kind's own endpoints in `server.rs`.
-- `JukeboxSystem`: a `MenuProgram` that lists every music track (`Resources::names::<Music>()`) and plays one at a time, holding `MachineProgram`. Shows each one's title and artist from its `Track` file, or its file name without one. Publishes `Jukebox(Option<JukeboxView>)`, drawn by `JukeboxScreenSystem`.
+- `JukeboxSystem`: a `MenuProgram` that lists every music track (`Resources::names::<Music>()`) and plays one at a time, holding `MachineProgram` and asking `MusicSystem` for it at `MusicPriority::OVERRIDE` (the game's music comes back on its own when it's released). Shows each one's title and artist from its `Track` file, or its file name without one. Publishes `Jukebox(Option<JukeboxView>)`, drawn by `JukeboxScreenSystem`.
 - Scene clips, for a character or object that animates on its own. A clip is a named range of a scene's timeline with its own cycle (loop or once) and an optional next clip. A scene drawn inside another (a `Scene` fill) has its clip chosen by one of the outer scene's variables, and the clip's clock starts when it's chosen; that start time is playback state, kept in `Playback`. A character is then a scene with clips (`idle`, `walk`, `cheer`), and the game sets one variable.
 - Scene clips: import an Aseprite export (sheet plus JSON tags) as a scene with a clip for each tag, using its frame durations.
 - Scene editor: objects. A library of scenes to place inside the open one, double-click to edit one in place, and a clip picker on each one placed.
