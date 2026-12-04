@@ -42,6 +42,7 @@ pub struct SystemContext<'a> {
   pub timers: ContextTimers<'a>,
   pub routines: ContextRoutines<'a>,
   pub states: ContextStates<'a>,
+  pub slots: ContextSlots<'a>,
   pub drivers: ContextDrivers<'a>,
   pub switches: ContextSwitches<'a>,
   pub lights: ContextLights<'a>,
@@ -62,6 +63,7 @@ impl<'a> SystemContext<'a> {
       timers: ContextTimers::new(handle, ctx),
       routines: ContextRoutines::for_system(handle, ctx),
       states: ContextStates::new(handle, ctx),
+      slots: ContextSlots::new(handle, ctx),
       drivers: ctx.drivers,
       switches: ctx.switches,
       lights: ctx.lights,
@@ -120,6 +122,16 @@ impl<'a> SystemContext<'a> {
         log::warn!(target: "frontbox::systems", "System {} reported a status that can't be serialized: {e}", self.id())
       }
     }
+  }
+
+  /// Each system that needs others, and what was found for each from where it is. See [`System::requires`].
+  pub(crate) fn check_dependencies(&self) -> Vec<CheckedSystem> {
+    self.ctx.check_dependencies()
+  }
+
+  /// Send something to tracers only
+  pub(crate) fn trace(&self, event: TraceEvent) {
+    self.ctx.trace(event);
   }
 
   /// Whether a tracer is attached, so a reported status would be seen

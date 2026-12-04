@@ -1,9 +1,9 @@
 /// The framework's screens, by the name a file in a game's content folder replaces each under. Each is in a folder for
 /// the size of display it's made for.
-const SCENES: [(&str, &str); 22] = [
+const SCENES: [(&str, &str); 24] = [
   (
-    "frontbox/128x32/activity_menu.scene",
-    include_str!("../assets/scenes/frontbox/128x32/activity_menu.scene"),
+    "frontbox/128x32/program_menu.scene",
+    include_str!("../assets/scenes/frontbox/128x32/program_menu.scene"),
   ),
   (
     "frontbox/128x32/attract/last_score.scene",
@@ -34,6 +34,10 @@ const SCENES: [(&str, &str); 22] = [
     include_str!("../assets/scenes/frontbox/128x32/menu/confirm.scene"),
   ),
   (
+    "frontbox/128x32/menu/door_open.scene",
+    include_str!("../assets/scenes/frontbox/128x32/menu/door_open.scene"),
+  ),
+  (
     "frontbox/128x32/menu/edit.scene",
     include_str!("../assets/scenes/frontbox/128x32/menu/edit.scene"),
   ),
@@ -50,8 +54,8 @@ const SCENES: [(&str, &str); 22] = [
     include_str!("../assets/scenes/frontbox/128x32/menu/row.scene"),
   ),
   (
-    "frontbox/128x32/menu/selection.scene",
-    include_str!("../assets/scenes/frontbox/128x32/menu/selection.scene"),
+    "frontbox/128x32/menu/highlight.scene",
+    include_str!("../assets/scenes/frontbox/128x32/menu/highlight.scene"),
   ),
   (
     "frontbox/128x32/player_transition.scene",
@@ -62,12 +66,16 @@ const SCENES: [(&str, &str); 22] = [
     include_str!("../assets/scenes/frontbox/128x32/points.scene"),
   ),
   (
+    "frontbox/128x32/switch_test.scene",
+    include_str!("../assets/scenes/frontbox/128x32/switch_test.scene"),
+  ),
+  (
     "frontbox/128x32/warning.scene",
     include_str!("../assets/scenes/frontbox/128x32/warning.scene"),
   ),
   (
-    "frontbox/moments/activity_chosen.scene",
-    include_str!("../assets/scenes/frontbox/moments/activity_chosen.scene"),
+    "frontbox/moments/program_chosen.scene",
+    include_str!("../assets/scenes/frontbox/moments/program_chosen.scene"),
   ),
   (
     "frontbox/moments/menu_closed.scene",

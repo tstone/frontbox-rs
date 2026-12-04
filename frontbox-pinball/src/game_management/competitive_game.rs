@@ -6,6 +6,10 @@ use crate::*;
 /// The game type registered unless `game_types` names others
 pub const STANDARD_GAME_TYPE: &str = "Standard";
 
+/// How long the music takes to fade out when the game pauses
+#[cfg(feature = "sound")]
+const MUSIC_PAUSE_FADE: Duration = Duration::from_millis(300);
+
 static PLAYER_GROUP_NAMES: [&str; 6] = [
   "player1", "player2", "player3", "player4", "player5", "player6",
 ];
@@ -50,7 +54,7 @@ static TEAM_GROUP_NAMES: [&str; 6] = ["team1", "team2", "team3", "team4", "team5
 /// anyone else hears it, so systems that only run outside a game hear it too.
 ///
 /// ## Game types
-/// It registers the game types it runs to `MachineCoordinator`, which starts a game by adding the first player:
+/// It registers the game types it runs to `GameSelectSystem`, which starts a game by adding the first player:
 /// "Standard" unless `game_types` names others.
 ///
 /// ## States
@@ -60,7 +64,7 @@ static TEAM_GROUP_NAMES: [&str; 6] = ["team1", "team2", "team3", "team4", "team5
 /// - `TurnPhase` - Set by its `TurnSystem`: the current turn's Starting, Active, and Ending.
 ///
 /// ## Requires
-/// - A `MachineCoordinator` and a `BallManager` at the root
+/// - A `GameSelectSystem` and a `BallManager` at the root
 pub struct CompetitiveGame {
   /// What each team gets a copy of, in a group of its own
   team_template: Vec<ChildSystemContainer>,
@@ -69,7 +73,7 @@ pub struct CompetitiveGame {
   max_players: u8,
   /// Handed to the `TurnSystem` as it's spawned
   ball_in_play_switches: SwitchQ,
-  /// The game types this runs, registered to the coordinator
+  /// The game types this runs, registered to `GameSelectSystem`
   game_types: Vec<GameType>,
   /// The points given in place of an extra ball past the limit. `None` gives nothing.
   extra_ball_points: Option<&'static Config<u32>>,
@@ -126,7 +130,7 @@ impl CompetitiveGame {
     self
   }
 
-  /// The game types this runs, in place of "Standard": a name, or a `GameType` for one with teams. The coordinator
+  /// The game types this runs, in place of "Standard": a name, or a `GameType` for one with teams. `GameSelectSystem`
   /// selects one by name, and its default must be among them.
   ///
   /// ```rust,ignore
@@ -187,11 +191,12 @@ impl CompetitiveGame {
     let sys_ctx = ctx.for_system(self.handle);
     log::info!(target: "frontbox::game_manager", "Starting game with max players: {}", self.max_players);
     // the game type selected for this game says how its players are dealt into teams
-    let selected = sys_ctx.states.get::<MachineActivity>().selected;
+    let SelectedGameType(selected) = sys_ctx.states.get::<SelectedGameType>();
     let layout = self
       .game_type(selected)
       .map_or(TeamLayout::Separate, GameType::layout);
     self.session = Some(GameSession::new(self.max_players, layout));
+    self.publish_session(ctx);
     self.set_game_phase(GamePhase::Starting, ctx);
 
     ctx.metrics.begin_game();
@@ -245,6 +250,13 @@ impl CompetitiveGame {
     ctx.for_system(self.handle).states.set(game_phase);
   }
 
+  /// Sets the [`GameSession`] state to the game's session, or an empty one with no game. Called after anything that
+  /// changes it.
+  fn publish_session(&self, ctx: &ServiceContext) {
+    let session = self.session.clone().unwrap_or_default();
+    ctx.for_system(self.handle).states.set(session);
+  }
+
   fn is_game_started(&self) -> bool {
     self.session.is_some()
   }
@@ -268,6 +280,7 @@ impl CompetitiveGame {
     let player = session.current_player();
     if session.use_extra_ball(player) {
       let remaining = session.extra_balls(player);
+      self.publish_session(ctx);
       log::info!(target: "frontbox::game_manager", "Using an extra ball, {} unused", remaining);
       ctx.metrics.inc(&metrics::EXTRA_BALLS);
       ctx.metrics.flush();
@@ -286,9 +299,11 @@ impl CompetitiveGame {
     let session = self.session.as_mut().unwrap();
     session.increment_current_player_turn();
     session.advance_turn();
+    let (player, turn) = (session.current_player(), session.current_player_turn());
+    self.publish_session(ctx);
 
     // Verify we haven't gone over the turn limit
-    if session.current_player_turn() >= max_turn_count {
+    if turn >= max_turn_count {
       self.start_game_ending(GameEndReason::Completed, ctx);
       return;
     }
@@ -296,8 +311,8 @@ impl CompetitiveGame {
     log::info!(
       target: "frontbox::game_manager",
       "Advancing turn (player: {}, turn: {})",
-      session.current_player(),
-      session.current_player_turn()
+      player,
+      turn
     );
 
     self.start_turn(TurnStartReason::Ordered, ctx);
@@ -323,7 +338,7 @@ impl CompetitiveGame {
       .start(GameEnding { scores, reason });
   }
 
-  /// `GameEnding` completed: the game is over. The coordinator waits for any balls still in play.
+  /// `GameEnding` completed: the game is over. `GameSelectSystem` waits for any balls still in play.
   fn end_game(&mut self, ctx: &ServiceContext) {
     log::info!(target: "frontbox::game_manager", "Game ended");
     let sys_ctx = &ctx.for_system(self.handle);
@@ -332,11 +347,15 @@ impl CompetitiveGame {
       sys_ctx.systems.despawn(group);
     }
     self.session = None;
-    sys_ctx.systems.with::<ScoreSystem, _>(ScoreSystem::reset);
+    self.publish_session(ctx);
+    sys_ctx
+      .systems
+      .with::<ScoreSystem, _>(|score| score.reset(ctx));
     self.set_game_phase(GamePhase::None, ctx);
     sys_ctx
       .systems
       .with::<TurnSystem, _>(|turns| turns.clear(ctx));
+    sys_ctx.slots.release::<MachineProgram>();
   }
 
   /// Each player's score, in player order: their team's
@@ -361,12 +380,22 @@ impl CompetitiveGame {
 }
 
 impl System for CompetitiveGame {
+  fn requires(requires: &mut Requires<Self>) {
+    requires.system::<ScoreSystem>();
+  }
+
   fn description() -> Option<&'static str> {
     Some("Runs a game where players take turns, each with their own score and balls")
   }
 
   fn provides(provides: &mut Provides<Self>) {
     provides.add::<dyn GameManager>(|s| s);
+  }
+
+  /// A game stops, with its turns and players, while something else (the operator menu) has taken the
+  /// `MachineProgram` slot from it, and picks up again when it's given back
+  fn is_active(&self, ctx: &SystemContext) -> bool {
+    !self.is_game_started() || ctx.slots.holds::<MachineProgram>()
   }
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
@@ -376,12 +405,22 @@ impl System for CompetitiveGame {
       .spawn(TurnSystem::new(self.ball_in_play_switches.clone()));
     // public, as systems all over the app score
     ctx.systems.spawn_public(ScoreSystem::new());
-    for game_type in &self.game_types {
-      let activity = Activity::Game(game_type.name);
-      match game_type.description {
-        Some(description) => ctx.register_activity_with_description(activity, description),
-        None => ctx.register_activity(activity),
-      }
+  }
+
+  fn on_deactivate(&mut self, ctx: &SystemContext) {
+    // only a started game goes inactive, when the slot is taken from it
+    ctx.states.set(GamePhase::Paused);
+    #[cfg(feature = "sound")]
+    if let Some(mut sound) = ctx.systems.get::<frontbox_sound::SoundSystem>() {
+      sound.pause_music(MUSIC_PAUSE_FADE);
+    }
+  }
+
+  fn on_reactivate(&mut self, ctx: &SystemContext) {
+    ctx.states.set(self.game_phase);
+    #[cfg(feature = "sound")]
+    if let Some(mut sound) = ctx.systems.get::<frontbox_sound::SoundSystem>() {
+      sound.resume_music();
     }
   }
 
@@ -402,7 +441,8 @@ impl System for CompetitiveGame {
           self.advance_turn(ctx.into());
         }
       }
-      GamePhase::None => {}
+      // `Paused` is only published, never kept: the game hears no events while paused
+      GamePhase::None | GamePhase::Paused => {}
     }
   }
 }
@@ -415,6 +455,11 @@ impl GameManager for CompetitiveGame {
       return false;
     }
     if !self.is_game_started() {
+      // the game is what the machine is doing until it's over
+      if let Err(held) = ctx.for_system(self.handle).slots.claim::<MachineProgram>() {
+        log::warn!(target: "frontbox::game_manager", "{} is running, so no game can start", held.holder.name);
+        return false;
+      }
       self.start_game(ctx);
     }
 
@@ -434,6 +479,7 @@ impl GameManager for CompetitiveGame {
 
     let (team_count, player_count) = (session.team_count(), session.player_count());
     let team = session.player(player).map_or(0, |p| p.team);
+    self.publish_session(ctx);
 
     // each group is only active during its players' turns
     let svc_ctx = ctx.for_system(self.handle);
@@ -460,7 +506,7 @@ impl GameManager for CompetitiveGame {
     self.player_groups.push(player_group);
     svc_ctx
       .systems
-      .with::<ScoreSystem, _>(|score| score.set_team_count(team_count));
+      .with::<ScoreSystem, _>(|score| score.set_team_count(team_count, ctx));
     svc_ctx.emit(PlayerAdded {
       player,
       team,
@@ -545,6 +591,10 @@ impl GameManager for CompetitiveGame {
     self.team_groups.get(team as usize).copied()
   }
 
+  fn game_types(&self) -> &[GameType] {
+    &self.game_types
+  }
+
   fn team_layout(&self, game_type: &str) -> Option<Vec<u8>> {
     let layout = self.game_type(game_type)?.layout();
     Some(
@@ -587,6 +637,7 @@ impl GameManager for CompetitiveGame {
 
     session.grant_extra_ball(player);
     let count = session.extra_balls(player);
+    self.publish_session(ctx);
     log::info!(target: "frontbox::game_manager", "Extra ball granted, {} unused", count);
     ctx
       .for_system(self.handle)
@@ -595,14 +646,15 @@ impl GameManager for CompetitiveGame {
   }
 }
 
-/// A game type a `CompetitiveGame` runs: its name, as the coordinator and the menu know it, how its players are dealt
+/// A game type a `CompetitiveGame` runs: its name, as `GameSelectSystem` and the menu know it, how its players are dealt
 /// into teams, and a line about it for the menu. A name alone (`"Standard".into()`) is one where everyone plays for
 /// themselves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GameType {
   pub name: &'static str,
   layout: TeamLayout,
-  description: Option<&'static str>,
+  /// A line about it for the menu to show under its name
+  pub description: Option<&'static str>,
 }
 
 impl GameType {

@@ -1,6 +1,6 @@
 use frontbox_core::prelude::*;
 
-use crate::PointsAdded;
+use crate::{PointsAdded, Scores};
 
 /// Keeps each team's score, and what its points are multiplied by. A game manager spawns it as its public child
 /// (`ctx.systems.spawn_public`), so every system finds it, and tells it how many teams there are, which one is up, and when a turn is tilted. It knows nothing of players: a player's
@@ -11,6 +11,7 @@ use crate::PointsAdded;
 ///
 /// ## Outputs
 /// - Event: `PointsAdded` - Emitted for each award, with what the team received and its new score.
+/// - State: [`Scores`] - Each team's score, for a display to show.
 pub struct ScoreSystem {
   handle: SystemHandle,
   /// By team index
@@ -31,7 +32,7 @@ impl ScoreSystem {
   }
 
   /// How many teams are scored for. A team added starts with no points, and one removed loses its score.
-  pub fn set_team_count(&mut self, count: u8) {
+  pub fn set_team_count(&mut self, count: u8, ctx: &ServiceContext) {
     self.teams.resize(
       count as usize,
       TeamScore {
@@ -39,6 +40,7 @@ impl ScoreSystem {
         multiplier: 1.0,
       },
     );
+    self.publish(ctx);
   }
 
   /// The team that points go to from now on, as its turn starts. Points are no longer ignored after a tilt.
@@ -53,10 +55,11 @@ impl ScoreSystem {
   }
 
   /// The game is over: no teams, and no scores
-  pub fn reset(&mut self) {
+  pub fn reset(&mut self, ctx: &ServiceContext) {
     self.teams.clear();
     self.team_up = 0;
     self.tilted = false;
+    self.publish(ctx);
   }
 
   /// Adds points to the team that's up, multiplied by its multiplier. Does nothing in a tilted turn, or with no team.
@@ -78,6 +81,7 @@ impl ScoreSystem {
       points_received,
       total_points: team.score,
     });
+    self.publish(ctx);
   }
 
   /// What points are multiplied by as they're added, for the team that's up. It stays until cleared.
@@ -112,6 +116,14 @@ impl ScoreSystem {
   pub fn scores(&self) -> Vec<u64> {
     self.teams.iter().map(|team| team.score).collect()
   }
+
+  /// Sets [`Scores`] to each team's score now. Called after anything that changes one.
+  fn publish(&self, ctx: &ServiceContext) {
+    ctx
+      .for_system(self.handle)
+      .states
+      .set(Scores(self.scores()));
+  }
 }
 
 impl Default for ScoreSystem {
@@ -142,10 +154,31 @@ mod tests {
 
   /// Two teams, with the first up
   fn scoring() -> (ScoreSystem, TestContext) {
+    let ctx = TestContext::default();
     let mut score = ScoreSystem::new();
-    score.set_team_count(2);
+    score.set_team_count(2, &ctx.svc_ctx());
     score.set_team_up(0);
-    (score, TestContext::default())
+    (score, ctx)
+  }
+
+  #[test]
+  fn each_teams_score_is_published() {
+    // a state is set by a system that's been spawned, which this stands in for
+    struct Owner;
+    impl System for Owner {}
+
+    let mut ctx = TestContext::default();
+    let owner = ctx.insert_system(Owner);
+    let mut score = ScoreSystem::new();
+    score.on_spawn(&ctx.svc_ctx().for_system(owner));
+    score.set_team_count(2, &ctx.svc_ctx());
+    score.add_points(100, &ctx.svc_ctx());
+    ctx.apply_states();
+    assert_eq!(ctx.sys_ctx().states.get::<Scores>(), Scores(vec![100, 0]));
+
+    score.reset(&ctx.svc_ctx());
+    ctx.apply_states();
+    assert_eq!(ctx.sys_ctx().states.get::<Scores>(), Scores(Vec::new()));
   }
 
   #[test]
@@ -231,10 +264,10 @@ mod tests {
   fn a_team_added_keeps_the_others_scores_and_a_reset_clears_them() {
     let (mut score, ctx) = scoring();
     score.add_points(100, &ctx.svc_ctx());
-    score.set_team_count(3);
+    score.set_team_count(3, &ctx.svc_ctx());
     assert_eq!(score.scores(), vec![100, 0, 0]);
 
-    score.reset();
+    score.reset(&ctx.svc_ctx());
     assert!(score.scores().is_empty());
   }
 }

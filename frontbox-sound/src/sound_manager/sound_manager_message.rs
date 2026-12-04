@@ -26,6 +26,11 @@ pub(crate) enum SoundManagerMessage {
   StopPlaybackSfx(PlaybackId),
   PlayCallout(CalloutRequest),
   SetCalloutVolume(f32),
+  /// How loud everything is, in decibels where 0 is as recorded. `None` is silent.
+  SetVolume(Option<f32>),
   PlayMusic(PathBuf, Duration),
   StopMusic(Duration),
+  /// Fade the music out over the time given, keeping where it was to pick up from
+  PauseMusic(Duration),
+  ResumeMusic,
 }

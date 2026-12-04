@@ -39,7 +39,10 @@ impl System for SlamTiltSystem {
       return;
     }
 
-    let in_game = !ctx.states.is(GamePhase::None);
+    // a paused game isn't being played, and the slam tilt is often on the coin door
+    let in_game = ctx
+      .states
+      .is_any(&[GamePhase::Starting, GamePhase::Active, GamePhase::Ending]);
     log::warn!(target: "frontbox::tilt", "Slam tilt ({}), {}", switch.name, if in_game { "ending the game" } else { "outside a game" });
     ctx.metrics.inc(&metrics::SLAM_TILTS);
     ctx.emit(SlamTilted);

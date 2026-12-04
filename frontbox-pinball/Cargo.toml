@@ -20,7 +20,7 @@ frontbox-sound = { path = "../frontbox-sound", optional = true }
 
 [features]
 default = ["sound"]
-sound = ["dep:frontbox-sound", "frontbox-display/sound"]
+sound = ["dep:frontbox-sound"]
 
 [dev-dependencies]
 frontbox-core = { path = "../frontbox-core", features = ["testing"] }

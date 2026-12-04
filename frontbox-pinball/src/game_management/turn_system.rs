@@ -32,6 +32,8 @@ const IN_PLAY_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 /// - A drain while the coin door is open (`CoinDoor`) starts no `BallDraining`, with
 ///   `configs::IGNORE_DRAINS_WITH_COIN_DOOR_OPEN`: the ball is put back into play, as it was most likely an operator
 ///   taking out a stuck ball.
+/// - A ball that drains while the game is paused (`GamePhase::Paused`) is put back into play when the game picks up
+///   again, for the player to launch: they couldn't play it.
 /// - Routine: `TurnEnding` - Started once a drain that left no ball in play completes without being halted, or at once
 ///   when the turn is ended from outside ([`end`](Self::end), on a tilt). Modes clean up on its `RoutineStarted`.
 /// - Event: `TurnCompleted` - Emitted once `TurnEnding` has completed and no ball is left in play. Not emitted for a
@@ -48,6 +50,10 @@ pub struct TurnSystem {
   ball_in_play_switches: SwitchQ,
   /// Where the turn is at. `TurnPhase` is set from it, but reads as its old value until the run loop gets to it.
   phase: Phase,
+  /// The `TurnPhase` last set, other than `Paused`, to go back to after a pause
+  turn_phase: TurnPhase,
+  /// Balls in play when the game was paused, to tell how many drained during the pause
+  in_play_when_paused: u8,
   /// Who the turn in progress is for, copied into its routines and events
   turn: Turn,
   /// Drains waiting for the one being decided, oldest first
@@ -68,6 +74,8 @@ impl TurnSystem {
       handle: SystemHandle::default(),
       ball_in_play_switches,
       phase: Phase::Idle,
+      turn_phase: TurnPhase::None,
+      in_play_when_paused: 0,
       turn: Turn {
         player: 0,
         team: 0,
@@ -126,7 +134,7 @@ impl TurnSystem {
     self.pending_drains.clear();
     self.active_at = None;
     self.set_phase(Phase::Idle, ctx);
-    ctx.states.set(TurnPhase::Ending);
+    self.set_turn_phase(TurnPhase::Ending, ctx);
   }
 
   /// The game is over, so no turn is in progress: `TurnPhase` goes back to None
@@ -135,7 +143,12 @@ impl TurnSystem {
     self.pending_drains.clear();
     self.active_at = None;
     self.set_phase(Phase::Idle, ctx);
-    ctx.states.set(TurnPhase::None);
+    self.set_turn_phase(TurnPhase::None, ctx);
+  }
+
+  fn set_turn_phase(&mut self, turn_phase: TurnPhase, ctx: &SystemContext) {
+    self.turn_phase = turn_phase;
+    ctx.states.set(turn_phase);
   }
 
   /// Moves to `phase`, setting `TurnPhase` to match. Going idle leaves `TurnPhase` as it was, for the caller to set.
@@ -146,9 +159,9 @@ impl TurnSystem {
     self.phase = phase;
     match phase {
       Phase::Idle => {}
-      Phase::Starting { .. } => ctx.states.set(TurnPhase::Starting),
-      Phase::Active { .. } => ctx.states.set(TurnPhase::Active),
-      Phase::Ending { .. } => ctx.states.set(TurnPhase::Ending),
+      Phase::Starting { .. } => self.set_turn_phase(TurnPhase::Starting, ctx),
+      Phase::Active { .. } => self.set_turn_phase(TurnPhase::Active, ctx),
+      Phase::Ending { .. } => self.set_turn_phase(TurnPhase::Ending, ctx),
     }
   }
 
@@ -332,6 +345,48 @@ impl System for TurnSystem {
 
   fn on_spawn(&mut self, ctx: &SystemContext) {
     self.handle = ctx.handle();
+  }
+
+  /// The game was paused: systems that run during a turn stop until it picks up again
+  fn on_deactivate(&mut self, ctx: &SystemContext) {
+    if self.turn_phase != TurnPhase::None {
+      ctx.states.set(TurnPhase::Paused);
+    }
+    self.in_play_when_paused = self.balls_in_play(ctx);
+  }
+
+  /// The game picked up again. Nothing was heard during the pause, so the turn catches up from where the balls are
+  /// now.
+  fn on_reactivate(&mut self, ctx: &SystemContext) {
+    ctx.states.set(self.turn_phase);
+    let in_play = self.balls_in_play(ctx);
+    match self.phase {
+      Phase::Starting { served: true } if in_play == 0 && !self.ejects_pending(ctx) => {
+        log::info!(target: "frontbox::turn", "Served ball drained while paused, serving again");
+        self.serve_ball(ctx);
+      }
+      Phase::Active { .. } => {
+        // a drain being decided when the game paused is checked for again, as any drain with no report is
+        self.phase = Phase::Active {
+          deciding_drain: false,
+        };
+        self.pending_drains.clear();
+        self.found_no_ball_in_play = false;
+        // the player couldn't play them, so they didn't lose them
+        let drained = self.in_play_when_paused.saturating_sub(in_play);
+        if drained > 0 {
+          log::info!(target: "frontbox::turn", "{} ball(s) drained while paused, putting them back into play", drained);
+          if let Some(mut ball_manager) = ctx.ball_manager() {
+            ball_manager.eject_many(drained, Launch::Player, ctx.into());
+          }
+        }
+      }
+      Phase::Ending {
+        reason,
+        routine_completed: true,
+      } if in_play == 0 => self.complete(reason, ctx),
+      _ => {}
+    }
   }
 
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {

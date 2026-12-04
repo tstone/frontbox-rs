@@ -82,6 +82,23 @@ pub trait System: Any {
     Self: Sized,
   {
   }
+
+  /// The systems this one needs to work, each found from where it is, as `ctx.systems.get` would find it. Once
+  /// systems have spawned, any that's missing is logged as an error, listed in the `MissingDependencies` state, and
+  /// shown on the system's page in the console.
+  ///
+  /// ```rust,ignore
+  /// impl System for OperatorMenuSystem {
+  ///   fn requires(requires: &mut Requires<Self>) {
+  ///     requires.system::<CoinDoorSystem>();
+  ///   }
+  /// }
+  /// ```
+  fn requires(requires: &mut Requires<Self>)
+  where
+    Self: Sized,
+  {
+  }
 }
 
 /// A system which can be spawned dynamically during runtime.

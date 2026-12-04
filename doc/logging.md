@@ -39,18 +39,19 @@ A filter matches every target that starts with it, so `frontbox::ball_management
 
 | Target | Covers |
 |---|---|
-| `frontbox::systems` | Spawning, despawning, activating and deactivating systems and their children; panics; lookups of systems that aren't running or are in use; state |
+| `frontbox::systems` | Spawning, despawning, activating and deactivating systems and their children; panics; lookups of systems that aren't running or are in use; systems missing one they need; state |
 | `frontbox::systems::delivery` | Each time an inactive system is skipped for an event (trace, noisy) |
 | `frontbox::events` | Each event emitted |
 | `frontbox::timers` | Creating, firing and completing timers |
 | `frontbox::routines` | Routines starting, handing between participants, halting, pausing, cancelling and completing |
+| `frontbox::slots` | Slots claimed, taken over and released |
 
 ### Hardware
 
 | Target | Covers |
 |---|---|
 | `frontbox::hardware` | Hardware definitions, LED and reference plane setup, hardware queries |
-| `frontbox::switches` | Switch opens and closes, unknown switches, switch combos, switches not in their initial state at boot |
+| `frontbox::switches` | Switch opens and closes, unknown switches, switch combos, switches not in their initial state at boot, the switch test |
 | `frontbox::machine` | Losing and reconnecting to the machine, hardware that doesn't match the configuration, malformed data |
 | `frontbox::machine::boot` | Opening ports, resetting boards, configuring drivers |
 | `frontbox::machine::serial` | Every frame sent and received, lost ports, unclaimed responses |
@@ -73,7 +74,7 @@ A filter matches every target that starts with it, so `frontbox::ball_management
 | `frontbox::shot` | Shot hits, and switch closures not counted as one (outside a turn, a repeat, a ball from behind) |
 | `frontbox::coin_door` | Coin door open and close |
 | `frontbox::cradle` | The player starting and ending a cradle |
-| `frontbox::coordinator` | Activities registered, selected, started and ended, the menu opened and closed, and waiting for balls to come home after one |
+| `frontbox::game_select` | Game types selected, games started, the menu opened and closed and what was chosen from it, and waiting for balls to come home after a program |
 | `frontbox::game_manager` | Games, players, who is up next, tilts, the quit combo |
 | `frontbox::turn` | A turn's serve, going active, drains, and ending |
 | `frontbox::score` | Points ignored after a tilt, and scoring with no score system running |

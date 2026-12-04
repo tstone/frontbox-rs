@@ -6,7 +6,7 @@ use crate::ball_management::{
   BallEnteredPlay, BallManagerExt, BallSearchFailed, BallSearching, BallsExitedPlay,
   BallsHeldChanged, MaxBallsInPlayChanged,
 };
-use crate::{CoinDoor, configs, metrics};
+use crate::{CoinDoor, GamePhase, configs, metrics};
 
 /// Rounds of `BallSearching` run before giving up
 const SEARCH_ROUNDS: u8 = 3;
@@ -21,6 +21,9 @@ const COIL_INTERVAL: Duration = Duration::from_millis(250);
 /// the search. If none has by the end of the last round's pause, it gives up with `BallSearchFailed`, taking one ball
 /// out of the count as lost. The delay then starts over, so another ball still in play is searched for in turn.
 ///
+/// The delay goes round while no ball is loose. A ball that comes loose partway through one (out of the trough, or off
+/// the plunge lane) is given a whole delay before a search starts.
+///
 /// A ball taken out of the count some other way ends the search too, as the ball it was looking for is no longer
 /// expected: the count being established for a new game (`establish_ball_count`), or a lock taking the ball. Otherwise
 /// a search begun for a ball left out after one game would give up during the next, and take one of its balls out of
@@ -34,10 +37,12 @@ const COIL_INTERVAL: Duration = Duration::from_millis(250);
 /// shows up in the pause after the round, or drains.
 ///
 /// There's no search while a ball waits in the plunge lane for the player, while every ball not in the trough is held
-/// (`set_balls_held`), while one of the `hold_switches` is closed (the player cradling the ball on a flipper), or
-/// while the coin door is open (`CoinDoor`), as an operator may have a hand on the playfield. Opening the door ends a
-/// search, and closing it, releasing a hold switch, or a holder releasing its ball starts the delay over. Add it at
-/// the root, where the routine's participants are.
+/// (`set_balls_held`), or while one of the `hold_switches` is closed (the player cradling the ball on a flipper).
+/// Releasing a hold switch, or a holder releasing its ball, starts the delay over.
+///
+/// It's inactive while the coin door is open (`CoinDoor`), as an operator may have a hand on the playfield, and while
+/// the game is paused (`GamePhase::Paused`). Going inactive ends a search, and the delay starts over when it's active
+/// again. Add it at the root, where the routine's participants are.
 pub struct BallSearchSystem {
   playfield_switches: SwitchQ,
   hold_switches: Option<SwitchQ>,
@@ -45,6 +50,8 @@ pub struct BallSearchSystem {
   /// Coils still to fire in the current round
   coils_to_fire: VecDeque<&'static str>,
   delay_timer: Option<u64>,
+  /// A ball was loose when the delay started. One that came loose since hasn't been loose for the whole delay.
+  loose_at_delay_start: bool,
   round_timer: Option<u64>,
   /// The `BallSearching` routine of the current round, while it runs
   routine_id: Option<u64>,
@@ -62,6 +69,7 @@ impl BallSearchSystem {
       coils: None,
       coils_to_fire: VecDeque::new(),
       delay_timer: None,
+      loose_at_delay_start: false,
       round_timer: None,
       routine_id: None,
       coil_timer: None,
@@ -89,6 +97,8 @@ impl BallSearchSystem {
 
   fn restart_delay(&mut self, ctx: &SystemContext) {
     ctx.timers.cancel(self.delay_timer.take());
+    // started over by something a ball did, so one is loose (or will be by the time the delay runs out)
+    self.loose_at_delay_start = true;
     let delay = ctx.config.get(&configs::BALL_SEARCH_DELAY);
     self.delay_timer = Some(ctx.timers.start(SearchDelayElapsed, delay.once()));
   }
@@ -115,14 +125,12 @@ impl BallSearchSystem {
     self.coils_to_fire.clear();
   }
 
-  /// A ball is loose somewhere (in play, not held, and not waiting in the plunge lane), and no operator is at the
-  /// playfield
+  /// A ball is loose somewhere: in play, not held, and not waiting in the plunge lane
   fn has_loose_ball(&self, ctx: &SystemContext) -> bool {
-    ctx.states.is(CoinDoor::Closed)
-      && ctx.ball_manager().is_some_and(|ball_manager| {
-        ball_manager.balls_in_play(ctx.into()) > ball_manager.balls_held()
-          && !ball_manager.is_ball_in_plunge_lane(ctx.into())
-      })
+    ctx.ball_manager().is_some_and(|ball_manager| {
+      ball_manager.balls_in_play(ctx.into()) > ball_manager.balls_held()
+        && !ball_manager.is_ball_in_plunge_lane(ctx.into())
+    })
   }
 
   /// One of the `hold_switches` is closed
@@ -141,8 +149,12 @@ impl BallSearchSystem {
     if self.is_searching() {
       return;
     }
-    if !self.has_loose_ball(ctx) || self.is_ball_held(ctx) {
+    // the delay goes round while no ball is loose, so one that came loose partway through (out of the trough, or off
+    // the plunge lane) is given a whole delay of its own
+    let loose = self.has_loose_ball(ctx) && !self.is_ball_held(ctx);
+    if !loose || !self.loose_at_delay_start {
       self.restart_delay(ctx);
+      self.loose_at_delay_start = loose;
       return;
     }
     log::info!(target: "frontbox::ball_management::ball_search", "No switch hit with a ball in play, starting a ball search");
@@ -227,7 +239,21 @@ impl System for BallSearchSystem {
     )
   }
 
+  fn is_active(&self, ctx: &SystemContext) -> bool {
+    ctx.states.is(CoinDoor::Closed) && !ctx.states.is(GamePhase::Paused)
+  }
+
   fn on_spawn(&mut self, ctx: &SystemContext) {
+    self.restart_delay(ctx);
+    // no ball has done anything yet
+    self.loose_at_delay_start = false;
+  }
+
+  fn on_deactivate(&mut self, ctx: &SystemContext) {
+    self.stop_search(ctx);
+  }
+
+  fn on_reactivate(&mut self, ctx: &SystemContext) {
     self.restart_delay(ctx);
   }
 
@@ -268,11 +294,6 @@ impl System for BallSearchSystem {
         self.stop_search(ctx);
       }
       self.restart_delay(ctx);
-    } else if let Some(changed) = event.downcast_ref::<StateChanged<CoinDoor>>() {
-      match changed.to {
-        CoinDoor::Open => self.stop_search(ctx),
-        CoinDoor::Closed => self.restart_delay(ctx),
-      }
     } else if event.is::<SearchDelayElapsed>() {
       self.on_delay_elapsed(ctx);
     } else if event.is::<RoundPauseElapsed>() {

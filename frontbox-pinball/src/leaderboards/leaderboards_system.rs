@@ -9,8 +9,8 @@ use frontbox_display::bundled_sounds;
 use frontbox_sound::SoundSystemExt;
 
 use crate::{
-  BACK, GameEndReason, GameEnding, GameStarting, InitialsEntered, InitialsEntry, Leaderboard,
-  LeaderboardDefinition, LeaderboardValue, configs,
+  BACK, GameEndReason, GameEnding, GameStarting, InitialsEntered, InitialsEntry, InitialsInput,
+  Leaderboard, LeaderboardDefinition, LeaderboardValue, configs,
 };
 
 /// Played when the letter changes to the one after it
@@ -40,8 +40,8 @@ pub struct LeaderboardsSystem {
   submissions: Vec<Submission>,
   /// The buttons initials are entered with. Without them, none are.
   entry_switches: Option<EntrySwitches>,
-  /// The initials being entered now
-  entry: Option<InitialsEntry>,
+  /// The initials being entered now, published as [`InitialsEntry`]
+  entry: Option<InitialsInput>,
   /// The players (0 for player 1) who enter theirs after that, in order
   entry_queue: Vec<u8>,
   /// The team each player was on in the game that just ended, by player. Empty until a game ends, and each player
@@ -83,11 +83,6 @@ impl LeaderboardsSystem {
       accept,
     });
     self
-  }
-
-  /// The initials being entered now, for a display to show. `None` when none are.
-  pub fn entry(&self) -> Option<&InitialsEntry> {
-    self.entry.as_ref()
   }
 
   /// Add a board. Boards are shown in the order they're added.
@@ -454,11 +449,20 @@ impl LeaderboardsSystem {
         player + 1,
         made.len()
       );
-      self.entry = Some(InitialsEntry::new(player, made));
+      self.entry = Some(InitialsInput::new(player, made));
       self.restart_timeout(ctx);
+      self.publish_entry(ctx);
       return;
     }
+    self.publish_entry(ctx);
     ctx.routines.complete_step::<GameEnding>();
+  }
+
+  /// Sets [`InitialsEntry`] to the initials being entered now. Called after anything that changes them.
+  fn publish_entry(&self, ctx: &SystemContext) {
+    ctx
+      .states
+      .set(InitialsEntry(self.entry.as_ref().map(InitialsInput::view)));
   }
 
   /// Puts the initials on the boards, and moves on to the next player
@@ -507,6 +511,7 @@ impl LeaderboardsSystem {
           self.repeat_timer = Some(ctx.timers.start(EntryRepeated { input }, repeat));
         }
         self.restart_timeout(ctx);
+        self.publish_entry(ctx);
       }
     }
   }
@@ -530,6 +535,7 @@ impl LeaderboardsSystem {
     let repeat = Timer::Once(REPEAT_INTERVAL);
     self.repeat_timer = Some(ctx.timers.start(EntryRepeated { input }, repeat));
     self.restart_timeout(ctx);
+    self.publish_entry(ctx);
   }
 
   /// Counts the `INITIALS_ENTRY_TIMEOUT` operator config from now
@@ -998,7 +1004,7 @@ mod tests {
     boards.on_routine(&game, &context.sys_ctx());
 
     // player 1 made nothing, so player 2 goes first
-    let entry = boards.entry().unwrap();
+    let entry = boards.entry.as_ref().unwrap();
     assert_eq!(entry.player(), 1);
     assert_eq!(placed(entry.placements()), [("scores", 1, 0)]);
 
@@ -1006,14 +1012,42 @@ mod tests {
     for _ in 0..INITIALS_LENGTH {
       boards.on_entry_input(EntryInput::Accept, &context.sys_ctx());
     }
-    assert_eq!(boards.entry().unwrap().player(), 2);
+    assert_eq!(boards.entry.as_ref().unwrap().player(), 2);
     assert!(!context.routine_step_completed::<GameEnding>());
 
     // player 3 walks away, and gets what was showing
     boards.on_event(&EntryTimedOut, &context.sys_ctx());
-    assert!(boards.entry().is_none());
+    assert!(boards.entry.as_ref().is_none());
     assert!(context.routine_step_completed::<GameEnding>());
     assert_eq!(names(&boards, SCORES.definition()), ["BAA", "AAA", "A"]);
+  }
+
+  #[test]
+  fn the_initials_being_entered_are_published_until_the_last_are_in() {
+    // a state is set by a system that's been spawned, which this stands in for
+    struct Owner;
+    impl System for Owner {}
+
+    let mut context = TestContext::default();
+    let owner = context.insert_system(Owner);
+    let ctx = || context.svc_ctx().for_system(owner);
+    let mut boards = with_entry(&test_path("entry_published"));
+    let game = ending(vec![50, 400, 250], GameEndReason::Completed);
+    boards.on_routine(&game, &ctx());
+    boards.on_entry_input(EntryInput::Next, &ctx());
+    context.apply_states();
+    let shown = context.sys_ctx().states.get::<InitialsEntry>().0.unwrap();
+    assert_eq!(shown.player, 1);
+    assert_eq!(shown.letters, [Some('B'), None, None]);
+    assert_eq!(shown.cursor, 0);
+
+    // players 2 and 3 both walk away
+    let ctx = context.svc_ctx().for_system(owner);
+    boards.on_event(&EntryTimedOut, &ctx);
+    boards.on_event(&EntryTimedOut, &ctx);
+    drop(ctx);
+    context.apply_states();
+    assert_eq!(context.sys_ctx().states.get::<InitialsEntry>().0, None);
   }
 
   /// A game where the players were on these teams, by player, each with their team's score
@@ -1116,14 +1150,14 @@ mod tests {
     let game = team_ending(&[0, 0], &[400]);
     boards.on_routine(&game, &context.sys_ctx());
 
-    assert_eq!(boards.entry().unwrap().player(), 0);
+    assert_eq!(boards.entry.as_ref().unwrap().player(), 0);
     boards.on_event(&EntryTimedOut, &context.sys_ctx());
-    assert_eq!(boards.entry().unwrap().player(), 1);
+    assert_eq!(boards.entry.as_ref().unwrap().player(), 1);
     assert!(!context.routine_step_completed::<GameEnding>());
     boards.on_entry_input(EntryInput::Next, &context.sys_ctx());
     boards.on_event(&EntryTimedOut, &context.sys_ctx());
 
-    assert!(boards.entry().is_none());
+    assert!(boards.entry.as_ref().is_none());
     assert!(context.routine_step_completed::<GameEnding>());
     let team = boards.team_standings(SCORES.definition());
     assert_eq!(team[0].name(), "A & B");
@@ -1142,7 +1176,7 @@ mod tests {
     };
     boards.on_event(&repeated, &context.sys_ctx());
     boards.on_event(&repeated, &context.sys_ctx());
-    assert_eq!(boards.entry().unwrap().letters()[0], Some('D'));
+    assert_eq!(boards.entry.as_ref().unwrap().letters()[0], Some('D'));
   }
 
   #[test]
@@ -1153,20 +1187,20 @@ mod tests {
     let mut boards = with_entry(&test_path("none"));
     let game = ending(vec![50], GameEndReason::Completed);
     boards.on_routine(&game, &context.sys_ctx());
-    assert!(boards.entry().is_none());
+    assert!(boards.entry.as_ref().is_none());
     assert!(context.routine_step_completed::<GameEnding>());
 
     // a slam tilt drops what was made
     let game = ending(vec![400], GameEndReason::SlamTilted);
     boards.on_routine(&game, &context.sys_ctx());
-    assert!(boards.entry().is_none());
+    assert!(boards.entry.as_ref().is_none());
     assert!(context.routine_step_completed::<GameEnding>());
 
     // no buttons to enter them with
     let mut boards = system(&test_path("no-buttons"));
     let game = ending(vec![400], GameEndReason::Completed);
     boards.on_routine(&game, &context.sys_ctx());
-    assert!(boards.entry().is_none());
+    assert!(boards.entry.as_ref().is_none());
     assert!(context.routine_step_completed::<GameEnding>());
   }
 }

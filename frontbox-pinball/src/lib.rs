@@ -9,22 +9,26 @@
 //! turn ends as usual (bonus, mode cleanup), and the next `TurnStarting` is the same player's, with
 //! `TurnStartReason::ExtraBall` and the same turn number.
 //!
-//! # Overview: The Machine Coordinator
-//! `MachineCoordinator` (at the root) keeps track of what the machine is doing, and publishes it as the
-//! `MachineActivity` state. It runs nothing itself: every system decides from that state when to be active.
-//! - Systems register the activities they run (`ctx.register_activity`): a game manager its game types, and anything
-//!   that isn't a game (a jukebox, an LED test) itself.
-//! - One game type is selected: the default at boot and after each activity, or another chosen with `select`.
-//! - When the first player is added, a game of the selected type starts.
-//! - Anything that isn't a game runs as soon as it's selected, and ends when its system says so
-//!   (`ctx.end_activity()`). Entertainment (a jukebox) is for players; a utility (an LED test) is for the operator.
-//! - With nothing running (`MachineActivity::running` is `None`), the machine is in attract mode.
-//! - A player selects a game type or entertainment from the menu, which opens with nothing running (e.g. from a held button, with
-//!   `MachineCoordinator::menu_opens_when_held`). The coordinator runs it and publishes it as the `ActivityMenu` state, and a system for
-//!   the machine's display shows it (`ActivityMenuSystem`).
+//! # Overview: What the Machine is Doing
+//! What the machine is doing is core's `MachineProgram` slot, which one system holds at a time: the game manager during a
+//! game, or a jukebox, a coil test, the editor preview. With nothing holding it, the machine is in attract mode. Each
+//! of those systems is active only while it holds the slot (`ctx.slots.holds::<MachineProgram>()`), and lets go of it when
+//! it's done.
+//!
+//! `GameSelectSystem` (at the root) does what's around that for a pinball machine:
+//! - One game type is selected (`SelectedGameType`): the default at boot and after each program, or another chosen
+//!   from the menu or with `select_game_type`. The game types are the game manager's (`GameManager::game_types`).
+//! - When the first player is added, a game of the selected type starts, and the game manager holds the slot until
+//!   it's over.
+//! - Anything else is started by asking its system to (a public `start` method that claims the slot), and ends when
+//!   its system releases the slot.
+//! - A player picks a game type, or something the app lists with `GameSelectSystem::menu_program` (a jukebox),
+//!   from the menu. It opens with nothing holding the slot (e.g. from a held button, with
+//!   `GameSelectSystem::menu_opens_when_held`). It runs the menu and publishes it as the `ProgramMenu`
+//!   state, and a system for the machine's display shows it (`ProgramMenuScreenSystem`).
 //!
 //! # Overview: Game Start
-//! When the first player is added (e.g. by `CreditsSystem`, on a start press), the coordinator passes them to the game manager, which starts the game and starts the `GameStarting` routine at the root.
+//! When the first player is added (e.g. by `CreditsSystem`, on a start press), `GameSelectSystem` passes them to the game manager, which starts the game and starts the `GameStarting` routine at the root.
 //! 1. `RoutineStarted<GameStarting>` is broadcast first. The game is started, but no turn has begun and the playfield drivers are still off.
 //! 2. Each participant (game-start sound, start-of-game display, etc.) takes its turn. More players can still be added meanwhile.
 //! 3. Once the last participant completes its step, the first turn begins with `TurnStarting`.
@@ -93,7 +97,7 @@
 //! ## Required Systems
 //!
 //! To receive the benefits of this crate, these systems must be added to the root of the app:
-//! - `MachineCoordinator` - keeps the selected game type and what's running, and starts a game for the first player
+//! - `GameSelectSystem` - keeps the selected game type and what's running, and starts a game for the first player
 //! - A `GameManager` - e.g. `CompetitiveGame`
 //! - `PlayfieldDrivers` - makes the playfield's switch-fired drivers live during each turn
 //! - `BallManager` - e.g. `StandardBallManager::builder`
@@ -153,21 +157,22 @@
 //! `CreditsSystem` (at the root) counts coins into credits, and adds a player on a start press, spending a credit, or
 //! none with the `FREE_PLAY` operator config on (the default). It flashes the start lamp while a press would add a
 //! player. `CreditsChanged` is emitted whenever the credits change, for a display to show them. A press that adds no
-//! player emits `StartRefused`, with the reason (no credit, a game in progress or ending, balls still coming home, the activity menu open, something that isn't a game running).
+//! player emits `StartRefused`, with the reason (no credit, a game in progress or ending, balls still coming home, the program menu open, something that isn't a game running).
 
 mod attract_system;
 pub mod ball_management;
 mod ball_save;
 mod coin_door;
 pub mod configs;
-mod coordinator;
 mod cradle;
 mod credits;
 mod game_management;
+mod game_select;
 mod leaderboards;
 pub mod metrics;
 mod moment_scene;
-mod points_system;
+mod operator_menu;
+mod points_screen_system;
 mod scenes;
 mod scoop;
 mod shot;
@@ -178,12 +183,13 @@ pub use attract_system::*;
 pub use ball_management::*;
 pub use ball_save::*;
 pub use coin_door::*;
-pub use coordinator::*;
 pub use cradle::*;
 pub use credits::*;
 pub use game_management::*;
+pub use game_select::*;
 pub use leaderboards::*;
-pub use points_system::*;
+pub use operator_menu::*;
+pub use points_screen_system::*;
 pub use scoop::*;
 pub use shot::*;
 pub use tilt::*;

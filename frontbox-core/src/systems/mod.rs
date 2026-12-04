@@ -23,6 +23,7 @@
 //! - [Schedule timers](crate::systems::timer)
 //! - [Interact with other systems](#services)
 //! - [Become inactive](#active)
+//! - [Hold a slot only one system can hold at a time](crate::systems::slot)
 //! - [React to their own lifecycle](#lifecycle)
 //!
 //! #### Naming
@@ -219,8 +220,10 @@ pub mod event;
 mod group;
 mod multi;
 mod provides;
+mod requires;
 pub mod routine;
 mod service_context;
+pub mod slot;
 pub mod state;
 mod status_reporter;
 mod system;
@@ -240,10 +243,14 @@ pub use group::Group;
 pub use multi::Multi;
 pub(crate) use provides::ProvidedTraits;
 pub use provides::Provides;
+pub use requires::{CheckedDependency, Requires};
+pub(crate) use requires::{CheckedSystem, Dependencies, check_dependencies};
 pub use routine::{
   RoutineBuilder, RoutineCompleted, RoutineCompletion, RoutineDefinition, RoutineStarted,
 };
 pub use service_context::*;
+pub use slot::{MachineProgram, Slot, SlotChanged, SlotChangedReason, SlotHeld, SlotHolder};
+pub(crate) use slot::{SlotUpdate, Slots};
 pub use state::{State, StateChanged};
 pub use status_reporter::StatusReporter;
 pub use system::*;
@@ -271,6 +278,8 @@ pub struct Systems {
   id_to_types: HashMap<u64, Vec<TypeId>>,
   // Kept outside the cells, so a system can be named while it's borrowed (e.g. running a handler)
   id_to_name: HashMap<u64, &'static str>,
+  // Kept outside the cells too, so a system's dependencies can be checked while it's borrowed
+  id_to_dependencies: HashMap<u64, Dependencies>,
 }
 
 impl Systems {
@@ -280,6 +289,7 @@ impl Systems {
       type_to_id: HashMap::new(),
       id_to_types: HashMap::new(),
       id_to_name: HashMap::new(),
+      id_to_dependencies: HashMap::new(),
     }
   }
 
@@ -293,6 +303,20 @@ impl Systems {
       .keys()
       .filter_map(|id| self.name_of(id))
       .collect()
+  }
+
+  /// The systems the system needs (see [`System::requires`]), readable even while the system is borrowed. `None` if it
+  /// needs none.
+  pub(crate) fn dependencies_of(&self, system_id: &u64) -> Option<&Dependencies> {
+    self.id_to_dependencies.get(system_id)
+  }
+
+  fn insert_dependencies(&mut self, system: &SystemContainer) {
+    if !system.required().is_empty() {
+      self
+        .id_to_dependencies
+        .insert(system.id(), system.required().clone());
+    }
   }
 
   /// The system's name, readable even while the system is borrowed
@@ -310,6 +334,7 @@ impl Systems {
     }
     self.id_to_types.insert(system.id(), types);
     self.id_to_name.insert(system.id(), system.name());
+    self.insert_dependencies(&system);
     self.systems.insert(system.id(), RefCell::new(system));
   }
 
@@ -317,12 +342,14 @@ impl Systems {
   pub(crate) fn insert_unlisted(&mut self, system: SystemContainer) {
     self.id_to_types.insert(system.id(), Vec::new());
     self.id_to_name.insert(system.id(), system.name());
+    self.insert_dependencies(&system);
     self.systems.insert(system.id(), RefCell::new(system));
   }
 
   pub(crate) fn remove(&mut self, system_id: u64) -> Option<RefCell<SystemContainer>> {
     let result = self.systems.shift_remove(&system_id);
     self.id_to_name.remove(&system_id);
+    self.id_to_dependencies.remove(&system_id);
     for type_id in self.id_to_types.remove(&system_id).unwrap_or_default() {
       // Only clear the mapping if it still points at this system, so removing an older system of the same type (or
       // providing the same trait) doesn't orphan a newer one.

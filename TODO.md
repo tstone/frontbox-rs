@@ -1,34 +1,26 @@
-- Coin door (own branch, before the power screen and coil test):
-  - Opening the door shows a warning on the display ("Door open. 48V disabled") and nothing else.
-  - While the warning shows, inc/dec change the volume. Select opens the menu.
-  - Closing the door while only the menu is open closes the menu, and the machine goes back to what it was doing.
-  - Entering a tool from the menu (coil test, power, switch test) makes that tool the machine's activity, so the door can be closed and the tool keeps running (HV back on for coil tests). What was running before is suspended, which may need a "suspended activity". Back stops the tool.
-  - Still to decide: what happens to a game in progress when the door opens.
-- Menu: crates provide a root-level menu entry with everything for their area in it (power, coils, sound). It comes with a sensible default, and a game can build its own when it wants something custom, or when the entry needs hardware set up.
-- Menu: switch test mode
-- Menu: fire a coil from its settings' edit screen
+- Sound: SFX, music, and callout volumes as configs next to `configs::VOLUME`, for the menu. On its own branch.
+  - SFX play on kira's main track, so they need a sub-track of their own to have a volume.
+  - The music track's volume is used for ducking under callouts, so put it inside a music-volume track and keep ducking relative.
+  - Callouts: `set_callout_volume` (in code) becomes a config.
 - Menu: global volume, SFX volume, music volume, callout volume all as menu options
-- Boot: some Neuron revisions' EXP board doesn't respect `ER:` even on firmware that should have it. Figure out how to identify these older versions.
-- Power filter board: a power screen in the operator menu (the `PowerFilters` state). Waits on the coin door work and the menu entry pattern above.
-  - Laid out for 128 x 32: two columns of three (`HV1 48.1  CAB 12.1`), with a blown output marked.
-  - With more than one board, a screen picks one first. With one board, it opens straight into it.
-  - Reads the board on opening and every 1-2s while the screen is open, then goes back to every 10s.
-  - `PowerFilterSystem` stops its 10s background reads while the door is open (HV is off, so it would report HV1/HV2 as blown) and starts them again when it closes. The power screen reads the board itself. Opened with the door still open, it says to close the door to read HV.
-- Power filter board: switching 48V on and off and the current reading wait on FAST firmware; when the board sends volts rather than ADC counts, change `ReadVoltagesCommand::parse`.
-- Color tab in the console is ugly and needs improvement
+- Console: a graph of which systems need which (`System::requires`, from `SystemDependenciesChecked`)
+- `System::requires` on the systems that draw with scenes (they need `SceneSystem`) and the rest not listing theirs yet
+- Some kind of process (+dependency?) view for run loop
+- MCP that works off the Tracer interface (or Tracer evolves)
 - Scenes: Feels like there needs to be game-wide variables (global)
 - FreePlay becomes the "you passed this score threshold and earn a game"/knocker hit
 - MatchSystem that plays a scene, with a builder for its name (as `AttractSystem` has). Its bundled scene (`frontbox/128x32/match.scene`) reads `match`, and `player_1` to `player_4` (each score's last two digits); the numbers cycling before the match lands are keyframes in the scene.
 - RandSystem (interface) that manages seed per game.
 - Config overrides that last for the duration of a game (e.g. tournament mode)
-- MCP that works off the Tracer interface (or Tracer evolves)
-- Menu: editing a setting saves on every press, with no way back. Restore a setting's default from its edit screen, and repeat inc/dec while the button is held.
 - Menu: metrics show on the DMD menu
 - Operator metrics can be reset (e.g. when a coil is replaced) lifetime vs current
 - Metrics view needs charts and other cool stuff in the web console
 - Revisit SwitchCombo system. Holding a button should be a thing, and why is there 'quit_game_combo"
 - Menu: implement remaining menu sounds
-- General purpose Jukebox that both handles music in-game and plays tracks as an entertainment activity (or music tracks are resources)
+- General purpose Jukebox that both handles music in-game and plays tracks as a program in the player's menu (or music tracks are resources)
+- Scene clips, for a character or object that animates on its own. A clip is a named range of a scene's timeline with its own cycle (loop or once) and an optional next clip. A scene drawn inside another (a `Scene` fill) has its clip chosen by one of the outer scene's variables, and the clip's clock starts when it's chosen; that start time is playback state, kept in `Playback`. A character is then a scene with clips (`idle`, `walk`, `cheer`), and the game sets one variable.
+- Scene clips: import an Aseprite export (sheet plus JSON tags) as a scene with a clip for each tag, using its frame durations.
+- Scene editor: objects. A library of scenes to place inside the open one, double-click to edit one in place, and a clip picker on each one placed.
 - Scene transitions (cut, cross-fade, wipe, push) between two playbacks. A `Scene` fill draws one scene inside another, so a transition is a scene with two of them.
 - Menu: ease left/right between sections (a scene transition, see above)
 - Sound: music loop point support
@@ -38,10 +30,13 @@
 - Motor and servo support: new MotorDefinition w/ FAST protocol + Machine support for motor commands
 - Low-voltage drivers over the EXP bus, on a FAST FP-LUM-0709: one LED channel as a PWM output for things that aren't lights (motors, relays, etc.), owned by a system and kept out of light management so scenes can't turn them on. Core's boot check should count these as using a channel too, so a light and an output can't share one.
 - Alphanumeric/NeoSeg support
+- Can rename ports of the power filter board, in case they're used for something else (shows up in console)
+- FAST firmware can be upgraded from the console easily
 - Scenes support firing coils and moving motors/servos
+- Menu: fire a coil from its settings' edit screen
 - FAST has a built in "show" feature. Would it be possible to enable a simpler subset of Scenes to work with this?
 - With track names known from jukebox, could we scroll them on the display whenever it changes (probably game specific)
-- Menu: show the `MenuSection` tree in other places. The console's config view can list the whole tree at once, and an alphanumeric display needs its own drawing system reading `OperatorMenuSystem::view`, as `DmdMenuSystem` does.
+- Menu: show the `MenuSection` tree in other places. The console's config view can list the whole tree at once, and an alphanumeric display needs its own drawing system reading the `OperatorMenu` state, as `DmdOperatorMenuScreenSystem` does.
 - DMD: snap eased positions to whole pixels (`Transform::Snap(step)` or a display setting); the menu selection slide shimmers.
 - DMD: anchoring or scaling so a single scene works on displays of different resolutions
 - DMD: bundled framework scenes for sizes other than 128 x 32.
@@ -60,6 +55,7 @@
 - Setup guide/script/tool
 - Carousel can scroll vertically as well
 - Re-evaluate transforms. There may be too many that aren't really needed
+- Switches are named two ways in builders: by name (`&'static str`, as `CoinDoorSystem::new` and `MenuButtonSwitches`) and by `SwitchQ` (`GameSelectSystem::menu_switches`). Look at every builder that takes a switch and settle on one.
 - See what clippy says
 - Docs: have a Claude skill that's ready to go for people (how can this not duplicate docs?). Last, so it describes the API after the renames and cleanups above.
 - Console: event sourcing/replay - dump per game (serialize to JSON) - record timestamp as well. Needs: RandSystem, so a replayed game is deterministic.

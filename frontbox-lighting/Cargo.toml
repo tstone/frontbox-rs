@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-fast-protocol = { path = "../fast-protocol" }
 frontbox-core = { path = "../frontbox-core" }
 frontbox-gfx = { path = "../frontbox-gfx" }
 frontbox-scene = { path = "../frontbox-scene" }

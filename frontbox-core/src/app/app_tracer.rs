@@ -39,6 +39,12 @@ pub enum TraceEvent {
     /// What it's for, from [`System::description`](crate::systems::System::description)
     description: Option<&'static str>,
   },
+  /// What was found for each system a system needs (see [`System::requires`](crate::systems::System::requires)),
+  /// once systems have spawned, and again whenever it changes
+  SystemDependenciesChecked {
+    id: u64,
+    dependencies: Vec<CheckedDependency>,
+  },
   SystemDespawned {
     id: u64,
     cause: DespawnCause,

@@ -6,9 +6,7 @@ use frontbox_lighting::prelude::*;
 use frontbox_scene::{Completes, PlayableScene, SceneSystemExt};
 
 use crate::credits::{CreditsChanged, START_REFUSED_SCENE, StartRefused, StartRefusedReason};
-use crate::{
-  ActivityMenu, GameManagerExt, GamePhase, MachineActivity, PlayerEntry, configs, metrics,
-};
+use crate::{GameManagerExt, GamePhase, PlayerEntry, ProgramMenu, configs, metrics};
 
 /// Counts coins into credits, and adds a player when the start button is pressed while one can be added
 /// (`PlayerEntry::Open`), spending a credit for them. With `configs::FREE_PLAY` on, a player is added without one.
@@ -72,7 +70,7 @@ impl CreditsSystem {
 
   /// A scene to play each time a start press adds no player, in place of the one frontbox comes with
   /// (`START_REFUSED_SCENE`, a sound). It isn't played for a press that chooses
-  /// from the activity menu (`StartRefusedReason::MenuOpen`), which isn't a refusal to the player. For a scene per
+  /// from the program menu (`StartRefusedReason::MenuOpen`), which isn't a refusal to the player. For a scene per
   /// reason, watch `StartRefused` instead.
   pub fn start_refused_scene(mut self, scene: PlayableScene<Completes>) -> Self {
     self.start_refused_scene = Some(scene);
@@ -164,16 +162,19 @@ impl CreditsSystem {
 
   /// Why the game manager can't take a player, from the game's phase
   fn entry_closed_reason(ctx: &SystemContext) -> StartRefusedReason {
-    if ctx.states.get::<ActivityMenu>().is_open() {
+    if ctx.states.get::<ProgramMenu>().is_open() {
       return StartRefusedReason::MenuOpen;
     }
-    if ctx.states.get::<MachineActivity>().is_non_game() {
-      return StartRefusedReason::OtherActivityRunning;
-    }
     match ctx.states.get::<GamePhase>() {
-      GamePhase::None => StartRefusedReason::BallsReturning,
-      GamePhase::Starting | GamePhase::Active => StartRefusedReason::GameInProgress,
+      GamePhase::Starting | GamePhase::Active | GamePhase::Paused => {
+        StartRefusedReason::GameInProgress
+      }
       GamePhase::Ending => StartRefusedReason::GameEnding,
+      // with no game, something else is running, or the last game's balls are still coming home
+      GamePhase::None if ctx.slots.holder::<MachineProgram>().is_some() => {
+        StartRefusedReason::OtherProgramRunning
+      }
+      GamePhase::None => StartRefusedReason::BallsReturning,
     }
   }
 
@@ -277,6 +278,9 @@ mod tests {
     }
     fn can_add_player(&self) -> bool {
       false
+    }
+    fn game_types(&self) -> &[crate::GameType] {
+      &[]
     }
     fn quit_game(&mut self, _reason: GameEndReason, _ctx: &ServiceContext) {}
     fn tilt(&mut self, _ctx: &ServiceContext) {}

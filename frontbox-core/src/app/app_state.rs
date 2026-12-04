@@ -13,6 +13,8 @@ pub struct AppState {
   pub exp_network: Vec<ResolvedExpansionBoard>,
   pub config: ConfigCollection,
   pub metrics: MetricsCollection,
+  /// Who holds each slot. See [slots](crate::systems::slot).
+  pub(crate) slots: Slots,
   pub(crate) app_config: AppConfig,
   /// Whether a tracer is attached, so what's only for tracers can be skipped without one
   pub(crate) traced: bool,
@@ -33,6 +35,7 @@ impl AppState {
       app_config,
       config,
       metrics: MetricsCollection::default(),
+      slots: Slots::default(),
       traced: false,
     }
   }

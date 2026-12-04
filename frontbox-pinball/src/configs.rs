@@ -8,11 +8,16 @@
 //! ])
 //! ```
 //!
+//! With the `sound` feature, the sound system's configs are here too (`configs::VOLUME`), so a game has one place to
+//! look.
+//!
 //! See [`frontbox_core::operator_config`] for how configs work.
 
 use std::sync::LazyLock;
 
 use frontbox_core::prelude::*;
+#[cfg(feature = "sound")]
+pub use frontbox_sound::configs::*;
 
 pub static TURN_COUNT: LazyLock<Config<u8>> = LazyLock::new(|| {
   Config::new(

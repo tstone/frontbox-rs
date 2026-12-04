@@ -201,6 +201,7 @@ function applyTrace(s: ConsoleState, record: TraceRecord) {
       group,
       public: event.SystemSpawned.public,
       description,
+      dependencies: [],
       spawned_ms: at_ms,
       despawned_ms: null,
       history: [{ kind: 'Spawned', at_ms, active }],
@@ -225,6 +226,9 @@ function applyTrace(s: ConsoleState, record: TraceRecord) {
       sys.active = active
       pushHistory(sys, { kind: 'ActivityChanged', at_ms, seq: record.seq, active, cause })
     }
+  } else if ('SystemDependenciesChecked' in event) {
+    const sys = running(event.SystemDependenciesChecked.id)
+    if (sys) sys.dependencies = event.SystemDependenciesChecked.dependencies
   } else if ('SystemStatusReported' in event) {
     const sys = running(event.SystemStatusReported.id)
     if (sys) {

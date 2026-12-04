@@ -97,6 +97,10 @@ impl Default for DisplaySystem {
 }
 
 impl System for DisplaySystem {
+  fn requires(requires: &mut Requires<Self>) {
+    requires.system::<SceneSystem>();
+  }
+
   fn description() -> Option<&'static str> {
     Some("Draws the scenes that are playing onto the displays, such as the DMD")
   }

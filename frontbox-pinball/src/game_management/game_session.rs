@@ -1,10 +1,14 @@
+use frontbox_core::prelude::*;
+
 /// Who is playing the game in progress: its players, the teams they're on, and who is up. Kept by the game manager,
-/// and read with `GameManager::session`.
+/// and read with `GameManager::session`. The game manager also publishes it as a state, for a display to show: read
+/// it with `ctx.states.get::<GameSession>()`, or watch `StateChanged<GameSession>`. It has no players while no game is
+/// running.
 ///
 /// Every player is on a team, and a score belongs to a team: a player's score is their team's, which `ScoreSystem`
 /// keeps. In a game where everyone plays for themselves, each player is the only one on their team. Players and teams
 /// are numbered from 0, in the order they were added.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(State, Serialize, Debug, Default, Clone, PartialEq, Eq)]
 pub struct GameSession {
   max_players: u8,
   current_player: u8,
@@ -136,7 +140,7 @@ impl GameSession {
 }
 
 /// One player in a [`GameSession`]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct Player {
   /// The index of the team they're on
   pub team: u8,
@@ -149,7 +153,7 @@ pub struct Player {
 }
 
 /// Which team each player of a game is on, by the order they joined
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum TeamLayout {
   /// Each player is on a team of their own
   #[default]

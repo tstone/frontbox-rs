@@ -1,13 +1,14 @@
 use frontbox_core::prelude::*;
 
-use crate::{ExtraBallAward, GameEndReason, GameSession};
+use crate::{ExtraBallAward, GameEndReason, GameSession, GameType};
 
 /// The game manager runs the game: its players, who is up, and extra balls. `CompetitiveGame` is the standard one.
 /// It spawns a `TurnSystem` to run each turn and a `ScoreSystem` to keep the scores, as its children. The
 /// `ScoreSystem` is spawned public (`ctx.systems.spawn_public`), so any system can score.
 ///
-/// It registers its game types to `MachineCoordinator` (`ctx.register_activity`), which starts a game of the
-/// selected type by adding the first player.
+/// Its game types (`game_types`) are what `GameSelectSystem` offers in the menu, and it starts a game
+/// of the selected type by adding the first player. The game manager holds the [`MachineProgram`] slot from when the game
+/// starts until it's over, so nothing else runs meanwhile.
 ///
 /// Other systems find it by this trait, `ctx.systems.get_dyn::<dyn GameManager>()` or `ctx.game_manager()`, so an
 /// implementation lists it in [`System::provides`]. Making the playfield live for each turn is `PlayfieldDrivers`'s
@@ -16,10 +17,13 @@ pub trait GameManager: SpawnableSystem {
   /// Adds a player to the game. Starts the game automatically if one has not yet been started. Does nothing if no
   /// player can be added right now; `can_add_player` says whether one can. Returns whether a player was added.
   ///
-  /// Called by `MachineCoordinator`. Everything else adds a player with `ctx.add_player()`, which goes through it.
+  /// Called by `GameSelectSystem`. Everything else adds a player with `ctx.add_player()`, which goes through it.
   fn add_player(&mut self, ctx: &ServiceContext) -> bool;
-  /// Whether a player can be added right now. The coordinator publishes `PlayerEntry` from this.
+  /// Whether a player can be added right now. `GameSelectSystem` publishes `PlayerEntry` from this.
   fn can_add_player(&self) -> bool;
+  /// The game types a game can be, which the menu lists for a player to pick from. Which one the next game is, is
+  /// `SelectedGameType`.
+  fn game_types(&self) -> &[GameType];
   /// Ends the game in progress early, skipping the rest of the current turn. `GameEnding` still runs, with `reason`
   /// (`GameEndReason::Quit`, or `SlamTilted`). Does nothing if no game is started, or it's already ending.
   fn quit_game(&mut self, reason: GameEndReason, ctx: &ServiceContext);

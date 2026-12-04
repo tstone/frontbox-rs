@@ -383,6 +383,10 @@ impl MachineSystem {
   /// Fill the boards' color tables with `colors` (RT), in place of any before. From then on, an LED set to one of them
   /// is set by its entry. See [`ContextLights::use_color_table`].
   pub(crate) fn use_color_table(&mut self, colors: Vec<Rgb>, ctx: &ServiceContext) {
+    if !ctx.color_tables {
+      log::info!(target: "frontbox::machine", "Color tables are off (BootConfig::color_tables), so every LED is set by its color");
+      return;
+    }
     let changed = self
       .color_tables
       .use_colors(colors, &ctx.lights, &ctx.config);
@@ -481,11 +485,10 @@ impl System for MachineSystem {
       self.send_color_table_entries(self.color_tables.entries());
     } else if let Some(ConfigChanged(key)) = event.downcast_ref::<ConfigChanged>() {
       self.update_drivers_on_config_change(key, ctx);
-      if *key == COLOR_TABLES.display().key
-        || ctx
-          .lights
-          .corrections()
-          .any(|correction| correction.uses_config(key))
+      if ctx
+        .lights
+        .corrections()
+        .any(|correction| correction.uses_config(key))
       {
         self.refresh_color_tables(ctx);
       }

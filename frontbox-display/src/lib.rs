@@ -6,7 +6,6 @@ mod display_definition;
 mod display_device;
 mod display_manager;
 mod display_system;
-pub mod menu;
 mod warning_system;
 
 pub use bundle::{add_bundle, bundle_hint};

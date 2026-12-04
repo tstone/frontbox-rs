@@ -11,6 +11,8 @@ pub struct AppConfig {
   pub system_interval: Duration,
   pub watchdog_interval: Option<Duration>,
   pub light_radius: f32,
+  /// See [`BootConfig::color_tables`]
+  pub color_tables: bool,
   /// What's in the content folder, and what code added while the app was built. See [`App::resources`](crate::app::App::resources)
   pub resources: Arc<Resources>,
   /// See [`App::plane`](crate::app::App::plane)
@@ -25,6 +27,7 @@ impl AppConfig {
       system_interval: boot.system_interval,
       watchdog_interval: boot.platform.watchdog_interval(),
       light_radius: boot.light_radius,
+      color_tables: boot.color_tables,
       resources: Arc::new(Resources::in_folder(boot.content_path.clone())),
       planes: Vec::new(),
     }
@@ -38,6 +41,7 @@ impl Default for AppConfig {
       system_interval: Duration::ZERO,
       watchdog_interval: None,
       light_radius: DEFAULT_LIGHT_RADIUS,
+      color_tables: true,
       resources: Arc::default(),
       planes: Vec::new(),
     }

@@ -122,7 +122,7 @@ fn app_with(ball_manager: StandardBallManager) -> App {
   });
   app
     .system(ball_manager)
-    .system(MachineCoordinator::new(STANDARD_GAME_TYPE))
+    .system(GameSelectSystem::new(STANDARD_GAME_TYPE))
     .system(CompetitiveGame::new(
       1,
       vec![
@@ -966,6 +966,34 @@ fn holding_a_flipper_puts_off_a_ball_search() {
 }
 
 #[test]
+fn a_ball_on_its_way_to_the_plunge_lane_is_not_searched_for() {
+  let mut g = Game::start();
+  let searches = g.record(|e: &RoutineStarted<BallSearching>| e.routine.round);
+  // the delay goes round while no ball is loose, and runs out just after the trough counts the ball as gone
+  g.advance(Duration::from_millis(13_900));
+  g.hit_switch(START);
+  g.in_trough -= 1;
+  g.scenario.open_switch(TROUGH[g.in_trough]);
+  g.advance(Duration::from_secs(3)); // still rolling to the lane
+  assert!(searches.take().is_empty());
+}
+
+#[test]
+fn a_ball_just_plunged_is_not_searched_for() {
+  let mut g = Game::start();
+  let searches = g.record(|e: &RoutineStarted<BallSearching>| e.routine.round);
+  g.hit_switch(START);
+  g.eject_into_lane();
+  // the delay goes round while the ball waits in the lane, and runs out just after it's plunged
+  g.advance(Duration::from_millis(14_000));
+  g.open_switch(PLUNGE);
+  g.advance(Duration::from_secs(3)); // on its way up the lane
+  assert!(searches.take().is_empty());
+  g.advance(Duration::from_secs(14));
+  assert_eq!(searches.take(), [1], "a whole delay after it entered play");
+}
+
+#[test]
 fn a_ball_waiting_in_the_plunge_lane_is_not_searched_for() {
   let mut g = Game::start();
   g.hit_switch(START);
@@ -988,12 +1016,15 @@ fn a_drain_with_the_coin_door_open_is_put_back_into_play() {
   g.drain();
   assert!(drains.take().is_empty());
   assert!(saves.take().is_empty());
-  assert_eq!(g.ejects(), 2);
   assert_eq!(turns.take(), [0], "the turn goes on");
+  // there may be no high voltage with the door open, so the ball waits for it to close
+  g.advance(Duration::from_secs(10));
+  assert_eq!(g.ejects(), 1);
+  g.close_switch(COIN_DOOR);
+  assert_eq!(g.ejects(), 2);
 
   // With the door closed, drains count again
   g.serve();
-  g.close_switch(COIN_DOOR);
   g.outlast_ball_save();
   g.drain();
   assert_eq!(drains.take(), [0]);

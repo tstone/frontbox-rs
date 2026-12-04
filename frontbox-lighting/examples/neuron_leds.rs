@@ -27,7 +27,7 @@ async fn main() {
     .format(|buf, record| writeln!(buf, "[{}] {}\r", record.level(), record.args()))
     .init();
 
-  let exp_network = ExpNetwork::new(vec![ExpBoard::neuron().wire_led_port(
+  let exp_network = ExpNetwork::new(vec![ExpBoard::neuron("FP-CPU-2000-6").wire_led_port(
     1,
     LedPort::ws2812().leds(vec![
       &lights::DEMO1,

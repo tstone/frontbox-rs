@@ -23,9 +23,13 @@ pub fn load<T: DeserializeOwned>(source: &str) -> Result<T, FormatError> {
   options().from_str(source).map_err(FormatError::Read)
 }
 
-/// Serializes a scene to RON text
+/// Serializes a scene to RON text, with `\n` line endings on every platform, so a file saved on Windows is the same
+/// as one saved anywhere else
 pub fn save<T: Serialize>(scene: &T) -> Result<String, FormatError> {
-  let config = PrettyConfig::new().indentor("  ").extensions(extensions());
+  let config = PrettyConfig::new()
+    .indentor("  ")
+    .new_line("\n")
+    .extensions(extensions());
   options()
     .to_string_pretty(scene, config)
     .map_err(FormatError::Write)

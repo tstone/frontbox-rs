@@ -85,9 +85,22 @@ impl<'a> ServiceContext<'a> {
       .ok();
   }
 
+  /// [`emit`](Self::emit), for an event already boxed by code that doesn't know its type
+  pub(crate) fn emit_boxed(&self, sender: u64, event: EventBox) {
+    self
+      .app_sender
+      .send(AppMessage::EmitEvent(Some(sender), event))
+      .ok();
+  }
+
   /// Send something to tracers only
   pub(crate) fn trace(&self, event: TraceEvent) {
     self.app_sender.send(AppMessage::TracerEvent(event)).ok();
+  }
+
+  /// Each system that needs others, and what was found for each from where it is. See [`System::requires`].
+  pub(crate) fn check_dependencies(&self) -> Vec<CheckedSystem> {
+    check_dependencies(self.groups)
   }
 
   // -- Systems access --

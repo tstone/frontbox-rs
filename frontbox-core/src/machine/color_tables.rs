@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::LazyLock;
 
 use crate::prelude::*;
 
@@ -32,12 +31,10 @@ impl ColorTables {
     self.refresh(lights, config)
   }
 
-  /// Work out each entry's color again, as corrections or [`COLOR_TABLES`] may have changed. Returns the entries whose
-  /// color changed, by board address. While [`COLOR_TABLES`] is off the tables are empty, so every LED is set by color.
+  /// Work out each entry's color again, as corrections may have changed. Returns the entries whose color changed, by
+  /// board address.
   pub fn refresh(&mut self, lights: &LightLookup, config: &ConfigCollection) -> Vec<(u8, u8, Rgb)> {
-    if self.colors.is_empty() || !config.get(&COLOR_TABLES) {
-      // nothing is sent: the boards keep their entries, but no LED is set to one
-      self.boards.clear();
+    if self.colors.is_empty() {
       return Vec::new();
     }
     let corrections = lights.resolve_corrections(config);
@@ -101,18 +98,6 @@ impl ColorTables {
     table.by_color.get(&color).copied()
   }
 }
-
-/// Whether LEDs are set from the EXP boards' color tables. Off sets every LED by its color (RD), as before there were
-/// tables, to compare with them or to go without them on hardware they don't work on.
-pub static COLOR_TABLES: LazyLock<Config<bool>> = LazyLock::new(|| {
-  Config::new(
-    "Color Tables",
-    "Sends the game's palette colors to the lights in half the bytes. Off sends every color as it is.",
-    true,
-    Toggle,
-  )
-  .key("color_tables")
-});
 
 /// The entries in a board's color table
 const TABLE_SIZE: usize = 256;
@@ -243,30 +228,6 @@ mod tests {
   }
 
   #[test]
-  fn with_color_tables_off_no_color_has_an_entry() {
-    let lights = lookup(vec![&PLAIN]);
-    let config = ConfigCollection::default();
-    config.set(&COLOR_TABLES, false);
-    let mut tables = ColorTables::default();
-    let address = led_of(&lights, "plain").exp;
-    assert!(tables.use_colors(vec![RED], &lights, &config).is_empty());
-    assert_eq!(tables.entry(address, RED), None);
-
-    // turned on, every entry is sent
-    config.set(&COLOR_TABLES, true);
-    assert_eq!(
-      tables.refresh(&lights, &config),
-      [(address.board_address, 0, RED)]
-    );
-    assert_eq!(tables.entry(address, RED), Some(0));
-
-    // and off again, none is used
-    config.set(&COLOR_TABLES, false);
-    assert!(tables.refresh(&lights, &config).is_empty());
-    assert_eq!(tables.entry(address, RED), None);
-  }
-
-  #[test]
   fn colors_past_the_table_are_left_out() {
     let lights = lookup(vec![&PLAIN, &CORRECTED]);
     let colors = (0..200).map(|i| Rgb::new(i as u8, 0, 0)).collect();
@@ -276,7 +237,12 @@ mod tests {
   }
 
   fn app() -> App {
+    app_with_color_tables(true)
+  }
+
+  fn app_with_color_tables(color_tables: bool) -> App {
     App::new(BootConfig {
+      color_tables,
       exp_network: ExpNetwork::new(vec![board(vec![&PLAIN, &CORRECTED])]),
       config_path: None,
       metrics_path: None,
@@ -284,6 +250,18 @@ mod tests {
       system_interval: Duration::from_millis(10),
       ..BootConfig::default()
     })
+  }
+
+  #[test]
+  fn with_color_tables_off_every_led_is_set_by_its_color() {
+    let mut s = Scenario::new(app_with_color_tables(false)).start();
+    let plain = s.act(|ctx| led_of(&ctx.lights, "plain"));
+    s.act(|ctx| ctx.lights.use_color_table(vec![RED, WHITE]));
+    s.act(|ctx| ctx.lights.set(plain.exp, vec![(plain.index, RED)]));
+    assert_eq!(
+      s.hardware().led(plain.exp, plain.index),
+      Some(VirtualLed::Color(RED))
+    );
   }
 
   #[test]

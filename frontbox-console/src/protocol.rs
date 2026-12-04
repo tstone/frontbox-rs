@@ -1,3 +1,4 @@
+use frontbox_core::prelude::CheckedDependency;
 use frontbox_core::prelude::ConfigDomainValue;
 use frontbox_core::prelude::DriverMode;
 use frontbox_core::prelude::Hardware;
@@ -146,6 +147,9 @@ pub struct System {
   pub public: bool,
   /// What it's for, when it says
   pub description: Option<&'static str>,
+  /// The systems it needs (see `System::requires`), and the one found for each. Empty until they're checked, once
+  /// systems have spawned.
+  pub dependencies: Vec<CheckedDependency>,
   /// When it was spawned, in milliseconds since the console started (as `TraceRecord::at_ms`)
   pub spawned_ms: u64,
   /// When it was despawned. A despawned system is kept for a while, to look back at.

@@ -116,6 +116,19 @@ pub fn derive_state(input: TokenStream) -> TokenStream {
   TokenStream::from(expanded)
 }
 
+/// Turn any type into a Frontbox Slot
+#[proc_macro_derive(Slot)]
+pub fn derive_slot(input: TokenStream) -> TokenStream {
+  let input = parse_macro_input!(input as DeriveInput);
+  let name = &input.ident;
+
+  let expanded = quote! {
+      impl frontbox_core::systems::Slot for #name {}
+  };
+
+  TokenStream::from(expanded)
+}
+
 /// Turn any object in a Frontbox Tag
 #[proc_macro_derive(Tag)]
 pub fn derive_tag(input: TokenStream) -> TokenStream {
