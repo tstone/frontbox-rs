@@ -168,6 +168,8 @@ mod cradle;
 mod credits;
 mod game_management;
 mod game_select;
+#[cfg(feature = "sound")]
+mod jukebox;
 mod leaderboards;
 pub mod metrics;
 mod moment_scene;
@@ -187,6 +189,8 @@ pub use cradle::*;
 pub use credits::*;
 pub use game_management::*;
 pub use game_select::*;
+#[cfg(feature = "sound")]
+pub use jukebox::*;
 pub use leaderboards::*;
 pub use operator_menu::*;
 pub use points_screen_system::*;

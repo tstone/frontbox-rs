@@ -1,0 +1,149 @@
+Scene(
+  version: 2,
+  variables: {
+    "title": Text("Wonder"),
+    "artist": Text("INZO"),
+    "position": Text("3/12"),
+    "playing": Bool(true),
+  },
+  modulators: {
+    "Modulator 1": (
+      waveform: (
+        attack: Sinusoid,
+      ),
+      rate: 1.0,
+    ),
+  },
+  timing: (
+    duration: 2.0,
+    cycle: Forever,
+  ),
+  layers: [
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Background",
+        fill: (
+          base: Solid(Fixed(0, 0, 0, 255)),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Title",
+        fill: (
+          base: Solid(Fixed(255, 255, 255, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(58.0, 9.5)),
+          ],
+          base: Text(
+            text: Variable("title"),
+            font: "frontbox/fonts/TenFatGuys.ttf",
+            size: Fixed(16.0),
+            width: Fixed(112.0),
+            height: Fixed(16.0),
+            align: Center,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Artist",
+        fill: (
+          base: Solid(Fixed(157, 205, 220, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(58.0, 20.5)),
+          ],
+          base: Text(
+            text: Variable("artist"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(112.0),
+            height: Fixed(7.0),
+            align: Center,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Position",
+        fill: (
+          base: Solid(Fixed(110, 110, 130, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(18.0, 28.5)),
+          ],
+          base: Text(
+            text: Variable("position"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(32.0),
+            height: Fixed(7.0),
+            align: Left,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Playing",
+        visible: Variable("playing"),
+        fill: (
+          base: Solid(Fixed(252, 200, 0, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(88.0, 28.5)),
+          ],
+          base: Text(
+            text: Fixed("PLAYING"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(52.0),
+            height: Fixed(7.0),
+            align: Right,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+          adjust: [
+            Shadow(
+              offset: Fixed(0.0, 0.0),
+              blur: Modulated(
+                modulator: "Modulator 1",
+                spread: Float(0.0, 3.0),
+                phase: Fixed(0.0),
+              ),
+              spread: Fixed(0.0),
+              color: Fixed(252, 200, 0, 255),
+            ),
+          ],
+        ),
+      ),
+    ),
+  ],
+)

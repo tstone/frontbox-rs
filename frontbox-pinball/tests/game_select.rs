@@ -64,7 +64,7 @@ fn start() -> Scenario {
               .with::<Jukebox, _>(|jukebox| jukebox.start(ctx.into()))
               .unwrap_or(false)
           })
-          .description("Play any track"),
+          .description("Play music"),
         )
         .menu_opens_when_held(SwitchQ::names([LEFT, RIGHT]), Duration::from_millis(1250))
         .menu_opens_when_held(SwitchQ::name(LEFT), Duration::from_millis(2500))
@@ -491,6 +491,6 @@ fn the_menu_has_each_description() {
   let mut s = start();
   let menu = menu(&mut s);
   assert_eq!(menu.description(DOUBLES), Some("Two against two"));
-  assert_eq!(menu.description(JUKEBOX), Some("Play any track"));
+  assert_eq!(menu.description(JUKEBOX), Some("Play music"));
   assert_eq!(menu.description(STANDARD), None);
 }

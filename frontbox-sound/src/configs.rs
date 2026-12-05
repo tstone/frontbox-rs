@@ -15,8 +15,8 @@ use frontbox_core::prelude::*;
 
 /// The volume where sounds play as recorded, and the highest [`VOLUME`]
 pub const MAX_VOLUME: u8 = 20;
-/// The highest volume of music, callouts, or SFX: 10 dB louder than recorded, for sounds recorded quieter than the rest
-pub const MAX_GROUP_VOLUME: u8 = 25;
+/// The highest volume of music, callouts, or SFX: 20 dB louder than recorded, for sounds recorded quieter than the rest
+pub const MAX_GROUP_VOLUME: u8 = 30;
 /// How much louder each step is, in decibels
 const DB_PER_STEP: f32 = 2.0;
 
@@ -38,7 +38,7 @@ pub static VOLUME: LazyLock<Config<u8>> = LazyLock::new(|| {
 pub static MUSIC_VOLUME: LazyLock<Config<u8>> = LazyLock::new(|| {
   group_volume_config(
     "Music Volume",
-    "How loud music is, from 0 (silent) to 25. 20 is as recorded, and above it is louder, which can clip.",
+    "How loud music is, from 0 (silent) to 30. 20 is as recorded, and above it is louder, which can clip.",
     "music_volume",
   )
 });
@@ -47,7 +47,7 @@ pub static MUSIC_VOLUME: LazyLock<Config<u8>> = LazyLock::new(|| {
 pub static CALLOUT_VOLUME: LazyLock<Config<u8>> = LazyLock::new(|| {
   group_volume_config(
     "Callout Volume",
-    "How loud callouts are, from 0 (silent) to 25. 20 is as recorded, and above it is louder, which can clip.",
+    "How loud callouts are, from 0 (silent) to 30. 20 is as recorded, and above it is louder, which can clip.",
     "callout_volume",
   )
 });
@@ -57,7 +57,7 @@ pub static CALLOUT_VOLUME: LazyLock<Config<u8>> = LazyLock::new(|| {
 pub static SFX_VOLUME: LazyLock<Config<u8>> = LazyLock::new(|| {
   group_volume_config(
     "SFX Volume",
-    "How loud sound effects are, from 0 (silent) to 25. 20 is as recorded, and above it is louder, which can clip.",
+    "How loud sound effects are, from 0 (silent) to 30. 20 is as recorded, and above it is louder, which can clip.",
     "sfx_volume",
   )
 });
@@ -96,7 +96,7 @@ mod tests {
 
   #[test]
   fn a_group_volume_above_the_top_is_louder_than_recorded() {
-    assert_eq!(volume_db(MAX_GROUP_VOLUME), Some(10.0));
+    assert_eq!(volume_db(MAX_GROUP_VOLUME), Some(20.0));
     assert_eq!(CALLOUT_VOLUME.default(), MAX_VOLUME);
   }
 }

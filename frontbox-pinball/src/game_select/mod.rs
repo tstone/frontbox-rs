@@ -31,16 +31,13 @@
 //!
 //! ```rust,ignore
 //! app.system(
-//!   GameSelectSystem::new("Standard").menu_program(
-//!     MenuProgram::new("Jukebox", |ctx| ctx.systems.with::<Jukebox, _>(|jukebox| jukebox.start(ctx.into())).unwrap_or(false))
-//!       .description("Play any track"),
-//!   ),
+//!   GameSelectSystem::new("Standard").menu_program(JukeboxSystem::menu_program()),
 //! );
 //! app.system(
 //!   CompetitiveGame::new(4, team_systems, in_play_switches)
 //!     .game_types(["Standard".into(), GameType::new("Co-op").teams(1)]),
 //! );
-//! app.system(Jukebox::new());
+//! app.system(JukeboxSystem::new().browse_switches(left_flipper, right_flipper));
 //! ```
 
 mod game_select_ext;

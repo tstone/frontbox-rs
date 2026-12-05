@@ -18,7 +18,6 @@
   - Track editor: the loop points and first beat marked on the track's waveform (as the scene timeline draws sounds'), and dragged there. "Hear the loop" plays in the browser with no gap; hearing a loop's crossfade needs the machine to play a track from a time, as `SoundPreviewRequested` plays a sound.
   - A track file that can't be read shows as having no settings; say why instead, from what `Track::of` logs.
   - The console now depends on `frontbox-sound` to name `Music`. Resources describing themselves (name, folder, extensions, how to preview) would let it list whatever an app has, and replace each kind's own endpoints in `server.rs`.
-- `JukeboxSystem`: a `MenuProgram` that lists every music track (`Resources::names::<Music>()`) and plays one at a time, holding `MachineProgram` and asking `MusicSystem` for it at `MusicPriority::OVERRIDE` (the game's music comes back on its own when it's released). Shows each one's title and artist from its `Track` file, or its file name without one. Publishes `Jukebox(Option<JukeboxView>)`, drawn by `JukeboxScreenSystem`.
 - Scene clips, for a character or object that animates on its own. A clip is a named range of a scene's timeline with its own cycle (loop or once) and an optional next clip. A scene drawn inside another (a `Scene` fill) has its clip chosen by one of the outer scene's variables, and the clip's clock starts when it's chosen; that start time is playback state, kept in `Playback`. A character is then a scene with clips (`idle`, `walk`, `cheer`), and the game sets one variable.
 - Scene clips: import an Aseprite export (sheet plus JSON tags) as a scene with a clip for each tag, using its frame durations.
 - Scene editor: objects. A library of scenes to place inside the open one, double-click to edit one in place, and a clip picker on each one placed.
@@ -51,6 +50,7 @@
 - DMD speed: skip a layer for samples outside its region's transformed bounds; build DMD graphs from the pixel grid instead of O(n²) `Graph::build`.
 - Sound: schedule scene sound starts a tick ahead on the audio clock, for starts finer than a tick.
 - Sound: apply-able effects (warble, reverb, glitch)
+- Scorebit integration
 - Docs: there seems to be a layering emerging: setup hardware + verify that works; setup systems for hardware (Scoop) and shots (ShotSystem); build modes on top of that
 - Setup guide/script/tool
 - Carousel can scroll vertically as well
