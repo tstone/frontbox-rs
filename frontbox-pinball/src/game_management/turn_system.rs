@@ -103,8 +103,6 @@ impl TurnSystem {
       turn: turn.number,
       reason: turn.reason,
     });
-
-    ctx.emit(Synchronize);
   }
 
   /// Whether a ball is being played: the turn's ball has been served, and the turn isn't ending

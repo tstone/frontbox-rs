@@ -69,6 +69,7 @@ Switch test | `SwitchTestSystem` | `SwitchTest` | `SwitchTestScreenSystem`
 Metrics report | `MetricsReportSystem` | `MetricsReport` | `DmdMetricsReportScreenSystem`
 Initials entry | `LeaderboardsSystem` | `InitialsEntry` | `InitialsEntryScreenSystem`
 Points | `ScoreSystem`, the game manager | `Scores`, `GameSession` | `PointsScreenSystem`
+Jukebox | `JukeboxSystem` | `Jukebox` | `JukeboxScreenSystem`
 
 - The working system is named for what it does (`GameSelectSystem`, `LeaderboardsSystem`, `OperatorMenuSystem`),
   and never mentions a display.

@@ -1,0 +1,205 @@
+Scene(
+  version: 2,
+  variables: {
+    "title": Text("Wonder"),
+    "artist": Text("INZO"),
+  },
+  modulators: {
+    "Hue": (
+      waveform: (
+        attack: Linear,
+      ),
+      rate: 1.0,
+      beats: 16.0,
+    ),
+  },
+  timing: (
+    duration: 2.0,
+    cycle: Forever,
+    tempo: 120.0,
+    aligned_to_beats: true,
+  ),
+  layers: [
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Background",
+        fill: (
+          base: Solid(Fixed(0, 0, 0, 255)),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Bass",
+        fill: (
+          base: Gradient(
+            stops: [
+              (
+                at: Fixed(0.0),
+                color: Modulated(
+                  modulator: "Hue",
+                  spread: Color(
+                    hue: (180.0, 540.0),
+                  ),
+                  phase: Fixed(0.0),
+                ),
+              ),
+              (
+                at: Fixed(1.0),
+                color: Fixed(0, 0, 0, 0),
+              ),
+            ],
+            style: Radial,
+          ),
+          adjust: [
+            Opacity(ExternalEnvelope(
+              source: Music(
+                analysis: Band(Bass),
+              ),
+              spread: Float(0.2, 0.7),
+              release: 0.3,
+            )),
+          ],
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 16.0)),
+          ],
+          base: Ellipse(
+            rx: ExternalEnvelope(
+              source: Music(
+                analysis: Band(Bass),
+              ),
+              spread: Float(30.0, 72.0),
+              release: 0.3,
+            ),
+            ry: ExternalEnvelope(
+              source: Music(
+                analysis: Band(Bass),
+              ),
+              spread: Float(10.0, 24.0),
+              release: 0.3,
+            ),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Kick",
+        fill: (
+          base: Gradient(
+            stops: [
+              (
+                at: Fixed(0.0),
+                color: Fixed(255, 255, 255, 255),
+              ),
+              (
+                at: Fixed(0.6),
+                color: Modulated(
+                  modulator: "Hue",
+                  spread: Color(
+                    hue: (0.0, 360.0),
+                  ),
+                  phase: Fixed(0.0),
+                ),
+              ),
+              (
+                at: Fixed(1.0),
+                color: Fixed(0, 0, 0, 0),
+              ),
+            ],
+            style: Radial,
+          ),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 16.0)),
+          ],
+          base: Circle(
+            radius: ExternalEnvelope(
+              source: Music(
+                analysis: Band(Kick),
+              ),
+              spread: Float(3.0, 15.0),
+              release: 0.15,
+              threshold: 0.3,
+              ratio: 2.0,
+            ),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Hats",
+        fill: (
+          base: Solid(Fixed(255, 255, 255, 255)),
+          adjust: [
+            Opacity(ExternalEnvelope(
+              source: Music(
+                analysis: Band(Hats),
+              ),
+              spread: Float(0.0, 0.8),
+              release: 0.1,
+              threshold: 0.4,
+            )),
+          ],
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 16.0)),
+          ],
+          base: Rect(
+            width: ExternalEnvelope(
+              source: Music(
+                analysis: Band(Hats),
+              ),
+              spread: Float(20.0, 128.0),
+              release: 0.1,
+            ),
+            height: Fixed(1.0),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Title",
+        fill: (
+          base: Solid(Fixed(255, 255, 255, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 28.5)),
+          ],
+          base: Text(
+            text: Variable("title"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(124.0),
+            height: Fixed(7.0),
+            align: Center,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+          adjust: [
+            Shadow(
+              offset: Fixed(0.0, 0.0),
+              blur: Fixed(0.0),
+              spread: Fixed(1.0),
+              color: Fixed(0, 0, 0, 255),
+            ),
+          ],
+        ),
+      ),
+    ),
+  ],
+)

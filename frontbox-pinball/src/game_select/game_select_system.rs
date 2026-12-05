@@ -54,10 +54,7 @@ const MENU_TIMEOUT: Duration = Duration::from_secs(30);
 /// ```rust,ignore
 /// app.system(
 ///   GameSelectSystem::new("Standard")
-///     .menu_program(
-///       MenuProgram::new("Jukebox", |ctx| ctx.systems.with::<Jukebox, _>(|jukebox| jukebox.start(ctx.into())).unwrap_or(false))
-///         .description("Play any track"),
-///     )
+///     .menu_program(JukeboxSystem::menu_program())
 ///     .menu_opens_when_held(SwitchQ::name("action"), Duration::from_millis(1250))
 ///     .menu_opens_when_held(SwitchQ::name("left_flipper_button"), Duration::from_millis(2500))
 ///     .menu_switches(
@@ -567,8 +564,8 @@ impl System for GameSelectSystem {
 /// for it, and returns whether it did.
 ///
 /// ```rust,ignore
-/// MenuProgram::new("Jukebox", |ctx| ctx.systems.with::<Jukebox, _>(|jukebox| jukebox.start(ctx.into())).unwrap_or(false))
-///   .description("Play any track")
+/// MenuProgram::new("Jukebox", |ctx| ctx.systems.with::<JukeboxSystem, _>(|jukebox| jukebox.start(ctx.into())).unwrap_or(false))
+///   .description("Play music")
 /// ```
 pub struct MenuProgram {
   name: &'static str,
@@ -586,7 +583,7 @@ impl MenuProgram {
     }
   }
 
-  /// A line about it for the menu to show under its name, such as "Play any track"
+  /// A line about it for the menu to show under its name, such as "Play music"
   pub fn description(mut self, description: &'static str) -> Self {
     self.description = Some(description);
     self

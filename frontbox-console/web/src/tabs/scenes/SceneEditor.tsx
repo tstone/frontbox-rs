@@ -10,7 +10,7 @@ import ViewAngleMenu from './ViewAngleMenu'
 import { typingIn } from '../../lib/keys'
 import { cssColor } from '../../lib/leds'
 import { machine } from '../../state/console'
-import { addContentScene, contentScenes, saveContentScene } from '../../state/contentScenes'
+import { addContentScene, contentScenes, refreshContentScenes, saveContentScene } from '../../state/contentScenes'
 import { playContentSound } from '../../state/contentSounds'
 import { clearMachinePreview, machinePreviewAvailable, machinePreviewRunning, setMachinePreview, showOnMachine } from '../../state/machinePreview'
 import {
@@ -34,10 +34,11 @@ import PlayfieldView, { countOnPlane, type PreviewSpace, type ViewAngle } from '
 import PropertiesPanel, { drawnPoints } from './PropertiesPanel'
 import ConfirmDialog from './ConfirmDialog'
 import { createPlayback } from './playback'
+import { createPreviewTrack } from './previewTrack'
 import { Dropdown, NumberBox, LayerSurfacesContext, NodePickingContext, RegionPickingContext, RegionVisibilityContext, SceneContext, ShapePosesContext, type NodePicking, type RegionVisibility, type ShapePoses } from './SceneFields'
 import { configNodes, is, openTransform, selectionNode } from './configNodes'
 import { ConfigTreeContext, createConfigTree } from './configTree'
-import { changesEachCycle, cycleCount, editedScene, isOpen, layerPlace, layerPlane, withBehind, placeDisplay, sceneSource, selectedShape, snap as snapTime, withKey, withPick, withoutDroppedVariables, withoutDroppedTiming, type Lens, type LayerPlace, type Scene, type SceneLayer, type Selection, type Vec2 } from './sceneModel'
+import { changesEachCycle, cycleCount, editedScene, isOpen, layerPlace, layerPlane, withBehind, placeDisplay, sceneSource, selectedShape, snapIn, forgetDroppedTiming, withKey, withPick, withoutDroppedVariables, withoutDroppedTiming, type Lens, type LayerPlace, type Scene, type SceneLayer, type Selection, type Vec2 } from './sceneModel'
 import LayerTools, { drawnLayer, toolAspect, type DrawnTool } from './LayerTools'
 import { LayerColorContext, layerColor, layerColorClass, type LayerColor } from './ScenePortal'
 import { createLayerMenu, LayerMenuContext } from './LayerMenu'
@@ -126,6 +127,21 @@ function clipLightColor({ lightIndex, lights, frames }: SceneClip, frame: number
 }
 
 /**
+ * The volume a clip's sound follows while it plays, as seconds after it starts with the volume then: its layer's
+ * volume at each frame from its start to the end of the cycle, a cycle `duration` seconds long. None for a layer whose
+ * volume can't change.
+ */
+function followedVolumes({ at, volume, volumes }: ClipSound, duration: number): [number, number][] {
+  if (!volumes || volumes.length < 2) return []
+  const followed: [number, number][] = [[0, volume]]
+  volumes.forEach((frameVolume, frame) => {
+    const time = (duration * frame) / (volumes.length - 1)
+    if (time > at) followed.push([time - at, frameVolume])
+  })
+  return followed
+}
+
+/**
  * Edits a scene from the content folder. A scene is opened by mounting one of these, with `source` being its file. It hands
  * `onLeaving` what says whether it can be left now, which asks about unsaved changes when it can't.
  */
@@ -178,12 +194,18 @@ export default function SceneEditor(props: {
 
   // each play of the scene makes its own random choices, as each playback in the game does
   const playback = createPlayback(() => scene()?.timing, () => sceneClip(clipCycle()) !== null && !sceneClipError(), reseedScenePreview)
+  // a track played under the preview of a scene that keeps time with the music
+  const previewTrack = createPreviewTrack(name, playback, () => scene()?.timing?.tempo !== undefined)
 
   // read without tracking while playing, as those moments come from the clip
   const moment = () => (playback.playing() ? untrack(playback.position) : playback.position())
   const momentCycle = () => (playback.playing() ? untrack(playback.cycle) : playback.cycle())
 
-  const changesEach = createMemo(() => scene() !== null && changesEachCycle(scene()!))
+  /** The music the preview's frames are rendered with, which changes only when the track or where it starts does */
+  const music = createMemo(() => previewTrack.music(), null, { equals: (a, b) => a?.track === b?.track && a?.from === b?.from })
+
+  // with music, each cycle is at another place in it, so differs from the one before
+  const changesEach = createMemo(() => scene() !== null && (changesEachCycle(scene()!) || music() !== null))
 
   /** Which clip is playing. A scene that's the same every cycle has the one, on a loop. */
   const clipCycle = () => (changesEach() ? (playback.cycle() ?? 0) : 0)
@@ -201,25 +223,25 @@ export default function SceneEditor(props: {
   const send = (source: SceneSource) => {
     latest = source
     setSent(source)
-    renderScene(source, size(), moment(), momentCycle(), reference())
-    if (playback.playing()) renderClips(source, size(), reference(), untrack(clipCycles))
+    renderScene(source, size(), moment(), momentCycle(), reference(), music())
+    if (playback.playing()) renderClips(source, size(), reference(), untrack(clipCycles), music())
   }
 
   // moving on to a cycle wants the one after it, where `send` is for changes to the scene
   createEffect(() => {
     const cycles = clipCycles()
     untrack(() => {
-      if (playback.playing()) renderClips(latest, size(), reference(), cycles)
+      if (playback.playing()) renderClips(latest, size(), reference(), cycles, music())
     })
   })
 
-  createEffect(on(reference, () => send(latest), { defer: true }))
+  createEffect(on([reference, music], () => send(latest), { defer: true }))
 
   // while the machine's editor preview is on, it shows the same moment on its own lights and displays. It's told when
   // the scene changes and when play starts, pauses, or is moved, and keeps its own time while playing.
   createEffect(() => {
     if (!machinePreviewRunning() || machine.connection !== 'connected') return
-    showOnMachine({ source: sent(), time: moment(), cycle: momentCycle(), seed: untrack(scenePreviewSeed), playing: playback.playing() })
+    showOnMachine({ source: sent(), time: moment(), cycle: momentCycle(), seed: untrack(scenePreviewSeed), playing: playback.playing(), music: music() })
   })
   onCleanup(clearMachinePreview)
 
@@ -243,6 +265,13 @@ export default function SceneEditor(props: {
     const reply = sceneRender()
     return reply && 'error' in reply ? reply.error : null
   }
+
+  /**
+   * Whether editing waits for the error to be fixed: only once RON that's been typed can't be read, as the editor then
+   * shows the last scene that could be, and an edit there would replace what was typed. A scene that's been edited here
+   * is the one the editor shows, so it can still be edited to fix whatever's wrong with it.
+   */
+  const locked = () => error() !== null && 'Ron' in sent()
 
   // also the first render, and picks back up after a reconnect or once the machine has its hardware
   createEffect(() => {
@@ -297,7 +326,9 @@ export default function SceneEditor(props: {
       return (from.cycle !== cycle || at > from.position) && at <= position
     }
     // the machine plays them itself while it's showing the scene
-    if (!untrack(machinePreviewRunning)) clip.sounds.filter(passed).forEach(({ sound, volume, skip, length }) => playContentSound(sound, volume, skip, length))
+    const duration = untrack(() => scene()?.timing?.duration) ?? 0
+    if (!untrack(machinePreviewRunning))
+      clip.sounds.filter(passed).forEach((start) => playContentSound(start.sound, start.volume, start.skip, start.length, followedVolumes(start, duration)))
     heard = { cycle, position }
   })
 
@@ -357,6 +388,7 @@ export default function SceneEditor(props: {
   const save = () =>
     workOnFile('saving', async () => {
       setSaved(await saveContentScene(name(), latest))
+      previewTrack.remember()
     })
 
   /** Goes on editing the new file. A name that's taken is refused, so this never writes over another scene. */
@@ -366,6 +398,7 @@ export default function SceneEditor(props: {
       setSaved(written)
       setName(chosen)
       writeReference(chosen, reference())
+      previewTrack.remember()
       props.onRename(chosen)
       setFileError(null)
     })
@@ -380,6 +413,7 @@ export default function SceneEditor(props: {
       setRon(saved())
     })
     send({ Ron: saved() })
+    previewTrack.restore()
   }
 
   /** Leaves at once, unsaved changes or not */
@@ -393,6 +427,11 @@ export default function SceneEditor(props: {
     setConfirming('close')
     return false
   })
+
+  // the scenes to preview with this one, which the folder can have gained or lost since they were last read
+  onMount(() => void refreshContentScenes())
+  // a timing kept from the last scene edited isn't this one's
+  forgetDroppedTiming()
 
   onMount(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -624,7 +663,7 @@ export default function SceneEditor(props: {
     const node = id === null ? undefined : tree.find(id)
     const prop = node && is(node, 'prop')
     if (!prop || !scene()?.timing) return false
-    const at = snapTime(playback.position())
+    const at = snapIn(scene()!, playback.position())
     const current = prop.lens.get()
     if ('Keyframes' in current) prop.lens.set({ Keyframes: withKey(current.Keyframes, at) })
     else if ('Random' in current) prop.lens.set({ Random: withPick(current.Random, at) })
@@ -936,7 +975,7 @@ export default function SceneEditor(props: {
         <RegionVisibilityContext.Provider value={regionVisibility}>
         <ShapePosesContext.Provider value={shapePoses}>
         <div class="scene-editor" ref={root}>
-        <HeaderTakeover tab="scenes">
+        <HeaderTakeover tab="resources">
           <div class="scene-file-header">
             <button type="button" class="scene-button" onClick={close}>
               ← Scenes
@@ -1132,12 +1171,16 @@ export default function SceneEditor(props: {
                     >
                       <Show when={error() !== null}>
                         <p class="scene-note scene-note-warn">
-                          {scene() === null ? "This scene can't be read. Fix the error to edit it." : 'This is the last scene that rendered. Fix the error to edit it.'}
+                          {scene() === null
+                            ? "This scene can't be read. Fix the error to edit it."
+                            : locked()
+                              ? 'This is the last scene that rendered. Fix the error to edit it.'
+                              : "The machine can't play this scene as it is. Change it here to fix it."}
                         </p>
                       </Show>
                       <Show when={scene() !== null}>
                         {/* an edit here would replace the RON with the last scene that could be read */}
-                        <div class="scene-editing" inert={error() !== null}>
+                        <div class="scene-editing" inert={locked()}>
                           <PropertiesPanel />
                         </div>
                       </Show>
@@ -1150,9 +1193,10 @@ export default function SceneEditor(props: {
           <Splitter.ResizeTrigger id="top:timeline" aria-label="Resize timeline" />
           <Splitter.Panel id="timeline">
             <Show when={scene() !== null}>
-              <div class="scene-editing" inert={error() !== null}>
+              <div class="scene-editing" inert={locked()}>
                 <Timeline
                   playback={playback}
+                  previewTrack={previewTrack}
                   rendering={playback.playing() && sceneClipRendering()}
                   error={sceneClipError()}
                   graphs={drawn()?.graphs ?? []}

@@ -98,20 +98,14 @@ pub(super) fn tick_delta(elapsed: Duration, interval: Duration) -> Duration {
   elapsed.min(interval * MAX_TICK_INTERVALS)
 }
 
-pub(super) fn spawn_system_ticker(tick: Duration, sender: watch::Sender<()>, resync: Arc<Notify>) {
+pub(super) fn spawn_system_ticker(tick: Duration, sender: watch::Sender<()>) {
   let mut timer_interval = tokio::time::interval(tick);
   timer_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
   tokio::spawn(async move {
     loop {
-      tokio::select! {
-          _ = timer_interval.tick() => {
-              let _ = sender.send(());
-          }
-          _ = resync.notified() => {
-              timer_interval.reset_immediately();
-          }
-      }
+      timer_interval.tick().await;
+      let _ = sender.send(());
     }
   });
 }

@@ -1,9 +1,9 @@
-/* The Color tab's Palette section: the palette shown, beside the list of palettes and adding one, each scrolling on its
-   own as Tuning does. On a narrow screen it's one column that scrolls as a whole. */
+/* The game's palette, in the Resources tab: the palette shown, beside the list of palettes and adding one, each scrolling on its own.
+   On a narrow screen it's one column that scrolls as a whole. */
 .palette-tab {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(0, 1fr) 20rem;
+  grid-template-columns: minmax(0, 1fr) 22rem;
   min-height: 0;
 }
 
@@ -36,7 +36,7 @@
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
 }
 
 .palette-tab button,
@@ -125,7 +125,7 @@
 .palette-title-row h2 {
   margin: 0;
   overflow: hidden;
-  font-size: 1.375rem;
+  font-size: 1.5rem;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -134,7 +134,7 @@
 .palette-meta {
   margin: 0.25rem 0 0;
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
 }
 
 .palette-actions {
@@ -148,7 +148,7 @@
   padding: 0.0625rem 0.4rem;
   border: 1px solid currentColor;
   border-radius: 999px;
-  font-size: 0.6875rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   letter-spacing: 0.02em;
   line-height: 1.4;
@@ -174,7 +174,7 @@
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--danger);
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
 }
 
 /* ---- cards ---- */
@@ -252,15 +252,15 @@
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  font-size: 0.875rem;
+  font-size: 1rem;
 }
 
 .palette-step-name .muted {
-  font-size: 0.75rem;
+  font-size: 0.875rem;
 }
 
 .palette-step-count {
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -304,7 +304,7 @@
   border-left: 3px solid var(--warn);
   border-radius: var(--radius-sm);
   background: var(--bg);
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
 }
 
 .palette-callout p {
@@ -362,13 +362,13 @@
 }
 
 .palette-setting-label {
-  font-size: 0.875rem;
+  font-size: 1rem;
   font-weight: 500;
 }
 
 .palette-setting-desc {
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.875rem;
 }
 
 .palette-setting-control {
@@ -412,7 +412,7 @@
 .palette-side-hint {
   margin: 0;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.875rem;
 }
 
 .palette-list {
@@ -462,7 +462,7 @@
 .palette-list-count {
   margin-left: auto;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -490,8 +490,32 @@
 }
 
 .palette-field-label {
-  font-size: 0.8125rem;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.9375rem;
   font-weight: 500;
+}
+
+/* where to find what the field takes, for anyone who doesn't know the site */
+.palette-field-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-weight: 400;
+  text-decoration: none;
+}
+
+.palette-field-link:hover {
+  text-decoration: underline;
+}
+
+.palette-field-link svg {
+  width: 0.8125rem;
+  height: 0.8125rem;
 }
 
 .palette-field-row {
@@ -564,7 +588,7 @@
   .palette-tab textarea,
   .palette-file-button {
     min-height: 2.5rem;
-    font-size: 1rem;
+    font-size: 1.0625rem;
   }
 
   .palette-tab .palette-icon-button {

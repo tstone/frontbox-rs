@@ -536,6 +536,7 @@ mod tests {
         time,
         playback_seed: 0,
         variables: &variables,
+        music: None,
         assets: Assets::none(),
         size: Vec2::ZERO,
         surface: Surface::Area,

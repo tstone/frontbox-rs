@@ -74,7 +74,6 @@ import {
   LayerSurfacesContext,
   NodePickingContext,
   NumberBox,
-  NumberField,
   PropField,
   propKind,
   PropSource,
@@ -126,7 +125,6 @@ import {
   soundEnd,
   soundVolume,
   startingValue,
-  VOLUME,
   TIME_STEP,
   traversalNames,
   traversalTarget,
@@ -1144,9 +1142,11 @@ const propFieldSpec = (spec: PropSpec) => ({
   ranges: spec.ranges,
 })
 
-/** A sound layer's sound and how loud it is. When it starts and ends is set on the timeline. */
+/** A sound layer's sound. When it starts and ends is set on the timeline, and how loud it is under it. */
 function SoundFields(props: { lens: Lens<SoundLayer> }) {
-  const volume = () => soundVolume(props.lens)
+  const scene = useContext(SceneContext)!
+  // tried out at the volume it starts at
+  const volume = () => startingValue(soundVolume(props.lens).get(), scene.get(), 1)
   const length = () => contentSoundLength(props.lens.get().sound)
   const end = () => soundEnd(props.lens.get(), length())
 
@@ -1154,12 +1154,8 @@ function SoundFields(props: { lens: Lens<SoundLayer> }) {
     <>
       <FieldRow label="Sound">
         <Show when={contentSounds().length > 0 || props.lens.get().sound !== ''} fallback={<span class="scene-note">No sounds in the machine's content folder</span>}>
-          <SoundPicker lens={field(props.lens, 'sound')} volume={volume().get()} />
+          <SoundPicker lens={field(props.lens, 'sound')} volume={volume()} />
         </Show>
-      </FieldRow>
-      {/* a number rather than a value that changes, as a sound takes its volume when it starts */}
-      <FieldRow label="Volume">
-        <NumberField label="Volume" range={VOLUME} value={volume().get()} onChange={(next) => volume().set(Math.max(0, next))} />
       </FieldRow>
       <Show when={length()}>
         {(known) => (
@@ -1590,9 +1586,9 @@ function NumberFormatField(props: { lens: Lens<NumberFormat> }) {
 function GraphFields(props: { layer: Lens<SceneLayer> }) {
   return (
     <>
-      <p class="scene-note">
-        Only lights in the graph light up on this layer. To show them as a traversal reaches them, set the layer's opacity to Visit. On a plane, lights
-        more than half a unit above or below it, such as on ramps, aren't in the graph.
+      <p class="scene-note scene-with-info">
+        Only lights in the graph light up on this layer
+        <InfoTip text="To show them as a traversal reaches them, set the layer's opacity to Visit. On a plane, lights more than half a unit above or below it, such as on ramps, aren't in the graph." />
       </p>
       <Show when={props.layer.get().region}>
         <p class="scene-note scene-note-warn">This layer also has a region, set in its file, which still limits where it shows.</p>
@@ -1688,39 +1684,37 @@ function TraversalFields(props: { lens: Lens<Traversal>; layer: Lens<SceneLayer>
           }}
         />
       </FieldRow>
-      <FieldRow label="Algorithm">
+      <FieldRow
+        label="Algorithm"
+        info={
+          !target()
+            ? 'Goes on to every light in the graph. The targeted algorithms go to one light.'
+            : kind() === 'FanOut'
+              ? 'Goes to one light, and also to random lights along an arc around From, through To, spread across it.'
+              : kind() === 'Growth'
+                ? 'Sends offshoots from the path to as many random lights within Reach of it as Density. Branching is the chance an offshoot sends out one of its own.'
+                : undefined
+        }
+      >
         <Dropdown label="Algorithm" options={ALGORITHM_OPTIONS} value={kind()} onChange={setKind} />
       </FieldRow>
-      <Show when={!target()}>
-        <p class="scene-note">Goes on to every light in the graph. The targeted algorithms go to one light.</p>
-      </Show>
-      <Show when={kind() === 'FanOut'}>
-        <p class="scene-note">Also goes to random lights along an arc around From, through To, spread across it.</p>
-      </Show>
-      <Show when={kind() === 'Growth'}>
-        <p class="scene-note">
-          Sends offshoots from the path to as many random lights within Reach of it as Density. Branching is the chance an offshoot sends out one of its
-          own.
-        </p>
-      </Show>
-      <FieldRow label="Speed">
+      <FieldRow
+        label="Speed"
+        info={
+          speedKind() === 'Duration'
+            ? 'Its start and how long it takes are set by its bar on the timeline.'
+            : 'Its start is set by its bar on the timeline.'
+        }
+      >
         <Dropdown label="Speed" options={SPEED_OPTIONS} value={speedKind()} onChange={setSpeedKind} />
       </FieldRow>
-      <FieldRow label="Reverse">
+      <FieldRow label="Reverse" info="Plays backwards: it starts where it would have ended, and ends on From.">
         <ValueField
           label="Reverse"
           lens={{ get: () => traversal().reverse ?? false, set: (reverse) => props.lens.set({ ...traversal(), reverse: reverse === true ? true : undefined }) } as Lens<SceneValue>}
           ranges={[RATE, RATE]}
         />
       </FieldRow>
-      <Show when={traversal().reverse}>
-        <p class="scene-note">Plays backwards: it starts where it would have ended, and ends on From.</p>
-      </Show>
-      <p class="scene-note">
-        {speedKind() === 'Duration'
-          ? 'Its start and how long it takes are set by its bar on the timeline.'
-          : 'Its start is set by its bar on the timeline.'}
-      </p>
       <Show when={!used()}>
         <p class="scene-note scene-note-warn">
           Nothing responds to {traversal().name}, so it doesn't change how the layer looks. Set an opacity, color or other value to Visit.
@@ -1944,7 +1938,7 @@ function SceneFillEditor(props: { lens: Lens<SceneFill> }) {
   }
   return (
     <>
-      <FieldRow label="Scene">
+      <FieldRow label="Scene" info="It plays along with this scene, from Start seconds in. Its variables are at their defaults unless they're passed from this scene's.">
         <Show when={options().length > 0} fallback={<span class="scene-note">No scenes in the content folder</span>}>
           <Dropdown label="Scene" options={options()} value={name()} onChange={(next) => field(props.lens, 'name').set(next)} />
         </Show>
@@ -1992,7 +1986,6 @@ function SceneFillEditor(props: { lens: Lens<SceneFill> }) {
       <button type="button" class="scene-button" title="Set one of its variables from one of this scene's" onClick={pass}>
         <icons.CirclePlus aria-hidden="true" /> Pass a variable
       </button>
-      <p class="scene-note">It plays along with this scene, from Start seconds in. Its variables are at their defaults unless they're passed from this scene's.</p>
     </>
   )
 }
@@ -2025,17 +2018,15 @@ function NoiseEditor(props: { lens: Lens<NoiseFill> }) {
   const octaves = (value: number) => field(props.lens, 'octaves').set(Math.min(MAX_OCTAVES, Math.max(1, Math.round(value) || 1)))
   return (
     <>
-      <FieldRow label="Style">
+      <FieldRow label="Style" info={`${NOISE_STYLE_NOTES[style()]} Evolution changes the noise in place and loops at every whole number, so taking it from 0 to 1 over the timeline repeats seamlessly. A Translate scrolls it instead.`}>
         <Dropdown label="Style" options={NOISE_STYLE_OPTIONS} value={style()} onChange={(next) => field(props.lens, 'style').set(next === 'Smooth' ? undefined : next)} />
       </FieldRow>
-      <span class="scene-note">{NOISE_STYLE_NOTES[style()]}</span>
       <FieldRow label="Detail">
         <NumberBox class="scene-tree-number" aria-label="Detail" title="Octaves: layers of finer detail on top of the largest blobs" min="1" max={MAX_OCTAVES} step="1" value={props.lens.get().octaves} onNumber={octaves} />
       </FieldRow>
       <button type="button" class="scene-button" title="Pick a different noise at random, keeping these settings" onClick={() => field(props.lens, 'seed').set(randomSeed())}>
         <icons.Dices aria-hidden="true" /> New pattern
       </button>
-      <p class="scene-note">Evolution changes the noise in place and loops at every whole number, so taking it from 0 to 1 over the timeline repeats seamlessly. A Translate scrolls it instead.</p>
     </>
   )
 }
@@ -2045,14 +2036,12 @@ function CellsEditor(props: { lens: Lens<CellsFill> }) {
   const style = () => props.lens.get().style ?? 'Edges'
   return (
     <>
-      <FieldRow label="Style">
+      <FieldRow label="Style" info={`${CELL_STYLE_NOTES[style()]} Jitter takes the cells from a grid of squares at 0 to fully random at 1. Evolution moves each cell around a small circle and loops at every whole number, so taking it from 0 to 1 over the timeline repeats seamlessly.`}>
         <Dropdown label="Style" options={CELL_STYLE_OPTIONS} value={style()} onChange={(next) => field(props.lens, 'style').set(next === 'Edges' ? undefined : next)} />
       </FieldRow>
-      <span class="scene-note">{CELL_STYLE_NOTES[style()]}</span>
       <button type="button" class="scene-button" title="Pick different cells at random, keeping these settings" onClick={() => field(props.lens, 'seed').set(randomSeed())}>
         <icons.Dices aria-hidden="true" /> New pattern
       </button>
-      <p class="scene-note">Jitter takes the cells from a grid of squares at 0 to fully random at 1. Evolution moves each cell around a small circle and loops at every whole number, so taking it from 0 to 1 over the timeline repeats seamlessly.</p>
     </>
   )
 }
@@ -2066,10 +2055,12 @@ function WarpFields(props: { lens: Lens<WarpTransform> }) {
       <FieldRow label="Detail">
         <NumberBox class="scene-tree-number" aria-label="Detail" title="Octaves: layers of finer ripples on top of the largest" min="1" max={MAX_OCTAVES} step="1" value={warp().get().octaves} onNumber={octaves} />
       </FieldRow>
-      <button type="button" class="scene-button" title="Pick different ripples at random, keeping these settings" onClick={() => field(warp(), 'seed').set(randomSeed())}>
-        <icons.Dices aria-hidden="true" /> New pattern
-      </button>
-      <p class="scene-note">Bends the fill, not the region. Transforms above it are bent with the fill; those below move the ripples too.</p>
+      <div class="scene-with-info">
+        <button type="button" class="scene-button" title="Pick different ripples at random, keeping these settings" onClick={() => field(warp(), 'seed').set(randomSeed())}>
+          <icons.Dices aria-hidden="true" /> New pattern
+        </button>
+        <InfoTip text="Bends the fill, not the region. Transforms above it are bent with the fill; those below move the ripples too." />
+      </div>
     </>
   )
 }
@@ -2113,16 +2104,18 @@ function ImageEditor(props: { lens: Lens<ImageFill> }) {
       <Show when={info()}>
         {(known) => (
           <div class="scene-fit">
-            <span class="scene-note">{describeImage(known())}</span>
+            <span class="scene-note scene-with-info">
+              {describeImage(known())}
+              <Show when={changes()}>
+                <InfoTip text={`A fraction of a frame is dropped, so going up to ${known().frames} gives every frame the same time.`} />
+              </Show>
+            </span>
             <Show when={known().frames > 1 && imageLength(known())}>
               {/* a track of its frames goes back to playing it once at its own speed, which is what fitting is for */}
               <FitTimelineButton length={imageLength(known())!} onFit={() => frame() && 'Keyframes' in frame()! && field(props.lens, 'frame').set(framesTrack(known(), scene.get().timing!))} />
             </Show>
           </div>
         )}
-      </Show>
-      <Show when={changes() && info()}>
-        {(known) => <p class="scene-note">A fraction of a frame is dropped, so going up to {known().frames} gives every frame the same time.</p>}
       </Show>
     </>
   )

@@ -15,3 +15,10 @@ members = [
     "frontbox-widgets",
 ]
 resolver = "2"
+
+# tempo detection's FFTs are many times slower unoptimized, which a debug build of the console would wait on
+[profile.dev.package.stratum-dsp]
+opt-level = 3
+
+[profile.dev.package.rustfft]
+opt-level = 3

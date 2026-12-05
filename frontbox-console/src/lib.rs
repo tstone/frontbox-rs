@@ -1,6 +1,7 @@
 mod console_display;
 mod console_hub;
 mod editor_preview;
+pub mod font_credits;
 mod macro_player;
 pub mod macros;
 pub mod protocol;

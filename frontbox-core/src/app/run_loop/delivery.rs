@@ -2,10 +2,6 @@ use super::*;
 
 impl RunLoop {
   pub(super) fn emit_event(&self, sender: Option<u64>, event_box: EventBox) {
-    if event_box.type_id == SYNCHRONIZE_TYPE_ID {
-      self.resync.notify_one();
-    }
-
     // notify any monitoring tracers
     self.tracers.send_lazy(|| TraceEvent::Event {
       type_name: event_box.type_name,
@@ -281,8 +277,6 @@ mod tests {
   use std::cell::{Cell, RefCell};
   use std::rc::Rc;
 
-  use futures_util::FutureExt;
-
   use super::*;
   use crate::app::run_loop::test_support::*;
 
@@ -397,16 +391,6 @@ mod tests {
     // the listener was spawned first, but hears the origin's answer before the event itself
     assert_eq!(heard.take(), [Heard::Other, Heard::Poke]);
     assert_eq!(pokes.get(), 1, "the origin hears it once");
-  }
-
-  #[test]
-  fn synchronize_restarts_the_tick_timer() {
-    let mut h = Harness::new();
-    h.emit(Poke);
-    assert!(h.resync.notified().now_or_never().is_none());
-
-    h.emit(Synchronize);
-    assert!(h.resync.notified().now_or_never().is_some());
   }
 
   /// Reports how many `Poke`s it has heard, on each one

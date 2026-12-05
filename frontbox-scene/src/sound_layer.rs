@@ -1,12 +1,12 @@
 use frontbox_gfx::animation::Cycle;
-use frontbox_gfx::scene::{SceneError, Timing};
+use frontbox_gfx::scene::{Inputs, LayerFrame, Prop, SceneError, Timing};
 use serde::{Deserialize, Serialize};
 
 /// A sound played once in each cycle of a scene. `SoundSystem` plays it when the playback's clock passes its start, and
 /// once started it plays to its end, or to `end` if that comes first, even if the playback stops.
 ///
-/// In RON: `Sound(sound: "sounds/zap.mp3", volume: 0.8, start: 0.5, skip: 0.1, end: 1.2)`. With no `start`, it
-/// plays at the start of the cycle, and with no `skip`, from the beginning of the sound.
+/// In RON: `Sound(sound: "sounds/zap.mp3", volume: Fixed(0.8), start: 0.5, skip: 0.1, end: 1.2)`. With no
+/// `start`, it plays at the start of the cycle, and with no `skip`, from the beginning of the sound.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SoundLayer {
@@ -15,11 +15,12 @@ pub struct SoundLayer {
   pub name: Option<String>,
   /// The sound, by its name in the content folder
   pub sound: String,
-  /// How loud it plays: 1.0 is as recorded, 0.0 silent. A number rather than a [`Prop`](frontbox_gfx::scene::Prop),
-  /// as a sound's volume is set when it starts and can't change while it plays.
+  /// How loud it plays: 1.0 is as recorded, 0.0 silent, and above 1.0 louder. It's read when the sound starts, and
+  /// then follows the scene's clock while the sound plays, a tick at a time. A sound that plays on past its cycle
+  /// follows the next cycle's.
   #[serde(default = "full_volume", skip_serializing_if = "is_full_volume")]
-  #[cfg_attr(feature = "ts", ts(as = "Option<f32>", optional))]
-  pub volume: f32,
+  #[cfg_attr(feature = "ts", ts(as = "Option<Prop<f32>>", optional))]
+  pub volume: Prop<f32>,
   /// Seconds into each cycle that it starts
   #[serde(default)]
   pub start: f32,
@@ -52,8 +53,8 @@ impl SoundLayer {
     self
   }
 
-  pub fn volume(mut self, volume: f32) -> Self {
-    self.volume = volume;
+  pub fn volume(mut self, volume: impl Into<Prop<f32>>) -> Self {
+    self.volume = volume.into();
     self
   }
 
@@ -83,10 +84,20 @@ impl SoundLayer {
     }
   }
 
+  /// Its volume in `frame`. Never less than silent.
+  pub fn volume_at(&self, frame: &LayerFrame) -> f32 {
+    self.volume.at(frame).max(0.0)
+  }
+
+  /// Adds the variables and envelopes its volume reads to `inputs`
+  pub fn read_inputs(&self, inputs: &mut Inputs) {
+    self.volume.read_inputs(inputs);
+  }
+
   /// Errors for a start outside a cycle, an end before it, or less than nothing skipped, and for a start after the top
-  /// in a static scene
+  /// or a volume that changes in a static scene
   pub fn check(&self, index: usize, timing: Option<Timing>) -> Result<(), SceneError> {
-    if timing.is_none() && self.start != 0.0 {
+    if timing.is_none() && (self.start != 0.0 || self.volume.is_animated()) {
       return Err(SceneError::NoTiming {
         layer: self.label(index),
       });
@@ -131,11 +142,14 @@ impl SoundLayer {
 /// A sound starting, from [`Scene::sounds_started`](crate::Scene::sounds_started)
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SoundStart<'a> {
+  /// The layer that plays it, by its place among the scene's layers, as [`Scene::sound_volumes`](crate::Scene::sound_volumes)
+  /// names it
+  pub layer: usize,
   /// The sound, by its name in the content folder
   pub sound: &'a str,
   /// Seconds since the scene started
   pub time: f32,
-  /// 1.0 is as recorded
+  /// When it starts. 1.0 is as recorded.
   pub volume: f32,
   /// Seconds cut from the beginning of the sound
   pub skip: f32,
@@ -143,12 +157,12 @@ pub struct SoundStart<'a> {
   pub length: Option<f32>,
 }
 
-fn full_volume() -> f32 {
-  1.0
+fn full_volume() -> Prop<f32> {
+  Prop::Fixed(1.0)
 }
 
-fn is_full_volume(volume: &f32) -> bool {
-  *volume == 1.0
+fn is_full_volume(volume: &Prop<f32>) -> bool {
+  matches!(volume, Prop::Fixed(volume) if *volume == 1.0)
 }
 
 fn is_zero(seconds: &f32) -> bool {
@@ -219,7 +233,10 @@ mod tests {
         .layers
         .iter()
         .filter_map(crate::SceneLayer::as_sound)
-        .map(|layer| layer.volume)
+        .map(|layer| match layer.volume {
+          Prop::Fixed(volume) => volume,
+          _ => panic!("a fixed volume"),
+        })
         .collect::<Vec<_>>()
     };
     let scene = crate::Scene::new(vec![
@@ -228,8 +245,38 @@ mod tests {
     ]);
     let written = scene.save().unwrap();
     assert_eq!(written.matches("volume").count(), 1, "{written}");
-    assert!(written.contains("volume: 0.5"), "{written}");
+    assert!(written.contains("volume: Fixed(0.5)"), "{written}");
     assert_eq!(volumes(&crate::Scene::load(&written).unwrap()), [0.5, 1.0]);
+  }
+
+  #[test]
+  fn a_volume_from_a_variable_round_trips_and_is_an_input() {
+    let scene = crate::Scene::new(vec![
+      SoundLayer::new("a.wav")
+        .volume(Prop::Variable("impact".into()))
+        .into(),
+    ]);
+    let read = crate::Scene::load(&scene.save().unwrap()).unwrap();
+    let layer = read.layers[0].as_sound().unwrap();
+    assert!(matches!(&layer.volume, Prop::Variable(name) if name == "impact"));
+    assert!(read.inputs().variables.contains_key("impact"));
+  }
+
+  #[test]
+  fn a_volume_that_changes_needs_a_timing() {
+    use frontbox_gfx::animation::Curve;
+    use frontbox_gfx::scene::{Key, Keyframes};
+    let keys = vec![
+      Key::new(0.0, 0.0, Curve::Linear),
+      Key::new(1.0, 1.0, Curve::Linear),
+    ];
+    let keyed = SoundLayer::new("a.wav").volume(Prop::Keyframes(Keyframes::new(keys, Cycle::Once)));
+    assert_eq!(
+      keyed.check(0, None),
+      Err(SceneError::NoTiming {
+        layer: "layer 1".into()
+      })
+    );
   }
 
   #[test]

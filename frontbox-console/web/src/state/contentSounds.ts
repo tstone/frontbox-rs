@@ -42,8 +42,9 @@ export function contentSoundLength(sound: string): number | null | undefined {
 
 /**
  * Plays a sound from the content folder on the machine, at a volume where 1 is as recorded, from `skip` seconds in, and
- * cut off after `length` seconds if given
+ * cut off after `length` seconds if given. `volumes` are its volume at times after it starts, in seconds, which it
+ * follows in a line from one to the next; with none it keeps `volume`.
  */
-export function playContentSound(sound: string, volume: number, skip = 0, length: number | null = null) {
-  sendToMachine({ type: 'PlaySound', sound, volume, skip, length })
+export function playContentSound(sound: string, volume: number, skip = 0, length: number | null = null, volumes: [number, number][] = []) {
+  sendToMachine({ type: 'PlaySound', sound, volume, skip, length, volumes })
 }

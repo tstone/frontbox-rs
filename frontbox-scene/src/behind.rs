@@ -235,6 +235,7 @@ mod tests {
       time: 0.0,
       playback_seed: 0,
       variables: &variables,
+      music: None,
     };
     let frame = scene.frame(&moment, Surface::Area, SIZE, None);
     let mut pixels = vec![Rgba([0, 0, 0, 0]); 8];
