@@ -29,6 +29,7 @@
   - BPM and first beat detected as suggestions in the track editor, filling an empty field and never replacing a typed one. Try stratum-dsp and trailmix on lotko's tracks first.
   - Resource panel file tools: upload (analyzed as it's added), move, new folder.
   - Jukebox scenes that keep time with the music.
+  - A repeating scene with a tempo locked to the beats: its cycle position taken from the `MusicClock`'s beat count, so its first bar lands on a downbeat however late it started. A toggle on repeating scenes only; one that plays once (a hit's flash) starts straight away.
   - The console's scene preview keeps beats at 120 BPM; it could follow a track picked to preview with.
 - Sound: multi-stem music support. A track's stems play on one clock under the music track, each with its own volume; a request names the stems it wants, so a change of stems fades them rather than restarting the track. Builds on `MusicSystem` and the volume changes above.
 - Motor and servo support: new MotorDefinition w/ FAST protocol + Machine support for motor commands

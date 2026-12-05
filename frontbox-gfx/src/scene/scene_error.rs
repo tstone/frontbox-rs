@@ -7,6 +7,8 @@ pub enum SceneError {
   NoTiming { layer: String },
   /// The timing's duration isn't a positive number
   NoDuration,
+  /// The timing's tempo isn't a positive number
+  NoTempo,
   /// A modulator's wave goes by less than once a cycle
   ModulatorTooSlow { modulator: String },
   /// A modulator synced to beats has no positive number of beats per wave
@@ -48,6 +50,7 @@ impl fmt::Display for SceneError {
         write!(f, "{layer} changes over time, so the scene needs a timing")
       }
       Self::NoDuration => write!(f, "a scene's duration must be more than zero"),
+      Self::NoTempo => write!(f, "a scene's tempo must be more than zero beats a minute"),
       Self::ModulatorTooSlow { modulator } => write!(
         f,
         "modulator \"{modulator}\" needs a rate of at least 1 wave per cycle"

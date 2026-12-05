@@ -69,6 +69,10 @@ export function createPlayback(timing: Accessor<Timing | undefined>, ready: Acce
     /** Which cycle a play of the scene has reached, which pausing keeps. `null` when one isn't under way. */
     cycle,
     playing,
+    /** Whether time is moving: it's playing, and the frames are there to show */
+    moving: () => playing() && ready(),
+    /** Seconds since the start of the scene, across its cycles. Not tracked, as it moves every frame. */
+    elapsed: () => elapsed,
     /** From where it is, or from the start if it's at the end */
     play: () => {
       if (position() >= timing()!.duration) seek(0)

@@ -10,7 +10,7 @@ import ViewAngleMenu from './ViewAngleMenu'
 import { typingIn } from '../../lib/keys'
 import { cssColor } from '../../lib/leds'
 import { machine } from '../../state/console'
-import { addContentScene, contentScenes, saveContentScene } from '../../state/contentScenes'
+import { addContentScene, contentScenes, refreshContentScenes, saveContentScene } from '../../state/contentScenes'
 import { playContentSound } from '../../state/contentSounds'
 import { clearMachinePreview, machinePreviewAvailable, machinePreviewRunning, setMachinePreview, showOnMachine } from '../../state/machinePreview'
 import {
@@ -34,10 +34,11 @@ import PlayfieldView, { countOnPlane, type PreviewSpace, type ViewAngle } from '
 import PropertiesPanel, { drawnPoints } from './PropertiesPanel'
 import ConfirmDialog from './ConfirmDialog'
 import { createPlayback } from './playback'
+import { createPreviewTrack } from './previewTrack'
 import { Dropdown, NumberBox, LayerSurfacesContext, NodePickingContext, RegionPickingContext, RegionVisibilityContext, SceneContext, ShapePosesContext, type NodePicking, type RegionVisibility, type ShapePoses } from './SceneFields'
 import { configNodes, is, openTransform, selectionNode } from './configNodes'
 import { ConfigTreeContext, createConfigTree } from './configTree'
-import { changesEachCycle, cycleCount, editedScene, isOpen, layerPlace, layerPlane, withBehind, placeDisplay, sceneSource, selectedShape, snap as snapTime, withKey, withPick, withoutDroppedVariables, withoutDroppedTiming, type Lens, type LayerPlace, type Scene, type SceneLayer, type Selection, type Vec2 } from './sceneModel'
+import { changesEachCycle, cycleCount, editedScene, isOpen, layerPlace, layerPlane, withBehind, placeDisplay, sceneSource, selectedShape, snapIn, withKey, withPick, withoutDroppedVariables, withoutDroppedTiming, type Lens, type LayerPlace, type Scene, type SceneLayer, type Selection, type Vec2 } from './sceneModel'
 import LayerTools, { drawnLayer, toolAspect, type DrawnTool } from './LayerTools'
 import { LayerColorContext, layerColor, layerColorClass, type LayerColor } from './ScenePortal'
 import { createLayerMenu, LayerMenuContext } from './LayerMenu'
@@ -193,6 +194,8 @@ export default function SceneEditor(props: {
 
   // each play of the scene makes its own random choices, as each playback in the game does
   const playback = createPlayback(() => scene()?.timing, () => sceneClip(clipCycle()) !== null && !sceneClipError(), reseedScenePreview)
+  // a track played under the preview of a scene that keeps time with the music
+  const previewTrack = createPreviewTrack(name, playback, () => scene()?.timing?.tempo !== undefined)
 
   // read without tracking while playing, as those moments come from the clip
   const moment = () => (playback.playing() ? untrack(playback.position) : playback.position())
@@ -410,6 +413,9 @@ export default function SceneEditor(props: {
     setConfirming('close')
     return false
   })
+
+  // the scenes to preview with this one, which the folder can have gained or lost since they were last read
+  onMount(() => void refreshContentScenes())
 
   onMount(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -641,7 +647,7 @@ export default function SceneEditor(props: {
     const node = id === null ? undefined : tree.find(id)
     const prop = node && is(node, 'prop')
     if (!prop || !scene()?.timing) return false
-    const at = snapTime(playback.position())
+    const at = snapIn(scene()!, playback.position())
     const current = prop.lens.get()
     if ('Keyframes' in current) prop.lens.set({ Keyframes: withKey(current.Keyframes, at) })
     else if ('Random' in current) prop.lens.set({ Random: withPick(current.Random, at) })
@@ -1170,6 +1176,7 @@ export default function SceneEditor(props: {
               <div class="scene-editing" inert={error() !== null}>
                 <Timeline
                   playback={playback}
+                  previewTrack={previewTrack}
                   rendering={playback.playing() && sceneClipRendering()}
                   error={sceneClipError()}
                   graphs={drawn()?.graphs ?? []}

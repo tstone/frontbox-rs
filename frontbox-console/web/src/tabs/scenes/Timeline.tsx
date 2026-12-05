@@ -13,6 +13,8 @@ import type { RenderedGraph } from '../../types/generated/RenderedGraph'
 import type { Timing } from '../../types/generated/Timing'
 import type { Traversal } from '../../types/generated/Traversal'
 import type { Playback } from './playback'
+import type { PreviewTrack } from './previewTrack'
+import { refreshResources, resources } from '../../state/resources'
 import { is, type ConfigNode, type ListPlace } from './configNodes'
 import { ConfigTreeContext, hasTrack, shownInTree, treeChildren, type ConfigTree, type TreeChild } from './configTree'
 import { AddMenu, NodeIcon, NodeSummary } from './PropertiesPanel'
@@ -21,7 +23,7 @@ import { CurveField, Dropdown, EyeButton, FieldRow, LayerSurfacesContext, Number
 import { curveHeight } from './curves'
 import { contentSoundLength } from '../../state/contentSounds'
 import type { SoundLayer } from '../../types/generated/SoundLayer'
-import { field, isHidden, item, moveMoment, removed, repeats, sceneTracks, soundEnd, soundNaturalEnd, sceneTraversals, snap, startingValue, TIME_STEP, trackTimes, traversalLength, UNIT, variant, waveformHeight, wavePosition, wavesPerCycle, withKey, withKeyCopy, withLayerRenamed, withSoundRenamed, withPick, withHidden, withTimesInLength, withTimesScaled, type Lens, type Ranges, type Scene, type SceneLayer, type SceneValue } from './sceneModel'
+import { field, isHidden, item, moveMoment, removed, repeats, sceneTracks, soundEnd, soundNaturalEnd, sceneTraversals, snap as snapStep, snapIn, barAndBeat, beatSeconds, spanLabel, timeLabel, BEATS_PER_BAR, DEFAULT_TEMPO, startingValue, TIME_STEP, trackTimes, traversalLength, UNIT, variant, waveformHeight, wavePosition, wavesPerCycle, withKey, withKeyCopy, withLayerRenamed, withSoundRenamed, withPick, withHidden, withTimesInLength, withTimesScaled, type Lens, type Ranges, type Scene, type SceneLayer, type SceneValue } from './sceneModel'
 
 /** How close in pixels a click can be to a key before it's taken to mean that key */
 const KEY_REACH = 12
@@ -64,6 +66,14 @@ const LONGER: TimeScale[] = [
 
 const TICK_SPACINGS = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120, 300]
 const MOST_TICKS = 10
+/** Beats between the ruler's marks in a scene that keeps time with the music: whole bars once there are many */
+const BEAT_SPACINGS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128]
+
+/** Snaps a time to where the open scene keeps its times: to the beat in one that keeps time with the music */
+function useSnap() {
+  const scene = useContext(SceneContext)!
+  return (seconds: number) => snapIn(scene.get(), seconds)
+}
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
 
@@ -98,8 +108,9 @@ function writeTreeWidth(width: number) {
  * for the properties panel. `graphs` are the layers' graphs as last drawn, which measure how long a traversal with a
  * rate takes. A preview scene has a row of its own at the top, which can't be opened or selected.
  */
-export default function Timeline(props: { playback: Playback; rendering: boolean; error: string | null; graphs: (RenderedGraph | null)[]; preview: PreviewLayer }) {
+export default function Timeline(props: { playback: Playback; previewTrack: PreviewTrack; rendering: boolean; error: string | null; graphs: (RenderedGraph | null)[]; preview: PreviewLayer }) {
   const scene = useContext(SceneContext)!
+  const snap = useSnap()
   const surfaces = useContext(LayerSurfacesContext)!
   const tree = useContext(ConfigTreeContext)!
   const timing = () => scene.get().timing
@@ -133,9 +144,22 @@ export default function Timeline(props: { playback: Playback; rendering: boolean
 
   const percent = (seconds: number) => `${(seconds / span()) * 100}%`
 
-  const ticks = () => {
+  /** Where the ruler's marks go, and what each says: seconds, or bar and beat in a scene that keeps time with the music */
+  const ticks = (): { at: number; label: string }[] => {
+    const beat = beatSeconds(scene.get())
+    if (beat !== undefined) {
+      const beats = span() / beat
+      const spacing = BEAT_SPACINGS.find((candidate) => beats / candidate <= MOST_TICKS) ?? beats
+      return Array.from({ length: Math.floor(beats / spacing + 1e-6) + 1 }, (_, index) => ({ at: index * spacing * beat, label: barAndBeat(index * spacing) }))
+    }
     const spacing = TICK_SPACINGS.find((candidate) => span() / candidate <= MOST_TICKS) ?? span()
-    return Array.from({ length: Math.floor(span() / spacing) + 1 }, (_, index) => index * spacing)
+    return Array.from({ length: Math.floor(span() / spacing) + 1 }, (_, index) => ({ at: index * spacing, label: String(Number((index * spacing).toFixed(2))) }))
+  }
+
+  /** How much of the view a beat and a bar take, for the lines drawn down the lanes at each */
+  const beatFractions = () => {
+    const beat = beatSeconds(scene.get())
+    return beat === undefined ? undefined : { '--beat-fraction': beat / span(), '--bar-fraction': (beat * BEATS_PER_BAR) / span() }
   }
 
   let ruler: HTMLDivElement | undefined
@@ -302,9 +326,11 @@ export default function Timeline(props: { playback: Playback; rendering: boolean
           </Show>
           <Show when={timing()} fallback={<span class="scene-note">Set any value to Keyframes to animate this scene.</span>}>
             <span class="scene-timeline-time">
-              {props.playback.position().toFixed(2)} / {timing()!.duration.toFixed(2)} s
+              <Show when={beatSeconds(scene.get())} fallback={<>{props.playback.position().toFixed(2)} / {timing()!.duration.toFixed(2)} s</>}>
+                {(beat) => <>{barAndBeat(props.playback.position() / beat())} / {Number((timing()!.duration / beat()).toFixed(2))} beats</>}
+              </Show>
             </span>
-            <TimingFields lens={field(scene, 'timing') as Lens<Timing>} playback={props.playback} />
+            <TimingFields lens={field(scene, 'timing') as Lens<Timing>} playback={props.playback} previewTrack={props.previewTrack} />
           </Show>
           <Show when={props.error}>
             <span class="scene-note scene-note-warn">{props.error}</span>
@@ -325,14 +351,15 @@ export default function Timeline(props: { playback: Playback; rendering: boolean
                 <span class="scene-timeline-playhead-head" aria-hidden="true" />
                 <For each={ticks()}>
                   {(tick) => (
-                    <span class="scene-timeline-tick" classList={{ 'scene-timeline-tick-end': tick / span() > 0.9 }} style={{ left: percent(tick) }}>
-                      {Number(tick.toFixed(2))}
+                    <span class="scene-timeline-tick" classList={{ 'scene-timeline-tick-end': tick.at / span() > 0.9 }} style={{ left: percent(tick.at) }}>
+                      {tick.label}
                     </span>
                   )}
                 </For>
               </div>
             </Show>
           </div>
+          <Show when={timing() && beatFractions()}>{(fractions) => <span class="scene-timeline-beats" style={fractions()} aria-hidden="true" />}</Show>
           <Show when={scene.get().layers.length === 0 && scene.get().sounds.length === 0}>
             <p class="scene-note scene-layers-empty">This scene has no layers yet.</p>
           </Show>
@@ -792,13 +819,17 @@ function rowDrag(node: () => ConfigNode, tree: ConfigTree) {
 }
 
 /** The length of a cycle, and how many times it plays */
-function TimingFields(props: { lens: Lens<Timing>; playback: Playback }) {
+function TimingFields(props: { lens: Lens<Timing>; playback: Playback; previewTrack: PreviewTrack }) {
   const scene = useContext(SceneContext)!
   const cycle = field(props.lens, 'cycle')
   const kind = () => {
     const value = cycle.get()
     return typeof value === 'string' ? value : 'Times'
   }
+  const tempo = () => props.lens.get().tempo
+  onMount(() => {
+    if (resources().music.length === 0) refreshResources()
+  })
 
   const scale = (by: number) => {
     batch(() => {
@@ -807,22 +838,70 @@ function TimingFields(props: { lens: Lens<Timing>; playback: Playback }) {
     })
   }
 
+  /** Writes the scene at `bpm` instead, with every time moved so what was on a beat stays on that beat */
+  const setTempo = (bpm: number) => {
+    const from = tempo()
+    if (!(bpm > 0) || from === bpm) return
+    batch(() => {
+      if (from) scale(from / bpm)
+      field(props.lens, 'tempo').set(bpm)
+    })
+  }
+
+  /** Keeps time with the music, at the preview track's tempo if it has one, or stops keeping time with it */
+  const setUnit = async (unit: 'seconds' | 'beats') => {
+    if (unit === 'seconds') return field(props.lens, 'tempo').set(undefined)
+    const fromTrack = props.previewTrack.name() ? await props.previewTrack.choose(props.previewTrack.name()) : undefined
+    field(props.lens, 'tempo').set(fromTrack ?? DEFAULT_TEMPO)
+  }
+
+  /** The length in beats, in a scene that keeps time with the music */
+  const lengthInBeats = () => (props.lens.get().duration * tempo()!) / 60
+
   return (
     <>
       <label>
         Length
-        <NumberBox
-          min={TIME_STEP}
-          step="0.1"
-          // a scaled length can run on for more digits than this box has room for
-          value={Number(props.lens.get().duration.toFixed(3))}
-          onNumber={(duration) => {
-            if (duration > 0) field(props.lens, 'duration').set(duration)
-          }}
-          // not on each keystroke, as typing a length passes through shorter ones on the way to it
-          onChange={() => scene.set(withTimesInLength(scene.get()))}
-        />
+        <Show
+          when={tempo()}
+          fallback={
+            <NumberBox
+              min={TIME_STEP}
+              step="0.1"
+              // a scaled length can run on for more digits than this box has room for
+              value={Number(props.lens.get().duration.toFixed(3))}
+              onNumber={(duration) => {
+                if (duration > 0) field(props.lens, 'duration').set(duration)
+              }}
+              // not on each keystroke, as typing a length passes through shorter ones on the way to it
+              onChange={() => scene.set(withTimesInLength(scene.get()))}
+            />
+          }
+        >
+          {(bpm) => (
+            <NumberBox
+              min="0.25"
+              step="1"
+              aria-label="Length in beats"
+              value={Number(lengthInBeats().toFixed(2))}
+              onNumber={(beats) => {
+                if (beats > 0) field(props.lens, 'duration').set((beats * 60) / bpm())
+              }}
+              onChange={() => scene.set(withTimesInLength(scene.get()))}
+            />
+          )}
+        </Show>
       </label>
+      <Dropdown<'seconds' | 'beats'>
+        label="Length in"
+        compact
+        options={[
+          { value: 'seconds', label: 'Seconds' },
+          { value: 'beats', label: 'Beats' },
+        ]}
+        value={tempo() ? 'beats' : 'seconds'}
+        onChange={setUnit}
+      />
       <TimeScaleMenu duration={props.lens.get().duration} scale={scale} />
       <Dropdown<'Once' | 'Times' | 'Forever'>
         label="Repeat"
@@ -847,9 +926,39 @@ function TimingFields(props: { lens: Lens<Timing>; playback: Playback }) {
           }}
         />
       </Show>
+      <Show when={tempo()}>
+        {(bpm) => (
+          <>
+            <label title="The tempo it's written at. With music playing on the machine, it plays faster or slower to keep time with it.">
+              BPM
+              <NumberBox
+                min="1"
+                step="1"
+                value={Number(bpm().toFixed(2))}
+                // once it's typed, as each keystroke on the way would move every time
+                onNumber={() => {}}
+                onChange={(e) => setTempo(Number(e.currentTarget.value))}
+              />
+            </label>
+            <Dropdown
+              label="Preview track"
+              compact
+              options={[{ value: NO_PREVIEW_TRACK, label: 'No preview track' }, ...resources().music.map(({ name }) => ({ value: name, label: name.replace(/^music\//, '') }))]}
+              value={props.previewTrack.name() ?? NO_PREVIEW_TRACK}
+              onChange={async (track) => {
+                const bpm = await props.previewTrack.choose(track === NO_PREVIEW_TRACK ? null : track)
+                if (bpm) setTempo(bpm)
+              }}
+            />
+          </>
+        )}
+      </Show>
     </>
   )
 }
+
+/** The preview track dropdown's choice for none, which no track can be named as music is in a folder */
+const NO_PREVIEW_TRACK = ''
 
 /**
  * A button with a menu for scaling a scene's times, which opens by resting the pointer on it as well as by clicking it.
@@ -918,6 +1027,7 @@ function TimeScaleMenu(props: { duration: number; scale: (by: number) => void })
 
 /** A prop's keys, its picks, or its wave along its lane, with a button that follows the mouse for adding a key or a pick */
 function TrackLane(props: { node: TrackNode; percent: (seconds: number) => string; span: number; expanded: boolean; scrub: (seconds: number) => void }) {
+  const snap = useSnap()
   const scene = useContext(SceneContext)!
   // read through `props`, as a lane goes to whichever prop comes to be at its row
   const prop: Lens<Prop<SceneValue>> = { get: () => props.node.lens.get(), set: (next) => props.node.lens.set(next) }
@@ -969,7 +1079,7 @@ function TrackLane(props: { node: TrackNode; percent: (seconds: number) => strin
       <Show when={hovering() !== null}>
         <ScenePortal>
           <span class="scene-key-add-time" style={addTimePlace()}>
-            {hovering()!.at.toFixed(2)} s
+            {timeLabel(scene.get(), hovering()!.at)}
           </span>
         </ScenePortal>
       </Show>
@@ -1117,6 +1227,7 @@ function KeyedPreview(props: { keys: Key<SceneValue>[]; cycle: Cycle; span: numb
  * next cycle, but it can play on past it. Pressing any of it selects its layer with `onSelect`.
  */
 function SoundBar(props: { label: string; lens: Lens<SoundLayer>; end: number; percent: (seconds: number) => string; span: number; onSelect: () => void }) {
+  const snap = useSnap()
   const layer = () => props.lens.get()
   const length = () => contentSoundLength(layer().sound)
   const skip = () => layer().skip ?? 0
@@ -1206,10 +1317,11 @@ function SoundBar(props: { label: string; lens: Lens<SoundLayer>; end: number; p
 
 /** When a traversal plays out. `length` is `null` while that isn't known. */
 function TraversalLane(props: { node: Extract<ConfigNode, { kind: 'traversal' }>; length: number | null; end: number; percent: (seconds: number) => string; span: number }) {
+  const scene = useContext(SceneContext)!
   // read through `props`, as a lane goes to whichever traversal comes to be at its row
   const traversal: Lens<Traversal> = { get: () => props.node.lens.get(), set: (next) => props.node.lens.set(next) }
   const over = () => (props.length === null ? 0 : traversal.get().start + props.length - props.end)
-  const overText = () => (over() > TIME_STEP / 2 ? `${props.node.label} runs ${over().toFixed(2)} s past the end of the scene, so it's cut off before it finishes` : null)
+  const overText = () => (over() > TIME_STEP / 2 ? `${props.node.label} runs ${spanLabel(scene.get(), over())} past the end of the scene, so it's cut off before it finishes` : null)
   return <TraversalBar label={props.node.label} lens={traversal} length={props.length} end={props.end} over={overText()} percent={props.percent} span={props.span} />
 }
 
@@ -1226,6 +1338,8 @@ function TraversalBar(props: {
   percent: (seconds: number) => string
   span: number
 }) {
+  const scene = useContext(SceneContext)!
+  const snap = useSnap()
   const traversal = () => props.lens.get()
   const length = () => props.length ?? 0
   let bar!: HTMLDivElement
@@ -1261,9 +1375,9 @@ function TraversalBar(props: {
       <Show when={props.over}>
         <span class="scene-traversal-over" style={{ left: `${endAlong() * 100}%` }} />
       </Show>
-      <button type="button" class="scene-sweep-grip" aria-label={`Move ${props.label} along the timeline, starting at ${traversal().start.toFixed(2)} seconds`} {...grip} />
+      <button type="button" class="scene-sweep-grip" aria-label={`Move ${props.label} along the timeline, starting at ${timeLabel(scene.get(), traversal().start)}`} {...grip} />
       <Show when={'Duration' in traversal().speed}>
-        <button type="button" class="scene-sweep-end scene-sweep-finish" aria-label={`${props.label} finishes in ${length().toFixed(2)} seconds`} {...endArrow}>
+        <button type="button" class="scene-sweep-end scene-sweep-finish" aria-label={`${props.label} finishes in ${spanLabel(scene.get(), length())}`} {...endArrow}>
           ›
         </button>
       </Show>
@@ -1278,7 +1392,7 @@ type DotPlace = { index: number; left: string; times: number[]; span: number }
 function roomNear({ index, times, span }: DotPlace) {
   const toward = (end: number) => {
     const room = end - times[index]
-    return snap(times[index] + Math.sign(room) * Math.min(span * COPY_DISTANCE, Math.abs(room) / 2))
+    return snapStep(times[index] + Math.sign(room) * Math.min(span * COPY_DISTANCE, Math.abs(room) / 2))
   }
   const candidates = [toward(times[index + 1] ?? span), toward(times[index - 1] ?? 0)]
   return candidates.find((candidate) => times.every((time) => Math.abs(time - candidate) >= TIME_STEP / 2))
@@ -1286,6 +1400,7 @@ function roomNear({ index, times, span }: DotPlace) {
 
 /** A dot on a track. Clicking it opens what can be changed about it, and dragging it moves it along the track, past the others if it comes to them. */
 function Dot<T extends { at: number }>(props: DotPlace & { label: string; moments: Lens<T[]>; pick?: boolean; background?: string; children: any }) {
+  const snap = useSnap()
   const [open, setOpen] = createSignal(false)
   // kept from the press, as the view's length can change with where the dot is. Dots are matched to moments by position,
   // so this is what follows the moment being dragged as it passes others, while the press stays with this dot.
@@ -1346,7 +1461,7 @@ function PickDot(props: DotPlace & { label: string; picks: Lens<RandomPick[]> })
   )
 
   return (
-    <Dot {...props} label={`${props.label} pick at ${pick().get().at.toFixed(2)} seconds`} moments={props.picks} pick>
+    <Dot {...props} label={`${props.label} pick at ${timeLabel(scene.get(), pick().get().at)}`} moments={props.picks} pick>
       {/* the first moment of a scene has nothing to smooth from, nor the last anything to smooth to */}
       <Show when={props.index > 0 || repeats(scene.get())}>{smoothing('Smooth in', 'smooth_in')}</Show>
       <Show when={!last() || repeats(scene.get())}>{smoothing('Smooth out', 'smooth_out')}</Show>
@@ -1365,6 +1480,7 @@ function PickDot(props: DotPlace & { label: string; picks: Lens<RandomPick[]> })
 
 /** A key on a track */
 function KeyDot(props: DotPlace & { label: string; ranges: Ranges; keys: Lens<Key<SceneValue>[]> }) {
+  const scene = useContext(SceneContext)!
   const key = () => item(props.keys, props.index)
   const at = () => key().get().at
   const room = () => roomNear(props)
@@ -1375,7 +1491,7 @@ function KeyDot(props: DotPlace & { label: string; ranges: Ranges; keys: Lens<Ke
   }
 
   return (
-    <Dot {...props} label={`${props.label} key at ${at().toFixed(2)} seconds`} moments={props.keys} background={background()}>
+    <Dot {...props} label={`${props.label} key at ${timeLabel(scene.get(), at())}`} moments={props.keys} background={background()}>
       <FieldRow label="Value">
         <ValueField label="Value" lens={field(key(), 'value')} ranges={props.ranges} />
       </FieldRow>

@@ -3001,6 +3001,20 @@ label.scene-button:hover {
   content: '';
 }
 
+/* a line down the lanes at each beat of a scene that keeps time with the music, stronger at each bar */
+.scene-timeline-beats {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0.75rem;
+  bottom: 0;
+  left: calc(var(--label-width) + 1rem);
+  background:
+    repeating-linear-gradient(to right, color-mix(in srgb, var(--border) 90%, transparent) 0 1px, transparent 1px calc(100% * var(--bar-fraction))),
+    repeating-linear-gradient(to right, color-mix(in srgb, var(--border) 45%, transparent) 0 1px, transparent 1px calc(100% * var(--beat-fraction)));
+  pointer-events: none;
+}
+
 /* the times sit above the shade over the lanes, so they carry their own */
 .scene-timeline-ruler::after {
   position: absolute;

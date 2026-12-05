@@ -69,6 +69,60 @@ export const TIME_STEP = 0.01
 
 export const snap = (seconds: number) => Math.round(seconds / TIME_STEP) * TIME_STEP
 
+/** The beats a bar is counted in, on the timeline of a scene that keeps time with the music */
+export const BEATS_PER_BAR = 4
+
+/** How finely times snap in a scene that keeps time with the music: to a sixteenth note, a quarter of a beat */
+const BEAT_STEP = 1 / 4
+
+/** The tempo a scene is first given when it's made to keep time with the music without a track to take one from */
+export const DEFAULT_TEMPO = 120
+
+/** Seconds a beat lasts in a scene that keeps time with the music, at the tempo it's written at. `undefined` for one that doesn't. */
+export function beatSeconds(scene: Scene): number | undefined {
+  const tempo = scene.timing?.tempo
+  return tempo && tempo > 0 ? 60 / tempo : undefined
+}
+
+/**
+ * `seconds` snapped to where times are kept: a sixteenth note in a scene that keeps time with the music, so a key put
+ * near a beat lands on it, or else [`TIME_STEP`]
+ */
+export function snapIn(scene: Scene, seconds: number): number {
+  const beat = beatSeconds(scene)
+  if (beat === undefined) return snap(seconds)
+  const step = beat * BEAT_STEP
+  // kept to a few places, as a beat at most tempos doesn't come to a round number of seconds
+  return Number((Math.round(seconds / step) * step).toFixed(5))
+}
+
+/**
+ * A count of beats as bar and beat, both from 1, as music is counted: beat 5 is `2.1`. Partway through a beat, the
+ * sixteenth it's on is a third part, so a quarter of a beat past `2.1` is `2.1.2`.
+ */
+export function barAndBeat(beats: number): string {
+  const sixteenths = Math.floor(beats / BEAT_STEP + 1e-6)
+  const perBeat = 1 / BEAT_STEP
+  const whole = Math.floor(sixteenths / perBeat)
+  const bar = `${Math.floor(whole / BEATS_PER_BAR) + 1}.${(whole % BEATS_PER_BAR) + 1}`
+  const sixteenth = sixteenths % perBeat
+  return sixteenth === 0 ? bar : `${bar}.${sixteenth + 1}`
+}
+
+/** A moment on the timeline as it's shown: bar and beat in a scene that keeps time with the music, or seconds */
+export function timeLabel(scene: Scene, seconds: number): string {
+  const beat = beatSeconds(scene)
+  return beat === undefined ? `${seconds.toFixed(2)} s` : barAndBeat(seconds / beat)
+}
+
+/** A stretch of the timeline as it's shown: beats in a scene that keeps time with the music, or seconds */
+export function spanLabel(scene: Scene, seconds: number): string {
+  const beat = beatSeconds(scene)
+  if (beat === undefined) return `${seconds.toFixed(2)} s`
+  const beats = Number((seconds / beat).toFixed(2))
+  return beats === 1 ? '1 beat' : `${beats} beats`
+}
+
 /** A range for each axis. A plain number uses the first. */
 export type Ranges = [Range, Range]
 

@@ -69,9 +69,13 @@ impl Playback {
     self.paused
   }
 
-  /// How much of the scene plays in a second: 1.0 at its own pace
+  /// How much of the scene plays in a second: 1.0 at its own pace. A scene with a tempo also plays as much faster or
+  /// slower as the music playing is ([`Timing::speed_with_music`](frontbox_gfx::scene::Timing::speed_with_music)).
   pub fn speed(&self) -> f32 {
-    self.speed
+    let with_music = self.scene.timing.map_or(1.0, |timing| {
+      timing.speed_with_music(self.music.as_ref().and_then(|music| music.bpm))
+    });
+    self.speed * with_music
   }
 
   /// The scene time the clock last started moving from: the top, or where it was last put with [`Playback::seek`] or
@@ -142,7 +146,7 @@ impl Playback {
     self.easing.retain(|_, ease| ease.elapsed < ease.duration);
 
     if !self.paused && !self.is_complete() {
-      self.elapsed += delta.mul_f32(self.speed);
+      self.elapsed += delta.mul_f32(self.speed());
     }
   }
 
@@ -222,6 +226,31 @@ mod tests {
     let mut playback = Playback::new(&timed(1.0, Cycle::Once).over(Duration::from_secs(2)));
     playback.advance(Duration::from_millis(500));
     assert_eq!(playback.moment().time, 0.25);
+  }
+
+  #[test]
+  fn a_scene_with_a_tempo_keeps_time_with_the_music() {
+    let at_120 = PlayableScene::new(
+      Scene::new(vec![]).timing(Timing::new(4.0, Cycle::Forever).tempo(120.0)),
+    );
+    let mut playback = Playback::new(&at_120);
+    playback.advance(Duration::from_millis(500));
+    assert_eq!(playback.moment().time, 0.5, "as written without music");
+
+    let music = |bpm| MusicTime {
+      track: "music/test.mp3".into(),
+      position: 0.0,
+      bpm,
+      first_beat: 0.0,
+    };
+    playback.set_music(Some(music(Some(180.0))));
+    assert_eq!(playback.speed(), 1.5);
+    playback.advance(Duration::from_millis(500));
+    assert_eq!(playback.moment().time, 1.25);
+
+    // music without a tempo leaves it as written
+    playback.set_music(Some(music(None)));
+    assert_eq!(playback.speed(), 1.0);
   }
 
   #[test]

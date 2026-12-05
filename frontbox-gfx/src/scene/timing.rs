@@ -21,6 +21,12 @@ pub struct Timing {
   #[serde(default, skip_serializing_if = "EndBehavior::is_clear")]
   #[cfg_attr(feature = "ts", ts(as = "Option<EndBehavior>", optional))]
   pub end: EndBehavior,
+  /// Beats a minute it was written at, for a scene that keeps time with the music: while music with a tempo plays, it
+  /// plays faster or slower to match it, so what's on a beat stays on the beat. Its sounds start where they're placed
+  /// on that faster or slower timeline, and play as recorded. Without music, or without this, it plays as written.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[cfg_attr(feature = "ts", ts(optional))]
+  pub tempo: Option<f32>,
 }
 
 impl Timing {
@@ -29,6 +35,7 @@ impl Timing {
       duration,
       cycle,
       end: EndBehavior::Clear,
+      tempo: None,
     }
   }
 
@@ -37,11 +44,31 @@ impl Timing {
     self
   }
 
-  /// Errors if the duration isn't a positive number
+  /// Keeps time with the music, written at `bpm` beats a minute
+  pub fn tempo(mut self, bpm: f32) -> Self {
+    self.tempo = Some(bpm);
+    self
+  }
+
+  /// How much faster than written it plays with music at `bpm` beats a minute playing: 1 without a tempo of its own,
+  /// or without one for the music
+  pub fn speed_with_music(&self, bpm: Option<f64>) -> f32 {
+    match (self.tempo, bpm) {
+      (Some(tempo), Some(bpm)) if tempo > 0.0 && bpm.is_finite() && bpm > 0.0 => {
+        (bpm / f64::from(tempo)) as f32
+      }
+      _ => 1.0,
+    }
+  }
+
+  /// Errors if the duration isn't a positive number, or there's a tempo that isn't
   pub fn check(&self) -> Result<(), SceneError> {
-    match self.duration.is_finite() && self.duration > 0.0 {
-      true => Ok(()),
-      false => Err(SceneError::NoDuration),
+    if !(self.duration.is_finite() && self.duration > 0.0) {
+      return Err(SceneError::NoDuration);
+    }
+    match self.tempo {
+      Some(tempo) if !(tempo.is_finite() && tempo > 0.0) => Err(SceneError::NoTempo),
+      _ => Ok(()),
     }
   }
 
@@ -132,5 +159,34 @@ mod tests {
     assert_eq!(Timing::new(0.5, Cycle::Once).length(), Some(0.5));
     assert_eq!(Timing::new(0.5, Cycle::Times(4)).length(), Some(2.0));
     assert_eq!(Timing::new(0.5, Cycle::Forever).length(), None);
+  }
+
+  #[test]
+  fn a_scene_with_a_tempo_plays_as_much_faster_as_the_music_is() {
+    let at_120 = Timing::new(2.0, Cycle::Once).tempo(120.0);
+    assert_eq!(at_120.speed_with_music(Some(150.0)), 1.25);
+    assert_eq!(at_120.speed_with_music(Some(60.0)), 0.5);
+    assert_eq!(at_120.speed_with_music(None), 1.0);
+    assert_eq!(Timing::new(2.0, Cycle::Once).speed_with_music(Some(150.0)), 1.0);
+  }
+
+  #[test]
+  fn a_tempo_has_to_be_more_than_zero() {
+    assert!(Timing::new(1.0, Cycle::Once).tempo(128.0).check().is_ok());
+    for tempo in [0.0, -1.0, f32::NAN] {
+      assert_eq!(
+        Timing::new(1.0, Cycle::Once).tempo(tempo).check(),
+        Err(SceneError::NoTempo)
+      );
+    }
+  }
+
+  #[test]
+  fn a_tempo_reads_and_writes_as_ron() {
+    let timing = Timing::new(2.0, Cycle::Forever).tempo(128.0);
+    let written = ron::to_string(&timing).unwrap();
+    assert_eq!(ron::from_str::<Timing>(&written).unwrap(), timing);
+    let old: Timing = ron::from_str("(duration: 2.0, cycle: Forever)").unwrap();
+    assert_eq!(old.tempo, None);
   }
 }

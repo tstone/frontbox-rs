@@ -18,4 +18,10 @@ cycle: Cycle,
 /**
  * What's shown once every cycle has played
  */
-end?: EndBehavior, };
+end?: EndBehavior, 
+/**
+ * Beats a minute it was written at, for a scene that keeps time with the music: while music with a tempo plays, it
+ * plays faster or slower to match it, so what's on a beat stays on the beat. Its sounds start where they're placed
+ * on that faster or slower timeline, and play as recorded. Without music, or without this, it plays as written.
+ */
+tempo?: number, };
