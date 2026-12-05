@@ -646,6 +646,12 @@ const PROP_KIND_HINTS: Record<PropKind, string> = {
 
 export const propKind = (prop: Prop<SceneValue>) => Object.keys(prop)[0] as PropKind
 
+/** Where a prop of a kind set on the timeline is set, shown on an "i" by its name, or under it when it has no name shown */
+const ON_TIMELINE: Partial<Record<PropKind, string>> = {
+  Keyframes: 'Its keyframes are on its row in the timeline.',
+  Random: 'When to pick a new value is on its row in the timeline.',
+}
+
 type PropProps<T extends SceneValue> = {
   label: string
   /** What to call a variable made from this prop */
@@ -685,6 +691,7 @@ export function PropField<T extends SceneValue>(
           <span class="scene-prop-name">
             <PropSource {...props} />
             <span class="scene-field-label">{props.label}</span>
+            <Show when={ON_TIMELINE[kind()]}>{(info) => <InfoTip text={info()} />}</Show>
           </span>
         </div>
       </Show>
@@ -711,8 +718,8 @@ export function PropField<T extends SceneValue>(
             <p class="scene-note scene-note-warn">No variable of this type has that name, so this reads as zero.</p>
           </Show>
         </Match>
-        <Match when={kind() === 'Keyframes'}>
-          <p class="scene-note">Its keyframes are on its row in the timeline.</p>
+        <Match when={kind() === 'Keyframes' && props.bare}>
+          <p class="scene-note">{ON_TIMELINE.Keyframes}</p>
         </Match>
         <Match when={kind() === 'Random'}>
           <SpreadField
@@ -721,7 +728,9 @@ export function PropField<T extends SceneValue>(
             like={props.fallback}
             lens={field(variant(props.lens, 'Random'), 'spread')}
           />
-          <p class="scene-note">When to pick a new value is on its row in the timeline.</p>
+          <Show when={props.bare}>
+            <p class="scene-note">{ON_TIMELINE.Random}</p>
+          </Show>
         </Match>
         <Match when={kind() === 'Modulated'}>
           <ModulatedField label={props.label} ranges={props.ranges} fallback={props.fallback} lens={variant(props.lens as Lens<Prop<SceneValue>>, 'Modulated')} />

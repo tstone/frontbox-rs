@@ -4176,3 +4176,10 @@ label.scene-button:hover {
 .scene-modulator-pick .info-tip {
   align-self: center;
 }
+
+/* a short note or a button with an "i" beside it for the rest */
+.scene-with-info {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
