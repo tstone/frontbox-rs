@@ -57,6 +57,7 @@ const [state, setState] = createStore<ConsoleState>({
   clear_on_game_start: true,
   macros: { playing: null, queued: [], stopped: null },
   log: [],
+  tick_loop: { members: [], history: [], stats: { ticks_per_second: 0, duration_avg_us: 0, duration_max_us: 0, queue_depth_avg: 0, member_rates: [], stretch: null } },
   firing: {},
 })
 
@@ -89,7 +90,7 @@ export function sendToMachine(message: ClientMessage) {
 function handleMessage(message: ServerMessage) {
   switch (message.type) {
     case 'Init': {
-      const { hardware, systems, states, slots, switches, drivers, driver_modes, game, planes, displays, led_colors, configs, macros, log, work } =
+      const { hardware, systems, states, slots, switches, drivers, driver_modes, game, planes, displays, led_colors, configs, macros, log, work, tick_loop } =
         message
       resetReactions(work, log)
       // Hardware rarely changes between snapshots (they also arrive on every game start and end, and when a client
@@ -99,7 +100,7 @@ function handleMessage(message: ServerMessage) {
         setState('hardware', reconcile(hardware))
         setState('led_colors', reconcile(led_colors))
         setState('configs', reconcile(configs))
-        setState({ systems, states, slots, switches, drivers, driver_modes, game, planes, displays, macros, log })
+        setState({ systems, states, slots, switches, drivers, driver_modes, game, planes, displays, macros, log, tick_loop })
       })
       break
     }
@@ -114,6 +115,24 @@ function handleMessage(message: ServerMessage) {
     case 'Work':
       receiveWork(message)
       break
+    case 'TickLoop': {
+      const { type: _, ...tickLoop } = message
+      setState('tick_loop', tickLoop)
+      break
+    }
+    case 'TickStats': {
+      const { type: _, ...stats } = message
+      setState(
+        produce((s) => {
+          s.tick_loop.stats = stats
+          for (const [id, rate] of stats.member_rates) {
+            const member = s.tick_loop.members.find((m) => m.id === id)
+            if (member) member.per_second = rate
+          }
+        }),
+      )
+      break
+    }
     case 'Macros': {
       const { type: _, ...macros } = message
       setState('macros', macros)
@@ -294,13 +313,18 @@ function applyTrace(s: ConsoleState, record: TraceRecord) {
   } else if ('LedsRGBChange' in event || 'ConfigsInUse' in event || 'ConfigChange' in event) {
     // never sent as traces: the hub keeps LEDs and configs as current state and sends them as `Leds` and `Configs`
     return
-  } else if (event.Event.sender !== null) {
-    const sys = running(event.Event.sender)
+  } else if ('Event' in event) {
+    const { sender, type_name } = event.Event
+    const sys = sender === null ? undefined : running(sender)
     if (sys) {
       sys.recent_events.push(record)
       if (sys.recent_events.length > RECENT_EVENTS_PER_SYSTEM) sys.recent_events.shift()
-      pushHistory(sys, { kind: 'Emitted', at_ms, seq: record.seq, event: event.Event.type_name })
+      pushHistory(sys, { kind: 'Emitted', at_ms, seq: record.seq, event: type_name })
     }
+  } else {
+    // Timer traces, and kinds added later: the hub sends them for the Reactions tree but doesn't log them, so neither
+    // does this. Mirror of the hub's `apply`.
+    return
   }
 
   s.game = record.game

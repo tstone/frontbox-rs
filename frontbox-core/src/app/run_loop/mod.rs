@@ -191,24 +191,22 @@ impl RunLoop {
     let work = HandledWork {
       cause,
       by,
-      type_name: message.type_name(),
+      type_name: message
+        .type_name()
+        .or_else(|| self.timer_signal_name(&message)),
       queue_depth,
       ..HandledWork::new(id, message.label())
     };
-    let started = self.begin_work(id, by);
+    let started = self.begin_work(id);
     let flow = self.handle_message(message);
     self.end_work(started, work);
     flow
   }
 
-  /// Start handling the work `id`, done for the system `by`: what's sent and traced from now on is attributed to it.
-  /// Returns when it started.
-  fn begin_work(&mut self, id: u64, by: Option<u64>) -> std::time::Instant {
+  /// Start handling the work `id`: what's sent and traced from now on is attributed to it. Returns when it started.
+  fn begin_work(&mut self, id: u64) -> std::time::Instant {
     self.work = Some(id);
-    self.tracers.attribute_to(Attribution {
-      cause: Some(id),
-      by,
-    });
+    self.tracers.set_work(Some(id));
     self.base.config.set_work(Some(id));
     std::time::Instant::now()
   }
@@ -232,7 +230,7 @@ impl RunLoop {
     self.tracers.work_handled(started, work);
 
     self.work = None;
-    self.tracers.attribute_to(Attribution::default());
+    self.tracers.set_work(None);
     self.base.config.set_work(None);
   }
 
@@ -427,7 +425,7 @@ impl RunLoop {
       queue_depth,
       ..HandledWork::new(id, command.label())
     };
-    let started = self.begin_work(id, None);
+    let started = self.begin_work(id);
     self.handle_tracer_command(command);
     self.end_work(started, work);
   }

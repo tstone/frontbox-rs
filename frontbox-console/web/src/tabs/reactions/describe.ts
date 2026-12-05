@@ -1,5 +1,6 @@
 import type { ReactionNode } from '../../lib/reactionIndex'
-import { shortName } from '../../lib/format'
+import { shortName, traceType } from '../../lib/format'
+import { traceSummary } from '../../components/TraceRow'
 import { machine, systemName } from '../../state/console'
 import type { TraceEvent } from '../../types/generated/TraceEvent'
 import type { TraceRecord } from '../../types/generated/TraceRecord'
@@ -11,14 +12,14 @@ export type WorkDescription = {
   what: string
   /** The event, state, routine, or system it was about, by short name, if any */
   subject: string | null
+  /** What follows the subject, as "fired" in "timer Pulse fired" */
+  after: string | null
   /** A short form of the value it carried, such as a state's new value: "= 2" */
   value: string | null
   /** What there is to show about it in full: an event's body, a state's value */
   body: unknown
   /** The traces that say what it was, rather than what it caused, so aren't listed among its effects */
   own: Set<TraceRecord>
-  /** Which log category's color it's marked with */
-  category: 'event' | 'switch' | 'driver' | 'system'
 }
 
 /** Labels of the console's commands to the app (`TracerControlEvent`) */
@@ -34,9 +35,6 @@ const CONSOLE_COMMANDS = new Set([
 
 /** What's done for each label without a description of its own, as a phrase */
 const PHRASES: Record<string, string> = {
-  CreateTimer: 'started a timer',
-  CancelTimer: 'cancelled a timer',
-  SetTimerPaused: 'paused or resumed a timer',
   CancelRoutine: 'cancelled a routine',
   CompleteRoutineStep: 'completed its routine step',
   HaltRoutine: 'halted the routine',
@@ -53,7 +51,6 @@ const PHRASES: Record<string, string> = {
   EndAudition: 'stopped the music track',
   ReadPowerFilters: 'read the power filters',
   Tick: 'Tick',
-  Timer: 'timer fired',
 }
 
 /** A trace's payload, by its variant's name */
@@ -68,8 +65,8 @@ function tracesOf<K extends string>(node: ReactionNode, name: K): { record: Trac
   return out
 }
 
-/** Traces a system sends through its own context, so their `system` is the system they're about */
-export function sentBySystem(record: TraceRecord): boolean {
+/** Traces a system sends through its own context, as `ctx.report_status` does */
+function sentBySystem(record: TraceRecord): boolean {
   return 'SystemStatusReported' in record.event || 'DriverStateChange' in record.event
 }
 
@@ -87,6 +84,12 @@ export function rootSource(work: WorkRecord): string {
   return 'Run loop'
 }
 
+/** When a timer fires: "in 500 ms", "every 120 ms", "3 times, every 50 ms" */
+function timerSchedule(interval_ms: number, fires: number | null): string {
+  if (fires === null) return `every ${interval_ms} ms`
+  return fires === 1 ? `in ${interval_ms} ms` : `${fires} times, every ${interval_ms} ms`
+}
+
 /** "SetTimerPaused" becomes "set timer paused" */
 function words(label: string): string {
   return label.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
@@ -102,17 +105,28 @@ function eventBody(record: TraceRecord | undefined): unknown {
   return record && 'Event' in record.event ? record.event.Event.event : undefined
 }
 
+/** What `node` was, worked out again only once something under it has changed */
 export function describeWork(node: ReactionNode): WorkDescription {
+  const cached = descriptions.get(node)
+  if (cached && cached.revision === node.revision) return cached.description
+  const description = describe(node)
+  descriptions.set(node, { revision: node.revision, description })
+  return description
+}
+
+const descriptions = new WeakMap<ReactionNode, { revision: number; description: WorkDescription }>()
+
+function describe(node: ReactionNode): WorkDescription {
   const work = node.work
   const own = new Set<TraceRecord>()
   const events = tracesOf(node, 'Event')
   const description = (parts: Partial<WorkDescription>): WorkDescription => ({
     what: PHRASES[work.label] ?? words(work.label),
     subject: null,
+    after: null,
     value: null,
     body: undefined,
     own,
-    category: 'system',
     ...parts,
   })
 
@@ -129,7 +143,6 @@ export function describeWork(node: ReactionNode): WorkDescription {
         what,
         subject: shortName(work.type_name ?? event?.data.type_name ?? 'an event'),
         body: eventBody(event?.record),
-        category: 'event',
       })
     }
     case 'SetState': {
@@ -159,7 +172,6 @@ export function describeWork(node: ReactionNode): WorkDescription {
         what: name ? `${name} ${state}` : verb,
         subject: event ? shortName(event.data.type_name) : null,
         body: eventBody(event?.record),
-        category: 'switch',
       })
     }
     case 'SpawnSystem':
@@ -199,9 +211,39 @@ export function describeWork(node: ReactionNode): WorkDescription {
     }
     case 'StartRoutine':
       return description({ what: 'started', subject: shortName(work.type_name ?? 'a routine') })
-    case 'Timer':
+    // the event a timer signals is named by apps that trace timers
+    case 'Timer': {
+      for (const fired of tracesOf(node, 'TimerFired')) own.add(fired.record)
+      const completed = tracesOf(node, 'TimerCompleted')[0]
+      if (completed) own.add(completed.record)
+      const after = completed ? 'fired for the last time' : 'fired'
+      return work.type_name
+        ? description({ what: 'timer', subject: shortName(work.type_name), after })
+        : description({ what: `timer ${after}` })
+    }
+    case 'CreateTimer': {
+      const created = tracesOf(node, 'TimerCreated')[0]
+      if (created) own.add(created.record)
+      const signal = work.type_name ?? created?.data.signals[0]
+      return description({
+        what: signal ? 'started timer' : 'started a timer',
+        subject: signal ? shortName(signal) : null,
+        value: created ? timerSchedule(created.data.interval_ms, created.data.fires) : null,
+        body: created?.data,
+      })
+    }
+    case 'CancelTimer':
+    case 'SetTimerPaused': {
+      const changes = [...tracesOf(node, 'TimerCancelled'), ...tracesOf(node, 'TimerPaused'), ...tracesOf(node, 'TimerResumed')]
+      for (const change of changes) own.add(change.record)
+      const resumed = tracesOf(node, 'TimerResumed').length > 0
+      const what = work.label === 'CancelTimer' ? 'cancelled' : resumed ? 'resumed' : 'paused'
+      return work.type_name
+        ? description({ what: `${what} timer`, subject: shortName(work.type_name) })
+        : description({ what: work.label === 'CancelTimer' ? 'cancelled a timer' : `${what} a timer` })
+    }
     case 'Tick':
-      return description({ category: work.label === 'Timer' ? 'driver' : 'system' })
+      return description({})
     default:
       return description({ subject: work.type_name ? shortName(work.type_name) : null })
   }
@@ -217,16 +259,14 @@ export const isWork = (effect: Effect): effect is ReactionNode => 'children' in 
 
 /**
  * What `node` caused, by who did it, the run loop first and then each system in the order it first acted. Child work
- * goes under the system that queued it. A trace goes under the system that sent it when a system sends that kind
- * itself; the run loop sends the rest (activity changes, spawns, routines), so they go under it, as their `system` is
- * only who the work was for.
+ * goes under the system that queued it, and a trace under the system that sent it through its context.
  */
 export function effectGroups(node: ReactionNode, own: Set<TraceRecord>): Map<EffectGroupKey, Effect[]> {
   const effects: Effect[] = [...node.traces.filter((record) => !own.has(record)), ...node.children]
   effects.sort((a, b) => loopUs(a) - loopUs(b))
   const groups = new Map<EffectGroupKey, Effect[]>([['run loop', []]])
   for (const effect of effects) {
-    const key = groupKey(effect)
+    const key = groupKey(effect, node)
     const group = groups.get(key)
     if (group) group.push(effect)
     else groups.set(key, [effect])
@@ -235,9 +275,43 @@ export function effectGroups(node: ReactionNode, own: Set<TraceRecord>): Map<Eff
   return groups
 }
 
-function groupKey(effect: Effect): EffectGroupKey {
+/**
+ * A trace the run loop sends itself (activity changes, spawns, routines) has no `system`. Apps from before that was so
+ * gave it the system the work was for, `node.work.by`, so one naming that system goes under the run loop unless it's a
+ * kind a system sends.
+ */
+function groupKey(effect: Effect, node: ReactionNode): EffectGroupKey {
   if (isWork(effect)) return effect.work.by ?? 'run loop'
-  return sentBySystem(effect) && effect.system !== null ? effect.system : 'run loop'
+  const system = effect.system
+  if (system === null) return 'run loop'
+  return system !== node.work.by || sentBySystem(effect) ? system : 'run loop'
+}
+
+/**
+ * What `node` is and the shape of what it caused, ignoring times, durations, ids, and values. Two roots with the same
+ * signature are repeats of each other. Worked out again only once something under it has changed.
+ */
+export function signature(node: ReactionNode): string {
+  const cached = signatures.get(node)
+  if (cached && cached.revision === node.revision) return cached.signature
+  const description = describeWork(node)
+  const work = node.work
+  let text = `${work.label}|${work.type_name ?? ''}|${work.by ?? ''}|${description.what}|${description.subject ?? ''}`
+  for (const [key, effects] of effectGroups(node, description.own)) {
+    text += `[${key}:`
+    for (const effect of effects) text += isWork(effect) ? `(${signature(effect)})` : `<${traceShape(effect)}>`
+    text += ']'
+  }
+  signatures.set(node, { revision: node.revision, signature: text })
+  return text
+}
+
+const signatures = new WeakMap<ReactionNode, { revision: number; signature: string }>()
+
+/** A trace's kind, and the event's type for an event */
+function traceShape(record: TraceRecord): string {
+  const event = record.event
+  return 'Event' in event ? `Event:${event.Event.type_name}` : Object.keys(event)[0]
 }
 
 const loopUs = (effect: Effect) => (isWork(effect) ? effect.work.loop_us : effect.loop_us)
@@ -252,6 +326,8 @@ export function effectCount(node: ReactionNode, own: Set<TraceRecord>): number {
  * state to the value it had. A switch change no system reacted to, or a tick where a system only set a state again.
  */
 export function changedNothing(node: ReactionNode, own: Set<TraceRecord>): boolean {
+  // sent only when it changed something
+  if (node.work.on_tick) return false
   return node.traces.length === own.size && node.children.every(isUnchangedState)
 }
 
@@ -266,10 +342,41 @@ export function formatDuration(us: number): string {
 /** What a root is filtered by: what started it */
 export function rootKind(node: ReactionNode): string {
   const work = node.work
+  if (work.on_tick) return 'On a tick'
   if (work.cause !== null) return 'Cause no longer held'
-  if (work.label === 'Tick') return 'Ticks'
   if (work.label === 'Timer') return 'Timers'
   if (work.label === 'SwitchStateChange') return 'Switches'
   if (isConsoleCommand(work)) return 'Console'
   return 'Other'
+}
+
+/** Effects named in a root's summary; the rest are counted */
+const SUMMARY_EFFECTS = 2
+
+/**
+ * What `node` caused, in short, for its row: the first effects in words, by who did them, and how many more. "Bank set
+ * TargetsDown = 2, Bank emitted BankDown, +1 more". Worked out again only once something under it has changed.
+ */
+export function effectSummary(node: ReactionNode): string {
+  const cached = summaries.get(node)
+  if (cached && cached.revision === node.revision) return cached.summary
+  const effects = [...effectGroups(node, describeWork(node).own).values()].flat()
+  const named = effects.slice(0, SUMMARY_EFFECTS).map(effectPhrase)
+  if (effects.length > SUMMARY_EFFECTS) named.push(`+${effects.length - SUMMARY_EFFECTS} more`)
+  const summary = named.join(', ')
+  summaries.set(node, { revision: node.revision, summary })
+  return summary
+}
+
+const summaries = new WeakMap<ReactionNode, { revision: number; summary: string }>()
+
+/** One effect in words: "Bank emitted BankDown", "DriverStateChange drop_coil fired" */
+function effectPhrase(effect: Effect): string {
+  if (!isWork(effect)) {
+    const said = traceSummary(effect)
+    return said === '' ? traceType(effect) : `${traceType(effect)} ${said}`
+  }
+  const { what, subject, after, value } = describeWork(effect)
+  const by = effect.work.by === null ? null : systemName(effect.work.by)
+  return [by, what, subject, after, value].filter((part) => part !== null).join(' ')
 }

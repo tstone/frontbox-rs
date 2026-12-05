@@ -6,10 +6,12 @@ import type { MetricBarsReply } from "./MetricBarsReply";
 import type { MetricTotals } from "./MetricTotals";
 import type { RenderedScene } from "./RenderedScene";
 import type { Snapshot } from "./Snapshot";
+import type { TickLoopView } from "./TickLoopView";
+import type { TickStats } from "./TickStats";
 import type { TraceRecord } from "./TraceRecord";
 import type { WorkRecord } from "./WorkRecord";
 
 /**
  * Messages pushed from the backend to the web app over websockets
  */
-export type ServerMessage = { "type": "Init" } & Snapshot | { "type": "Trace" } & TraceRecord | { "type": "Work" } & WorkRecord | { "type": "Leds" } & LedColors | { "type": "Configs" } & ConfigList | { "type": "MetricTotals" } & MetricTotals | { "type": "MetricBars" } & MetricBarsReply | { "type": "SceneRendered" } & RenderedScene | { "type": "SceneRenderFailed", error: string, } | { "type": "SceneClipFailed", id: number, error: string, } | { "type": "Macros" } & MacroStatus;
+export type ServerMessage = { "type": "Init" } & Snapshot | { "type": "Trace" } & TraceRecord | { "type": "Work" } & WorkRecord | { "type": "TickLoop" } & TickLoopView | { "type": "TickStats" } & TickStats | { "type": "Leds" } & LedColors | { "type": "Configs" } & ConfigList | { "type": "MetricTotals" } & MetricTotals | { "type": "MetricBars" } & MetricBarsReply | { "type": "SceneRendered" } & RenderedScene | { "type": "SceneRenderFailed", error: string, } | { "type": "SceneClipFailed", id: number, error: string, } | { "type": "Macros" } & MacroStatus;

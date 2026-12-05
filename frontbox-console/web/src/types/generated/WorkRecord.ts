@@ -25,6 +25,10 @@ by: number | null,
  */
 scheduled_by: number | null, 
 /**
+ * Whether a tick caused it, so `cause` is a tick, which isn't sent
+ */
+on_tick: boolean, 
+/**
  * What it was: a message's name (`EmitEvent`, `SetState`), `Tick`, `Timer`, or a console command's name
  */
 label: string, 

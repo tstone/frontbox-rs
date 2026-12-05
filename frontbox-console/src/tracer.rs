@@ -14,6 +14,8 @@ pub const DEFAULT_ADDR: ([u8; 4], u16) = ([0, 0, 0, 0], 3000);
 const LED_FLUSH_INTERVAL: Duration = Duration::from_millis(50);
 /// About 30 frames a second, which is plenty to watch a display by
 const DISPLAY_FLUSH_INTERVAL: Duration = Duration::from_millis(33);
+/// How often the tick loop's rates and durations are sent
+const TICK_STATS_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Web-based dashboard for visualizing Frontbox state.
 ///
@@ -111,6 +113,17 @@ impl WebTracer {
       loop {
         interval.tick().await;
         led_hub.flush_leds();
+      }
+    });
+
+    // the tick loop's rates and durations, which change every tick, at a steady rate
+    let tick_hub = self.hub.clone();
+    tokio::spawn(async move {
+      let mut interval = tokio::time::interval(TICK_STATS_INTERVAL);
+      interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+      loop {
+        interval.tick().await;
+        tick_hub.flush_tick_stats();
       }
     });
 

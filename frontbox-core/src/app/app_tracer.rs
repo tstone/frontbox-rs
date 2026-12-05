@@ -34,7 +34,9 @@ pub enum TracerMessage {
 pub struct Trace {
   /// The id of the work it happened during (see [`HandledWork`]), or `None` outside of any, as at boot
   pub work: Option<u64>,
-  /// The system acting: the one that queued the work, or whose timer fired, or that sent the trace itself
+  /// The system that sent the trace itself, through its context: a status report, a driver or LED change, or anything
+  /// else sent with `ctx.trace`. `None` for traces the run loop sends, such as activity changes, spawns and events; the
+  /// system the work was for is the `by` of its [`HandledWork`].
   pub system: Option<u64>,
   /// When it was sent, in microseconds since the run loop started
   pub loop_us: u64,
@@ -225,6 +227,46 @@ pub enum TraceEvent {
     id: u64,
     status: serde_json::Value,
   },
+  /// A system started a timer (`ctx.timers`). `timer` is the id `ctx.timers` returned for it.
+  TimerCreated {
+    system: u64,
+    timer: u64,
+    /// The type name of each event it sends, in the order it sends them
+    signals: Vec<&'static str>,
+    /// Milliseconds before each firing. 0 for `Timer::Now`.
+    interval_ms: u64,
+    /// How many times it fires, or `None` for one that fires until it's cancelled
+    fires: Option<u16>,
+  },
+  TimerCancelled {
+    system: u64,
+    timer: u64,
+  },
+  /// Time stops counting toward the timer until it's resumed
+  TimerPaused {
+    system: u64,
+    timer: u64,
+  },
+  TimerResumed {
+    system: u64,
+    timer: u64,
+  },
+  /// The timer sent its system `signal`, by type name. The system's handling is the work this trace names.
+  TimerFired {
+    system: u64,
+    timer: u64,
+    signal: &'static str,
+  },
+  /// The timer fired for the last time
+  TimerCompleted {
+    system: u64,
+    timer: u64,
+  },
+  /// The timer's system was despawned before the timer completed
+  TimerAbandoned {
+    system: u64,
+    timer: u64,
+  },
 }
 
 /// Why a routine participant didn't get a step
@@ -324,8 +366,8 @@ pub(crate) struct TracerSenders {
   txs: Vec<mpsc::UnboundedSender<TracerMessage>>,
   /// When the run loop started, which trace times count from
   started: Instant,
-  /// The work being handled and the system acting, which a trace sent without its own attribution is given
-  current: Cell<Attribution>,
+  /// The id of the work being handled, which a trace sent without its own attribution is given
+  work: Cell<Option<u64>>,
 }
 
 impl TracerSenders {
@@ -333,7 +375,7 @@ impl TracerSenders {
     Self {
       txs,
       started: Instant::now(),
-      current: Cell::default(),
+      work: Cell::default(),
     }
   }
 
@@ -341,12 +383,19 @@ impl TracerSenders {
     !self.txs.is_empty()
   }
 
-  /// Send the event, attributed to the work being handled
+  /// Send the event, attributed to the work being handled and to no system, as the run loop sends it
   pub fn send(&self, event: TraceEvent) {
-    self.send_attributed(event, self.current.get());
+    let work = self.work.get();
+    self.send_attributed(
+      event,
+      Attribution {
+        cause: work,
+        by: None,
+      },
+    );
   }
 
-  /// Send the event, attributed to `attribution` rather than the work being handled
+  /// Send the event, attributed to `attribution`: the work it was sent during, and the system that sent it
   pub fn send_attributed(&self, event: TraceEvent, attribution: Attribution) {
     if !self.is_attached() {
       return;
@@ -367,9 +416,9 @@ impl TracerSenders {
     }
   }
 
-  /// Attribute traces sent from now on to `attribution`, returning what they were attributed to before
-  pub fn attribute_to(&self, attribution: Attribution) -> Attribution {
-    self.current.replace(attribution)
+  /// Attribute traces sent from now on to the work `work`, returning the work they were attributed to before
+  pub fn set_work(&self, work: Option<u64>) -> Option<u64> {
+    self.work.replace(work)
   }
 
   /// Send the record of work that started at `started`, filling in its times

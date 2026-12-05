@@ -226,18 +226,23 @@ impl SystemContainer {
     tracer_txs: &TracerSenders,
   ) {
     let system_id = self.id;
-    self.timers.retain(|id, timer| {
+    self.timers.retain(|&id, timer| {
       let scheduled_by = timer.scheduled_by();
+      let mut last_fire = None;
       timer.accumulate(delta, |signal| {
         log::trace!(target: "frontbox::timers", "Timer {} @ system {} fired", id, system_id);
         let fire = next_work_id();
-        let before = tracer_txs.attribute_to(Attribution {
-          cause: Some(fire),
-          by: Some(system_id),
-        });
+        last_fire = Some(fire);
+        let work_before = tracer_txs.set_work(Some(fire));
         let config_before = ctx.config.set_work(Some(fire));
         let started = Instant::now();
 
+        let signal_name = signal.type_name();
+        tracer_txs.send(TraceEvent::TimerFired {
+          system: system_id,
+          timer: id,
+          signal: signal_name,
+        });
         self.inner.on_event(signal, &ctx.during_work(fire));
 
         tracer_txs.work_handled(
@@ -245,15 +250,27 @@ impl SystemContainer {
           HandledWork {
             by: Some(system_id),
             scheduled_by,
+            type_name: Some(signal_name),
             ..HandledWork::new(fire, "Timer")
           },
         );
         ctx.config.set_work(config_before);
-        tracer_txs.attribute_to(before);
+        tracer_txs.set_work(work_before);
       });
 
       if timer.is_complete() {
         log::trace!(target: "frontbox::timers", "Timer {} @ system {} completed, removing", id, system_id);
+        // during its last firing
+        tracer_txs.send_attributed(
+          TraceEvent::TimerCompleted {
+            system: system_id,
+            timer: id,
+          },
+          Attribution {
+            cause: last_fire,
+            by: None,
+          },
+        );
       }
       !timer.is_complete()
     });
@@ -275,15 +292,27 @@ impl SystemContainer {
       .insert(id, TimerAccumulator::new(timer, signals, scheduled_by));
   }
 
-  pub(crate) fn cancel_timer(&mut self, timer_id: u64) {
-    self.timers.remove(&timer_id);
+  /// Returns whether it was running
+  pub(crate) fn cancel_timer(&mut self, timer_id: u64) -> bool {
+    self.timers.remove(&timer_id).is_some()
   }
 
-  /// Does nothing for a timer that has completed or was canceled
-  pub(crate) fn set_timer_paused(&mut self, timer_id: u64, paused: bool) {
-    if let Some(timer) = self.timers.get_mut(&timer_id) {
-      timer.set_paused(paused);
-    }
+  /// Does nothing for a timer that has completed or was canceled. Returns whether that changed it.
+  pub(crate) fn set_timer_paused(&mut self, timer_id: u64, paused: bool) -> bool {
+    self
+      .timers
+      .get_mut(&timer_id)
+      .is_some_and(|timer| timer.set_paused(paused))
+  }
+
+  /// The type name of the signal the timer sends next, while it's running
+  pub(crate) fn timer_signal_name(&self, timer_id: u64) -> Option<&'static str> {
+    self.timers.get(&timer_id)?.next_signal_name()
+  }
+
+  /// The ids of its timers that haven't completed
+  pub(crate) fn timer_ids(&self) -> impl Iterator<Item = u64> + '_ {
+    self.timers.keys().copied()
   }
 
   #[allow(unused)]

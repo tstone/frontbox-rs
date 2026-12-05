@@ -13,7 +13,7 @@ seq: number, at_ms: number, game: GameState | null, event: TraceEvent,
  */
 work: number | null, 
 /**
- * The system acting: the one the work was for, or that sent the trace itself
+ * The system that sent the trace itself, through its context. `None` for traces from the run loop.
  */
 system: number | null, 
 /**

@@ -1,21 +1,34 @@
-import { createMemo, createSignal, For, Show } from 'solid-js'
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack } from 'solid-js'
 import FilterList, { type FilterOption } from '../../components/FilterList'
+import { ChevronUp } from '../../components/icons'
 import { playerLabel } from '../../lib/format'
-import type { ReactionNode } from '../../lib/reactionIndex'
+import { rootOf, type ReactionNode } from '../../lib/reactionIndex'
 import { machine } from '../../state/console'
-import { reactions, reactionsVersion } from '../../state/reactions'
-import { changedNothing, describeWork, rootKind } from './describe'
-import WorkRow, { type TreeControls } from './WorkRow'
+import { aroundReactionsUpdate, reactions, reactionsVersion } from '../../state/reactions'
+import { changedNothing, describeWork, effectSummary, rootKind, signature } from './describe'
+import WorkRow, { sameItems, type TreeControls } from './WorkRow'
+import TickLoopPanel from './TickLoopPanel'
+import { CategoryIcon, type RowCategory } from './categories'
 import './ReactionsTab.css'
 
 /** How long work jumped to stays marked */
 const HIGHLIGHT_MS = 2000
 
-const playerKey =(node: ReactionNode) => String(node.work.game?.player ?? 'none')
+/** The icon each of `rootKind`'s kinds is marked with in the filter */
+const ROOT_KIND_CATEGORIES: Record<string, RowCategory> = {
+  'On a tick': 'tick',
+  Timers: 'timer',
+  Switches: 'switch',
+  Console: 'console',
+}
+
+const playerKey = (node: ReactionNode) => String(node.work.game?.player ?? 'none')
 
 /**
  * What happened, one root at a time: something from outside the app's systems (a switch change, a console command, a
- * timer firing, a tick), and everything it caused in turn, by the systems that did it
+ * timer firing), or something a system did on a tick that changed something, and everything it caused in turn, by the
+ * systems that did it. Roots that repeat the one before them are one row. Ticks themselves are summed up above the list
+ * (`TickLoopPanel`).
  */
 export default function ReactionsTab() {
   // filters hold what's hidden, so values that show up later are visible by default
@@ -28,6 +41,8 @@ export default function ReactionsTab() {
   // what's open, by work id, kept here so it survives rows being drawn again
   const [expanded, setExpanded] = createSignal<ReadonlySet<number>>(new Set())
   const [highlighted, setHighlighted] = createSignal<number | null>(null)
+  // a root jumped to, which the row of repeats holding it shows
+  const [requested, setRequested] = createSignal<ReactionNode | null>(null)
   const setOpen = (id: number, open: boolean) =>
     setExpanded((ids) => {
       if (ids.has(id) === open) return ids
@@ -46,66 +61,149 @@ export default function ReactionsTab() {
       if (!node) return
       setExpanded((ids) => {
         const next = new Set(ids)
-        for (let parent = node.parent; parent; parent = parent.parent) next.add(parent.work.id)
+        for (let parent = node.parent; parent?.parent; parent = parent.parent) next.add(parent.work.id)
         return next
       })
+      setRequested(rootOf(node))
+      setRequested(null)
       setHighlighted(id)
       setTimeout(() => setHighlighted((current) => (current === id ? null : current)), HIGHLIGHT_MS)
-      // once the rows it's under have opened
-      requestAnimationFrame(() => document.querySelector(`[data-work="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+      // once the rows it's under have opened. Not smoothly: keeping rows in place as records arrive would stop it.
+      requestAnimationFrame(() =>
+        document.querySelector(`.reactions-list [data-work="${id}"]`)?.scrollIntoView({ block: 'center' }),
+      )
     },
   }
 
   /** Every root, oldest first, with what it's filtered by */
   const roots = createMemo(() => {
     reactionsVersion()
-    return reactions.roots.map((node) => {
-      const description = describeWork(node)
-      return { node, kind: rootKind(node), uneventful: changedNothing(node, description.own) }
-    })
+    return reactions.roots.map((node) => ({
+      node,
+      kind: rootKind(node),
+      uneventful: changedNothing(node, describeWork(node).own),
+    }))
   })
 
   // counted from the roots the toggle shows, so the counts match the list
   const shown = createMemo(() => (showUneventful() ? roots() : roots().filter((root) => !root.uneventful)))
-  const kindOptions = createMemo(() => countOptions(shown().map((root) => [root.kind, root.kind])))
+  const kindOptions = createMemo(() =>
+    countOptions(shown().map((root) => [root.kind, root.kind])).map((option) => ({
+      ...option,
+      icon: <CategoryIcon category={ROOT_KIND_CATEGORIES[option.value] ?? 'other'} />,
+    })),
+  )
   const playerOptions = createMemo(() =>
     countOptions(shown().map((root) => [playerKey(root.node), playerLabel(root.node.work.game?.player ?? null)])),
   )
 
-  // newest first, as in Events
+  /** The roots shown, oldest first */
   const visible = createMemo(() => {
     const kinds = hiddenKinds()
     const players = hiddenPlayers()
-    const all = shown()
-    const out: ReactionNode[] = []
-    for (let i = all.length - 1; i >= 0; i--) {
-      const root = all[i]
-      if (kinds.includes(root.kind)) continue
-      if (players.includes(playerKey(root.node))) continue
-      out.push(root.node)
-    }
-    return out
+    return shown()
+      .filter((root) => !kinds.includes(root.kind) && !players.includes(playerKey(root.node)))
+      .map((root) => root.node)
   })
+
+  // Repeats in a row are one row, newest first, as in Events. A row is kept by its oldest root, so it stays the same
+  // object, and keeps its place in the page, as more repeats join it.
+  let rowsByFirst = new Map<ReactionNode, RootRowData>()
+  const rows = createMemo(() => {
+    const next = new Map<ReactionNode, RootRowData>()
+    const out: RootRowData[] = []
+    let run: ReactionNode[] = []
+    let runSignature = ''
+    const close = () => {
+      if (run.length === 0) return
+      const row = rowsByFirst.get(run[0]) ?? { first: run[0], members: run, signature: runSignature, tag: null }
+      if (!sameItems(row.members, run)) row.members = run
+      row.signature = runSignature
+      next.set(run[0], row)
+      out.push(row)
+    }
+    for (const node of visible()) {
+      const nodeSignature = signature(node)
+      if (run.length > 0 && nodeSignature === runSignature) run.push(node)
+      else {
+        close()
+        run = [node]
+        runSignature = nodeSignature
+      }
+    }
+    close()
+    rowsByFirst = next
+    // rows beside each other always differ in what they are or caused; when they'd read the same, a tag says so
+    const lines = out.map((row) => rowLine(row.members[row.members.length - 1]))
+    out.forEach((row, i) => {
+      const alike = (j: number) => j >= 0 && j < out.length && lines[j] === lines[i] && out[j].signature !== row.signature
+      row.tag = alike(i - 1) || alike(i + 1) ? shortHash(row.signature) : null
+    })
+    return out.reverse()
+  })
+
+  // New roots arrive at the top. While something is open, the pointer is over the list, or it's scrolled down, what's
+  // at the top of the view or under the pointer stays where it is, rather than moving down under it.
+  let list: HTMLDivElement | undefined
+  let pointer: { x: number; y: number } | null = null
+  let scrollCarry = 0
+  const [scrolled, setScrolled] = createSignal(false)
+  onCleanup(
+    aroundReactionsUpdate(() => {
+      if (!list || !list.checkVisibility()) return () => {}
+      const following = list.scrollTop === 0 && pointer === null && list.querySelector('.work-row.open') === null
+      if (following) return () => {}
+      const anchor = anchorRow(list, pointer)
+      if (!anchor) return () => {}
+      const before = anchor.getBoundingClientRect().top
+      return () => {
+        if (!list || !anchor.isConnected) return
+        const moved = anchor.getBoundingClientRect().top - before
+        if (moved === 0) return
+        // the browser rounds the scroll position, so what's left over is carried, rather than adding up to a drift
+        const wanted = list.scrollTop + moved + scrollCarry
+        list.scrollTop = wanted
+        scrollCarry = wanted - list.scrollTop
+      }
+    }),
+  )
 
   return (
     <div class="reactions-tab">
-      <div class="reactions-list pane">
-        <Show
-          when={visible().length > 0}
-          fallback={
-            <p class="empty">
-              {roots().length === 0
-                ? 'Nothing has happened yet.'
-                : shown().length === 0
-                  ? "Nothing has changed anything yet. Show what caused nothing to see what's happened."
-                  : 'Everything is filtered out.'}
-            </p>
-          }
+      <div class="reactions-main">
+        <TickLoopPanel />
+        <div
+          class="reactions-list pane"
+          ref={list}
+          onPointerMove={(e) => (pointer = { x: e.clientX, y: e.clientY })}
+          onPointerLeave={() => (pointer = null)}
+          onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
         >
-          <ol>
-            <For each={visible()}>{(node) => <WorkRow node={node} controls={controls} root />}</For>
-          </ol>
-        </Show>
+          <div class="to-newest-bar">
+            <Show when={scrolled()}>
+              <button type="button" class="to-newest" onClick={() => list?.scrollTo({ top: 0 })}>
+                <ChevronUp size={14} />
+                Newest
+              </button>
+            </Show>
+          </div>
+          <Show
+            when={rows().length > 0}
+            fallback={
+              <p class="empty">
+                {roots().length === 0
+                  ? 'Nothing has happened yet.'
+                  : shown().length === 0
+                    ? "Nothing has changed anything yet. Show what caused nothing to see what's happened."
+                    : 'Everything is filtered out.'}
+              </p>
+            }
+          >
+            <ol>
+              <For each={rows()}>{(row) => <RootRow row={row} rows={rows} requested={requested} controls={controls} />}</For>
+            </ol>
+          </Show>
+        </div>
       </div>
 
       <aside class="reactions-sidebar pane">
@@ -146,6 +244,90 @@ export default function ReactionsTab() {
       </aside>
     </div>
   )
+}
+
+/** Roots in a row that repeat one another (see `signature`), shown as one row */
+type RootRowData = {
+  /** The oldest, which the row is kept by */
+  first: ReactionNode
+  /** Oldest first. Replaced, not changed, when more join. */
+  members: ReactionNode[]
+  /** What they all are and caused (see `signature`) */
+  signature: string
+  /** Set when a row beside it has the same summary, to tell them apart */
+  tag: string | null
+}
+
+/**
+ * A row of the root list: one root, or repeats of it. Closed, it shows the latest. Opened, it keeps showing the one it
+ * showed then, or the one chosen from the list of when each happened, so the tree isn't swapped while it's looked at.
+ */
+function RootRow(props: {
+  row: RootRowData
+  /** The rows, which `row.members` is current with */
+  rows: () => RootRowData[]
+  requested: () => ReactionNode | null
+  controls: TreeControls
+}) {
+  const key = props.row.first.work.id
+  const members = createMemo(() => {
+    props.rows()
+    return props.row.members
+  })
+  const latest = () => members()[members().length - 1]
+  const tag = createMemo(() => {
+    props.rows()
+    return props.row.tag
+  })
+  const [pinned, setPinned] = createSignal<ReactionNode | null>(null)
+  const open = () => props.controls.isOpen(key)
+  const shown = () => {
+    const chosen = pinned()
+    return chosen && members().includes(chosen) ? chosen : latest()
+  }
+
+  createEffect(on(open, (isOpen) => setPinned(isOpen ? (untrack(pinned) ?? untrack(latest)) : null)))
+  createEffect(() => {
+    const node = props.requested()
+    if (node && untrack(members).includes(node)) {
+      setPinned(node)
+      props.controls.setOpen(key, true)
+    }
+  })
+
+  return (
+    <WorkRow
+      node={shown()}
+      root
+      openKey={key}
+      tag={tag()}
+      repeats={{ occurrences: members(), choose: setPinned }}
+      controls={props.controls}
+    />
+  )
+}
+
+/** The row to keep in place: the one under the pointer, or else the one at the top of the view */
+function anchorRow(list: HTMLElement, pointer: { x: number; y: number } | null): Element | null {
+  const bounds = list.getBoundingClientRect()
+  const at =
+    pointer && pointer.y >= bounds.top && pointer.y < bounds.bottom
+      ? document.elementFromPoint(pointer.x, pointer.y)
+      : document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + 40)
+  return at?.closest('.reactions-list .work-row') ?? list.querySelector('.reactions-list > ol > .work-row')
+}
+
+/** What a root's row reads, leaving out times and values */
+function rowLine(node: ReactionNode): string {
+  const { what, subject, after } = describeWork(node)
+  return [node.work.label, node.work.by, what, subject, after, effectSummary(node)].join('|')
+}
+
+/** A few letters standing for `text` (FNV-1a) */
+function shortHash(text: string): string {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193)
+  return (hash >>> 0).toString(36).slice(0, 4)
 }
 
 /** Counts `[value, label]` pairs into filter options, in the order each value first shows up */

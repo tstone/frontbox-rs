@@ -1,5 +1,5 @@
 import { Checkbox } from '@ark-ui/solid/checkbox'
-import { For, Show } from 'solid-js'
+import { For, Show, type JSX } from 'solid-js'
 import './FilterList.css'
 
 export type FilterOption = {
@@ -8,6 +8,8 @@ export type FilterOption = {
   count?: number
   /** CSS color for a leading dot */
   color?: string
+  /** Leads the label in place of a dot */
+  icon?: JSX.Element
 }
 
 type Props = {
@@ -37,9 +39,10 @@ export default function FilterList(props: Props) {
               <Checkbox.Indicator>✓</Checkbox.Indicator>
             </Checkbox.Control>
             <Checkbox.Label>
-              <Show when={option.color}>
+              <Show when={option.color && !option.icon}>
                 <span class="dot" style={{ background: option.color }} />
               </Show>
+              {option.icon}
               <span class="label">{option.label}</span>
               <Show when={option.count !== undefined}>
                 <span class="count">{option.count}</span>

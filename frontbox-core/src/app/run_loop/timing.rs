@@ -9,7 +9,7 @@ impl RunLoop {
       queue_depth,
       ..HandledWork::new(id, "Tick")
     };
-    let started = self.begin_work(id, None);
+    let started = self.begin_work(id);
 
     delivering("tick", || {
       // Tick first is where most systems should do any time-based processing
@@ -44,6 +44,16 @@ impl RunLoop {
     self.end_work(started, work);
   }
 
+  /// For a message about a running timer, the type name of the signal it sends next
+  pub(super) fn timer_signal_name(&self, message: &AppMessage) -> Option<&'static str> {
+    let (AppMessage::CancelTimer(handle, timer_id)
+    | AppMessage::SetTimerPaused(handle, timer_id, _)) = message
+    else {
+      return None;
+    };
+    self.groups.system(*handle)?.timer_signal_name(*timer_id)
+  }
+
   /// Start the system's timer. Its firings name the work creating it (this `CreateTimer`) as what scheduled them.
   pub(super) fn create_timer(
     &self,
@@ -54,6 +64,16 @@ impl RunLoop {
   ) {
     if let Some(mut system) = self.groups.system(handle) {
       log::debug!(target: "frontbox::timers", "Creating timer for {} ({})", system.name(), handle.id);
+      self.tracers.send_lazy(|| {
+        let (interval, fires) = timer.interval_and_fires();
+        TraceEvent::TimerCreated {
+          system: handle.id,
+          timer: timer_id,
+          signals: signals.iter().map(|signal| signal.type_name()).collect(),
+          interval_ms: interval.as_millis() as u64,
+          fires,
+        }
+      });
       system.create_timer(timer, timer_id, signals, self.work);
     } else {
       log::warn!(
@@ -67,7 +87,12 @@ impl RunLoop {
 
   pub(super) fn cancel_timer(&self, handle: SystemHandle, timer_id: u64) {
     if let Some(mut system) = self.groups.system(handle) {
-      system.cancel_timer(timer_id);
+      if system.cancel_timer(timer_id) {
+        self.tracers.send(TraceEvent::TimerCancelled {
+          system: handle.id,
+          timer: timer_id,
+        });
+      }
     } else {
       log::warn!(
         target: "frontbox::timers",
@@ -88,7 +113,13 @@ impl RunLoop {
         system.name(),
         handle.id
       );
-      system.set_timer_paused(timer_id, paused);
+      if system.set_timer_paused(timer_id, paused) {
+        let (system, timer) = (handle.id, timer_id);
+        self.tracers.send(match paused {
+          true => TraceEvent::TimerPaused { system, timer },
+          false => TraceEvent::TimerResumed { system, timer },
+        });
+      }
     } else {
       log::warn!(
         target: "frontbox::timers",

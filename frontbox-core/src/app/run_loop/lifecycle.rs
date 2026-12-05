@@ -225,6 +225,12 @@ impl RunLoop {
         target: "frontbox::systems",
         "🌐 Despawned system {} ({})", system.name(), system.id());
 
+      for timer in system.timer_ids() {
+        self.tracers.send(TraceEvent::TimerAbandoned {
+          system: handle.id,
+          timer,
+        });
+      }
       self.tracers.send(TraceEvent::SystemDespawned {
         id: handle.id,
         cause,

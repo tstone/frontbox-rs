@@ -1,5 +1,5 @@
 import { JsonTreeView } from '@ark-ui/solid/json-tree-view'
-import { createSignal, Show } from 'solid-js'
+import { createSignal, Show, type JSX } from 'solid-js'
 import { formatElapsed, shortName, traceBody, traceCategory, traceType, type TraceCategory } from '../lib/format'
 import { activityCause, despawnCause, stepEnding } from '../lib/causes'
 import { hexAddress } from '../lib/hardwareConfig'
@@ -15,6 +15,8 @@ export const traceSender = (record: TraceRecord) => ('Event' in record.event ? r
 type Props = {
   record: TraceRecord
   hideSender?: boolean
+  /** Shown after the time in place of the category's dot, as the Reactions tree marks its rows */
+  icon?: JSX.Element
 }
 
 export default function TraceRow(props: Props) {
@@ -25,10 +27,13 @@ export default function TraceRow(props: Props) {
   return (
     <li class="trace-row" classList={{ expanded: expanded() }}>
       <button type="button" class="row" aria-expanded={expanded()} onClick={() => setExpanded((open) => !open)}>
-        <span class="dot" style={{ background: categoryColor(traceCategory(record)) }} />
+        <Show when={!props.icon}>
+          <span class="dot" style={{ background: categoryColor(traceCategory(record)) }} />
+        </Show>
         <span class="time mono">{formatElapsed(record.at_ms)}</span>
+        {props.icon}
         <span class="type">{traceType(record)}</span>
-        <span class="summary">{summary(record)}</span>
+        <span class="summary">{traceSummary(record)}</span>
         <Show when={!props.hideSender && sender !== null}>
           <span class="sender">by {systemName(sender!)}</span>
         </Show>
@@ -55,7 +60,8 @@ export default function TraceRow(props: Props) {
   )
 }
 
-function summary(record: TraceRecord): string {
+/** What a trace says, in short, after its type */
+export function traceSummary(record: TraceRecord): string {
   const event = record.event
   const hw = machine.hardware
   if ('SwitchStateChange' in event) {
@@ -130,8 +136,32 @@ function summary(record: TraceRecord): string {
     const { routine, origin } = event.RoutineAbandoned
     return `${shortName(routine)}: ${systemName(origin)} was despawned`
   }
-  // kept as state by the hub, never logged
-  if ('ConfigsInUse' in event || 'ConfigChange' in event || 'StateChange' in event || 'SlotChange' in event) return ''
-  const body = event.Event.event
-  return body == null ? '' : JSON.stringify(body)
+  if ('TimerCreated' in event) {
+    const { system, timer, signals, interval_ms, fires } = event.TimerCreated
+    const sends = signals.map(shortName).join(', ')
+    const when = fires === null ? `every ${interval_ms} ms` : fires === 1 ? `in ${interval_ms} ms` : `${fires} times, every ${interval_ms} ms`
+    return `${systemName(system)}'s timer ${timer}: ${sends} ${when}`
+  }
+  if ('TimerFired' in event) {
+    const { system, timer, signal } = event.TimerFired
+    return `${systemName(system)}'s timer ${timer} sent ${shortName(signal)}`
+  }
+  const timer = timerChange(event)
+  if (timer) return `${systemName(timer.system)}'s timer ${timer.timer}`
+  if ('Event' in event) {
+    const body = event.Event.event
+    return body == null ? '' : JSON.stringify(body)
+  }
+  // kept as state by the hub, and kinds added later, which show as their name alone
+  return ''
+}
+
+/** A timer cancelled, paused, resumed, completed, or abandoned: the system and timer it names */
+function timerChange(event: TraceRecord['event']): { system: number; timer: number } | null {
+  if ('TimerCancelled' in event) return event.TimerCancelled
+  if ('TimerPaused' in event) return event.TimerPaused
+  if ('TimerResumed' in event) return event.TimerResumed
+  if ('TimerCompleted' in event) return event.TimerCompleted
+  if ('TimerAbandoned' in event) return event.TimerAbandoned
+  return null
 }

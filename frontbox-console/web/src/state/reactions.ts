@@ -20,12 +20,26 @@ const [version, setVersion] = createSignal(0)
 /** Changes, at most every `NOTIFY_INTERVAL_MS`, when `reactions` has changed */
 export const reactionsVersion = version
 
+/**
+ * Called just before views update with what arrived, each returning what to call once they have: for a view to keep
+ * what's under the pointer where it is, say. Views update synchronously in between, as nothing else is running then.
+ */
+const updateHooks = new Set<() => () => void>()
+
+/** Calls `hook` around each update of views reading `reactions`, until the returned function is called */
+export function aroundReactionsUpdate(hook: () => () => void): () => void {
+  updateHooks.add(hook)
+  return () => updateHooks.delete(hook)
+}
+
 let notifyTimer: ReturnType<typeof setTimeout> | null = null
 function changed() {
   if (notifyTimer !== null) return
   notifyTimer = setTimeout(() => {
     notifyTimer = null
+    const afterUpdate = [...updateHooks].map((hook) => hook())
     setVersion((v) => v + 1)
+    for (const after of afterUpdate) after()
   }, NOTIFY_INTERVAL_MS)
 }
 

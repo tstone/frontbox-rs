@@ -165,7 +165,8 @@ fn a_state_set_from_a_handler_is_traced_during_its_set_state_which_the_handled_e
     .expect("the change was traced");
   assert_eq!(
     (change.work, change.system),
-    (Some(set_state.id), Some(counter.id))
+    (Some(set_state.id), None),
+    "the run loop traced it, not the system"
   );
 
   let changed = sent
@@ -247,6 +248,12 @@ fn a_timer_firing_is_a_root_that_names_the_work_that_created_the_timer() {
   assert_eq!(fired.cause, None, "a firing is a root");
   assert_eq!(fired.by, Some(scheduler.id));
   assert_eq!(fired.scheduled_by, Some(create.id));
+  let tock = Some(std::any::type_name::<Tock>());
+  assert_eq!(
+    (create.type_name, fired.type_name),
+    (tock, tock),
+    "both name the signal"
+  );
 
   let answer = emitting(&work, "Answered")[0];
   assert_eq!(
@@ -469,4 +476,168 @@ fn a_config_change_is_caused_by_the_work_that_made_it() {
     .find(|work| work.label == "ConfigChanged")
     .expect("the change was queued");
   assert_eq!(changed.cause, Some(poke.id));
+}
+
+/// On `Poke`, starts `timer` sending it `Tock`, keeping its id
+struct TimerOwner {
+  timer: Timer,
+  id: Rc<Cell<u64>>,
+}
+
+impl TimerOwner {
+  fn new(timer: Timer) -> (Self, Rc<Cell<u64>>) {
+    let id = Rc::new(Cell::new(0));
+    (
+      Self {
+        timer,
+        id: id.clone(),
+      },
+      id,
+    )
+  }
+}
+
+impl System for TimerOwner {
+  fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
+    if event.is::<Poke>() {
+      self.id.set(ctx.timers.start(Tock, self.timer.clone()));
+    }
+  }
+}
+
+/// The timer traces among `sent`, leaving out everything else
+fn timer_traces(sent: &[Trace]) -> Vec<&Trace> {
+  sent
+    .iter()
+    .filter(|trace| {
+      matches!(
+        trace.event,
+        TraceEvent::TimerCreated { .. }
+          | TraceEvent::TimerCancelled { .. }
+          | TraceEvent::TimerPaused { .. }
+          | TraceEvent::TimerResumed { .. }
+          | TraceEvent::TimerFired { .. }
+          | TraceEvent::TimerCompleted { .. }
+          | TraceEvent::TimerAbandoned { .. }
+      )
+    })
+    .collect()
+}
+
+#[test]
+fn a_timer_is_traced_from_creation_through_each_firing_to_completion() {
+  let (mut h, mut traces) = Harness::tracing();
+  let (owner, id) = TimerOwner::new(Timer::Times(2, ms(50)));
+  let system = h.spawn(owner).id;
+  received(&mut traces);
+
+  h.emit(Poke);
+  h.tick_by(ms(60));
+  h.tick_by(ms(60));
+  h.tick_by(ms(60));
+
+  let (work, sent) = received(&mut traces);
+  let timer = id.get();
+  let signal = std::any::type_name::<Tock>();
+  let firings: Vec<u64> = work
+    .iter()
+    .filter(|work| work.label == "Timer")
+    .map(|work| work.id)
+    .collect();
+  assert_eq!(firings.len(), 2);
+
+  let timer_traces = timer_traces(&sent);
+  let events: Vec<&TraceEvent> = timer_traces.iter().map(|trace| &trace.event).collect();
+  assert!(
+    matches!(
+      events[..],
+      [
+        TraceEvent::TimerCreated { system: s, timer: t, signals, interval_ms: 50, fires: Some(2) },
+        TraceEvent::TimerFired { signal: f1, .. },
+        TraceEvent::TimerFired { signal: f2, .. },
+        TraceEvent::TimerCompleted { system: cs, timer: ct },
+      ] if *s == system && *t == timer && signals == &vec![signal] && *f1 == signal && *f2 == signal
+        && *cs == system && *ct == timer
+    ),
+    "{events:?}"
+  );
+
+  // each firing is traced during its own work, and completing during the last
+  let works: Vec<Option<u64>> = timer_traces[1..].iter().map(|trace| trace.work).collect();
+  assert_eq!(
+    works,
+    [Some(firings[0]), Some(firings[1]), Some(firings[1])]
+  );
+  assert!(
+    timer_traces.iter().all(|trace| trace.system.is_none()),
+    "the run loop traces them"
+  );
+}
+
+#[test]
+fn pausing_resuming_and_cancelling_a_running_timer_are_traced_once_each() {
+  let (mut h, mut traces) = Harness::tracing();
+  let (owner, id) = TimerOwner::new(Timer::Forever(ms(100)));
+  let handle = h.spawn(owner);
+  h.emit(Poke);
+  received(&mut traces);
+  let timer = id.get();
+
+  h.send(AppMessage::SetTimerPaused(handle, timer, true));
+  h.send(AppMessage::SetTimerPaused(handle, timer, true));
+  h.send(AppMessage::SetTimerPaused(handle, timer, false));
+  h.send(AppMessage::CancelTimer(handle, timer));
+  h.send(AppMessage::CancelTimer(handle, timer));
+  h.settle();
+
+  let (work, sent) = received(&mut traces);
+  let system = handle.id;
+  let events: Vec<_> = timer_traces(&sent)
+    .into_iter()
+    .map(|trace| trace.event.clone())
+    .collect();
+  assert!(
+    matches!(
+      events[..],
+      [
+        TraceEvent::TimerPaused { .. },
+        TraceEvent::TimerResumed { .. },
+        TraceEvent::TimerCancelled { system: s, timer: t },
+      ] if s == system && t == timer
+    ),
+    "{events:?}"
+  );
+
+  // named by the signal while the timer runs
+  let cancels: Vec<_> = work
+    .iter()
+    .filter(|work| work.label == "CancelTimer")
+    .map(|work| work.type_name)
+    .collect();
+  assert_eq!(cancels, [Some(std::any::type_name::<Tock>()), None]);
+}
+
+#[test]
+fn a_running_timer_is_abandoned_when_its_system_despawns() {
+  let (mut h, mut traces) = Harness::tracing();
+  let (owner, id) = TimerOwner::new(Timer::Forever(ms(100)));
+  let handle = h.spawn(owner);
+  h.emit(Poke);
+  received(&mut traces);
+
+  h.send(AppMessage::DespawnSystem(handle));
+  h.settle();
+
+  let (_, sent) = received(&mut traces);
+  let events: Vec<_> = timer_traces(&sent)
+    .into_iter()
+    .map(|trace| trace.event.clone())
+    .collect();
+  assert!(
+    matches!(
+      events[..],
+      [TraceEvent::TimerAbandoned { system, timer }] if system == handle.id && timer == id.get()
+    ),
+    "{events:?}"
+  );
 }

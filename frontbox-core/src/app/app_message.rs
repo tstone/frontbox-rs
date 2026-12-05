@@ -94,6 +94,8 @@ impl AppMessage {
       | AppMessage::EmitEventToOthers(_, event) => Some(event.type_name),
       AppMessage::StartRoutine(start) => Some(start.name),
       AppMessage::SetState(state) => Some(state.name),
+      // the first it sends. For a running timer, the run loop looks it up.
+      AppMessage::CreateTimer(_, _, _, signals) => signals.first().map(|signal| signal.type_name()),
       _ => None,
     }
   }

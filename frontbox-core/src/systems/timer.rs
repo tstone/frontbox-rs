@@ -100,6 +100,18 @@ pub enum Timer {
   Forever(Duration),
 }
 
+impl Timer {
+  /// The time before each firing, and how many times it fires (`None` until it's cancelled)
+  pub(crate) fn interval_and_fires(&self) -> (Duration, Option<u16>) {
+    match *self {
+      Timer::Now => (Duration::ZERO, Some(1)),
+      Timer::Once(interval) => (interval, Some(1)),
+      Timer::Times(times, interval) => (interval, Some(times)),
+      Timer::Forever(interval) => (interval, None),
+    }
+  }
+}
+
 /// A running timer: how far it is through its interval, how many times it has left to fire, and which of its signals
 /// goes next
 #[derive(Clone)]
@@ -119,12 +131,7 @@ pub(crate) struct TimerAccumulator {
 
 impl TimerAccumulator {
   pub(crate) fn new(timer: Timer, signals: Vec<Box<dyn Event>>, scheduled_by: Option<u64>) -> Self {
-    let (interval, remaining) = match timer {
-      Timer::Now => (Duration::ZERO, Some(1)),
-      Timer::Once(interval) => (interval, Some(1)),
-      Timer::Times(times, interval) => (interval, Some(times)),
-      Timer::Forever(interval) => (interval, None),
-    };
+    let (interval, remaining) = timer.interval_and_fires();
 
     Self {
       interval,
@@ -141,8 +148,19 @@ impl TimerAccumulator {
     self.scheduled_by
   }
 
-  pub(crate) fn set_paused(&mut self, paused: bool) {
+  /// Returns whether that changed it
+  pub(crate) fn set_paused(&mut self, paused: bool) -> bool {
+    let changed = self.paused != paused;
     self.paused = paused;
+    changed
+  }
+
+  /// The type name of the signal its next firing sends
+  pub(crate) fn next_signal_name(&self) -> Option<&'static str> {
+    self
+      .signals
+      .get(self.next_signal)
+      .map(|signal| signal.type_name())
   }
 
   /// Move the timer forward in time, calling `fire` with the signal for each time it came due, in order. A timer with

@@ -10,6 +10,8 @@ export type ReactionNode = {
   children: ReactionNode[]
   /** Traces sent during it, or queued during it by a system, in the order they arrived */
   traces: TraceRecord[]
+  /** Goes up whenever a trace or work is added anywhere under it, so what's worked out from it can be cached */
+  revision: number
 }
 
 /**
@@ -38,18 +40,20 @@ export class ReactionIndex {
     return this.nodes.get(id)
   }
 
-  /** Whether `node` is a root whose cause is no longer held, rather than one nothing caused */
+  /** Whether `node` is a root whose cause is no longer held, rather than one nothing caused or a tick caused */
   causeDropped(node: ReactionNode): boolean {
-    return node.parent === null && node.work.cause !== null
+    return node.parent === null && node.work.cause !== null && !node.work.on_tick
   }
 
   addWork(work: WorkRecord): ReactionNode {
     const parent = work.cause === null ? null : (this.nodes.get(work.cause) ?? null)
-    const node: ReactionNode = { work, parent, children: [], traces: this.waiting.get(work.id) ?? [] }
+    const node: ReactionNode = { work, parent, children: [], traces: this.waiting.get(work.id) ?? [], revision: 0 }
     this.waiting.delete(work.id)
     this.nodes.set(work.id, node)
-    if (parent) parent.children.push(node)
-    else this.roots.push(node)
+    if (parent) {
+      parent.children.push(node)
+      changed(parent)
+    } else this.roots.push(node)
     this.trim()
     return node
   }
@@ -60,6 +64,7 @@ export class ReactionIndex {
     const node = this.nodes.get(trace.work)
     if (node) {
       node.traces.push(trace)
+      changed(node)
       return
     }
     const waiting = this.waiting.get(trace.work)
@@ -105,4 +110,16 @@ export class ReactionIndex {
     this.nodes.delete(node.work.id)
     for (const child of node.children) this.forget(child)
   }
+}
+
+/** Marks `node` and everything above it as changed */
+function changed(node: ReactionNode) {
+  for (let at: ReactionNode | null = node; at; at = at.parent) at.revision += 1
+}
+
+/** The root `node` is under, or itself */
+export function rootOf(node: ReactionNode): ReactionNode {
+  let at = node
+  while (at.parent) at = at.parent
+  return at
 }
