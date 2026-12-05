@@ -5,7 +5,7 @@ use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, HeaderName, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::get;
-use frontbox_core::prelude::app_tracer::{MusicPreviewRequested, SoundPreviewRequested};
+use frontbox_core::prelude::app_tracer::{MusicAuditionRequested, SoundPreviewRequested};
 use frontbox_core::prelude::{Found, Resource, ResourceError, Resources};
 use frontbox_gfx::scene::{GeneratorFrame, GeneratorSetting, ImageGenerator, ShapeGenerator};
 use frontbox_scene::{
@@ -1179,8 +1179,8 @@ impl HeldByClient {
         length,
         volumes,
       }),
-      ClientMessage::PlayMusic { track, from } => self.hub.play_music(Some(MusicPreviewRequested { track, from })),
-      ClientMessage::StopMusic => self.hub.play_music(None),
+      ClientMessage::AuditionMusic { track, from } => self.hub.audition_music(Some(MusicAuditionRequested { track, from })),
+      ClientMessage::EndAudition => self.hub.audition_music(None),
       ClientMessage::ReadPowerFilters => self.hub.read_power_filters(),
       ClientMessage::ClearMachinePreview => self.hub.clear_machine_preview(),
       ClientMessage::TryPalette { colors } => {

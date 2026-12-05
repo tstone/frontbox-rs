@@ -628,7 +628,7 @@ function TrackEditor(props: { name: string }) {
   // the loop as the machine plays it, crossfade and all, over the game's music until it's stopped
   const [onMachine, setOnMachine] = createSignal(false)
   const stopOnMachine = () => {
-    if (onMachine()) sendToMachine({ type: 'StopMusic' })
+    if (onMachine()) sendToMachine({ type: 'EndAudition' })
     setOnMachine(false)
   }
   const playOnMachine = async () => {
@@ -642,7 +642,7 @@ function TrackEditor(props: { name: string }) {
     if (!Number.isFinite(end)) return
     // the next pass fades in over the crossfade before the loop end, so it starts a few seconds before that
     const from = Math.max(draft.loop_start ?? 0, end - (draft.crossfade ?? 0) - SEAM_LEAD, 0)
-    sendToMachine({ type: 'PlayMusic', track: props.name, from })
+    sendToMachine({ type: 'AuditionMusic', track: props.name, from })
     setOnMachine(true)
   }
   createEffect(on(() => machine.connection === 'connected', (connected) => connected || setOnMachine(false), { defer: true }))
@@ -752,7 +752,7 @@ function TrackEditor(props: { name: string }) {
             // the tempo it most likely is: a whole number when it's that close to one, as one made in a DAW is
             const bpm = () => likelyBpm(tempo().bpm)
             const firstBeat = () => round(tempo().first_beat)
-            const unsure = () => tempo().sureness < UNSURE
+            const unsure = () => tempo().confidence < UNSURE
             return (
               <div class="resource-detected">
                 <div class="resource-detected-bar">

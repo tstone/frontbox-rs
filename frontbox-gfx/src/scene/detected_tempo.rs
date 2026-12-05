@@ -12,7 +12,7 @@ pub struct DetectedTempo {
   pub first_beat: f32,
   /// How well the grid fits the sound, from 0 to 1: steady beats landing on what's heard. A detection under about 0.3 is
   /// worth checking by ear.
-  pub sureness: f32,
+  pub confidence: f32,
 }
 
 impl DetectedTempo {
@@ -33,7 +33,7 @@ impl DetectedTempo {
     Some(Self {
       bpm: 60.0 / period,
       first_beat,
-      sureness: found.grid_stability.clamp(0.0, 1.0),
+      confidence: found.grid_stability.clamp(0.0, 1.0),
     })
   }
 }

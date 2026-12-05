@@ -5,7 +5,7 @@
  * such as an envelope on it or a modulator on its beats, follows this track. `from` is the seconds into the track the
  * scene starts at, and it plays on from there alongside the scene, across its cycles.
  */
-export type PreviewMusic = { 
+export type PreviewTrack = { 
 /**
  * Its name as music, such as `music/district.mp3`
  */

@@ -69,13 +69,13 @@ const analysisUrl = (name: string) => `/content/analysis/${encodePath(name)}`
  * at its loudest, and the loudness of each of its octaves (`OCTAVES` in `lib/bands`), on a scale they share, which any
  * band of it comes from (`bandCurve`). `current` is whether it's of the track as it is now, rather than one it's since
  * been replaced by. `tempo` is the track's tempo and first beat as detected, which can be wrong, most often by half or
- * twice the tempo; `sureness` is how well that fits, from 0 to 1.
+ * twice the tempo; `confidence` is how well that fits, from 0 to 1.
  */
 export type TrackAnalysis = {
   rate: number
   loudness: Float32Array
   octaves: Float32Array[]
-  tempo: { bpm: number; first_beat: number; sureness: number } | null
+  tempo: { bpm: number; first_beat: number; confidence: number } | null
   current: boolean
 }
 
@@ -103,8 +103,8 @@ function parseAnalysis(buffer: ArrayBuffer): Omit<TrackAnalysis, 'current'> {
   const rate = view.getFloat32(22, true)
   const length = view.getUint32(26, true)
   const detected = view.getUint8(30) === 1
-  const [bpm, first_beat, sureness] = [0, 1, 2].map((index) => view.getFloat32(31 + index * 4, true))
-  const tempo = detected ? { bpm, first_beat, sureness } : null
+  const [bpm, first_beat, confidence] = [0, 1, 2].map((index) => view.getFloat32(31 + index * 4, true))
+  const tempo = detected ? { bpm, first_beat, confidence } : null
   let at = 43
   const loudness = new Float32Array(length)
   for (let value = 0; value < length; value++) loudness[value] = view.getUint16(at + value * 2, true) / 65535

@@ -14,7 +14,7 @@ use crate::scene::{Analysis, DetectedTempo, Dynamics, EnvelopeContent, OCTAVES, 
 ///
 /// The file is binary, all little-endian: `FBSA`, then the format's version as a `u16`, the sound's length in bytes as
 /// a `u64` and its FNV-1a hash as a `u64`, the values a second as an `f32`, and how many values each curve has as a
-/// `u32`. Then its tempo: a `u8` that's 1 for one detected, then its beats a minute, first beat, and sureness as `f32`s,
+/// `u32`. Then its tempo: a `u8` that's 1 for one detected, then its beats a minute, first beat, and confidence as `f32`s,
 /// all 0 for none. Then the loudness, each value a `u16` from 0 for none to 65535 for its loudest. Then how many
 /// octaves there are as a `u8`, and for each, its middle in Hz as an `f32` and its values: each a `u16` in decibels below
 /// the loudest of any octave, from 1 at 96 dB below to 65535 at the loudest, with 0 for anything quieter. Decibels keep
@@ -96,7 +96,7 @@ impl SoundAnalysis {
     bytes.extend((length as u32).to_le_bytes());
     let tempo = self
       .tempo
-      .map_or([0.0; 3], |tempo| [tempo.bpm, tempo.first_beat, tempo.sureness]);
+      .map_or([0.0; 3], |tempo| [tempo.bpm, tempo.first_beat, tempo.confidence]);
     bytes.push(self.tempo.is_some() as u8);
     tempo
       .iter()
@@ -134,11 +134,11 @@ impl SoundAnalysis {
     let length = u32::from_le_bytes(reader.array()?) as usize;
     let detected = reader.take(1)?[0] == 1;
     let mut value = || reader.array().map(f32::from_le_bytes);
-    let (bpm, first_beat, sureness) = (value()?, value()?, value()?);
+    let (bpm, first_beat, confidence) = (value()?, value()?, value()?);
     let tempo = detected.then_some(DetectedTempo {
       bpm,
       first_beat,
-      sureness,
+      confidence,
     });
     let loudness = reader
       .take(length * 2)?
@@ -313,7 +313,7 @@ mod tests {
     analysis.tempo = Some(DetectedTempo {
       bpm: 128.5,
       first_beat: 0.42,
-      sureness: 0.8,
+      confidence: 0.8,
     });
     let read = SoundAnalysis::from_bytes(&analysis.to_bytes()).unwrap();
     assert!(read.is_of(&sound));

@@ -1,10 +1,10 @@
 import { createEffect, createMemo, createResource, createSignal, on, onCleanup, untrack, type Accessor } from 'solid-js'
 import { musicUrl, readTrack } from '../../state/resources'
-import type { PreviewMusic } from '../../types/generated/PreviewMusic'
+import type { PreviewTrack } from '../../types/generated/PreviewTrack'
 import type { Track } from '../../types/generated/Track'
 import type { Playback } from './playback'
 
-export type PreviewTrack = ReturnType<typeof createPreviewTrack>
+export type PreviewTrackPlayer = ReturnType<typeof createPreviewTrack>
 
 /** How far behind the preview the track can fall before it's put back where the preview is, in seconds */
 const MOST_BEHIND = 0.25
@@ -85,7 +85,7 @@ export function createPreviewTrack(scene: Accessor<string>, playback: Playback, 
      * The music the scene is rendered with, so what follows the music in it follows this track: from its first beat, as
      * it plays here. `null` without one, while the scene doesn't keep time with the music, or while it's being read.
      */
-    music: (): PreviewMusic | null => {
+    music: (): PreviewTrack | null => {
       const track = name()
       if (track === null || !keepsTime() || details.loading) return null
       return { track, from: details()?.first_beat ?? 0 }

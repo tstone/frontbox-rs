@@ -595,7 +595,7 @@ pub enum ClientMessage {
     seed: u32,
     /// The music it's rendered with, as its preview plays one under it
     #[serde(default)]
-    music: Option<PreviewMusic>,
+    music: Option<PreviewTrack>,
   },
   /// Render a whole cycle of a scene for the client to play. Answered with a clip, or `SceneClipFailed`.
   RenderClip {
@@ -611,7 +611,7 @@ pub enum ClientMessage {
     seed: u32,
     /// As for `RenderScene`
     #[serde(default)]
-    music: Option<PreviewMusic>,
+    music: Option<PreviewTrack>,
   },
   /// Show a moment of a scene on the machine itself, while its editor preview is running (`EditorPreviewSystem`).
   /// Nothing happens otherwise, or for a scene that can't be drawn, which leaves the last one showing.
@@ -629,7 +629,7 @@ pub enum ClientMessage {
     /// The editor's preview track, as for `RenderScene`. The scene follows it wherever its clock is, and the machine
     /// plays it while the scene plays.
     #[serde(default)]
-    music: Option<PreviewMusic>,
+    music: Option<PreviewTrack>,
   },
   /// Take the scene shown with `ShowOnMachine` off the machine
   ClearMachinePreview,
@@ -650,9 +650,9 @@ pub enum ClientMessage {
   },
   /// Play a music track on the machine from `from` seconds in, over the game's music, as the track editor does to hear
   /// its loop go round. Nothing plays if the app has no music system.
-  PlayMusic { track: String, from: f64 },
-  /// Stop the track from `PlayMusic`, and go back to the game's music
-  StopMusic,
+  AuditionMusic { track: String, from: f64 },
+  /// Stop the track from `AuditionMusic`, and go back to the game's music
+  EndAudition,
   /// Queue a macro from the content folder, by its name there, to play after any playing or queued
   PlayMacro { name: String },
   /// Stop the macro playing and empty the queue
@@ -686,7 +686,7 @@ pub struct ReferenceScene {
 /// such as an envelope on it or a modulator on its beats, follows this track. `from` is the seconds into the track the
 /// scene starts at, and it plays on from there alongside the scene, across its cycles.
 #[derive(Clone, PartialEq, serde::Deserialize, TS)]
-pub struct PreviewMusic {
+pub struct PreviewTrack {
   /// Its name as music, such as `music/district.mp3`
   pub track: String,
   pub from: f64,

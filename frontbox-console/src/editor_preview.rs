@@ -3,11 +3,11 @@ use std::sync::{Arc, LazyLock};
 use frontbox_core::prelude::*;
 use std::time::Instant;
 
-use frontbox_gfx::scene::MusicTime;
 use frontbox_scene::{MusicClock, Scene, ScenePlayer};
 use frontbox_sound::MusicSystem;
 
 use crate::console_hub::ConsoleHub;
+use crate::scene_render::ResolvedPreviewTrack;
 
 /// Whether the machine is showing what the console's scene editor is. Add it to the operator menu, to turn the preview
 /// on and off from the coin door:
@@ -99,36 +99,36 @@ impl EditorPreviewSystem {
     } else {
       player.pause(ctx);
     }
-    player.set_music_along(preview.music.as_ref().map(|music| music.along.clone()), ctx);
+    player.set_preview_track(preview.preview_track.as_ref().map(|track| track.at(0.0)), ctx);
     player.seek(Duration::from_secs_f32(preview.time.max(0.0)), ctx);
-    Self::play_music(&preview, ctx);
+    Self::audition_preview_track(&preview, ctx);
   }
 
   /// Plays the preview track from where the scene is while it plays, as the editor does, and stops it while the scene
   /// is held or has none. Music already there, near enough, is left to play on.
-  fn play_music(preview: &MachineScene, ctx: &SystemContext) {
+  fn audition_preview_track(preview: &MachineScene, ctx: &SystemContext) {
     let wanted = preview
-      .music
+      .preview_track
       .as_ref()
       .filter(|_| preview.playing)
       .map(|music| (music.track.as_str(), music.from + f64::from(preview.time.max(0.0))));
     let heard = ctx.states.get::<MusicClock>().time(Instant::now());
     ctx.systems.with::<MusicSystem, _>(|music| match wanted {
       Some((track, from)) => {
-        let in_place = music.previewing() == Some(track)
+        let in_place = music.auditioning() == Some(track)
           && heard
             .as_ref()
             .is_some_and(|heard| heard.track == track && (heard.position - from).abs() < MOST_OFF_TRACK);
         if !in_place {
-          music.preview(track, from);
+          music.audition(track, from);
         }
       }
-      None => music.end_preview(),
+      None => music.end_audition(),
     });
   }
 
   fn clear(&mut self, ctx: &SystemContext) {
-    ctx.systems.with::<MusicSystem, _>(MusicSystem::end_preview);
+    ctx.systems.with::<MusicSystem, _>(MusicSystem::end_audition);
     if let Some(mut player) = self.player.take() {
       player.stop(ctx);
     }
@@ -193,17 +193,7 @@ pub(crate) struct MachineScene {
   pub playing: bool,
   pub seed: u32,
   /// The editor's preview track, if it has one
-  pub music: Option<MachineMusic>,
-}
-
-/// The editor's preview track, for a scene to follow and the machine to play
-pub(crate) struct MachineMusic {
-  /// Where it is as the scene starts
-  pub along: MusicTime,
-  /// Its name as music
-  pub track: String,
-  /// Seconds into it where the scene starts
-  pub from: f64,
+  pub preview_track: Option<ResolvedPreviewTrack>,
 }
 
 /// Seconds the track the machine plays can be from where the scene is before it's moved there
@@ -216,7 +206,7 @@ mod tests {
   use frontbox_scene::SceneSystem;
 
   use super::*;
-  use crate::protocol::{PreviewMusic, SceneSource};
+  use crate::protocol::{PreviewTrack, SceneSource};
 
   const TROUGH: [&str; 2] = ["trough_1", "trough_2"];
   const EJECT: &str = "trough_eject";
@@ -358,7 +348,7 @@ mod tests {
   fn the_scene_follows_the_editors_preview_track_where_its_clock_is() {
     let (mut s, hub) = start();
     turn(&mut s, true);
-    let music = PreviewMusic {
+    let music = PreviewTrack {
       track: "music/theme.mp3".into(),
       from: 2.0,
     };

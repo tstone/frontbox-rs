@@ -371,11 +371,11 @@ impl RunLoop {
       TracerControlEvent::PlaySound(request) => {
         self.emit_event(None, EventBox::new(request));
       }
-      TracerControlEvent::PlayMusic(request) => {
+      TracerControlEvent::AuditionMusic(request) => {
         self.emit_event(None, EventBox::new(request));
       }
-      TracerControlEvent::StopMusic => {
-        self.emit_event(None, EventBox::new(MusicPreviewEnded));
+      TracerControlEvent::EndAudition => {
+        self.emit_event(None, EventBox::new(MusicAuditionEnded));
       }
       TracerControlEvent::ReadPowerFilters => {
         self.emit_event(None, EventBox::new(PowerFilterReadRequested));

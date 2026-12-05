@@ -157,10 +157,10 @@ impl<C> ScenePlayer<C> {
     self.with_playback(ctx, |playback| playback.set_seed(seed));
   }
 
-  /// Has the playback follow music played along from its start, if it's started. See [`Playback::set_music_along`].
+  /// Has the playback follow a preview track played from its start, if it's started. See [`Playback::set_preview_track`].
   /// The next start follows the music being heard again.
-  pub fn set_music_along(&self, music: Option<MusicTime>, ctx: &SystemContext) {
-    self.with_playback(ctx, |playback| playback.set_music_along(music));
+  pub fn set_preview_track(&self, music: Option<MusicTime>, ctx: &SystemContext) {
+    self.with_playback(ctx, |playback| playback.set_preview_track(music));
   }
 
   /// Whether its playback is still held by the [`SceneSystem`]: it was started, and hasn't been stopped or completed

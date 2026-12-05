@@ -26,8 +26,8 @@ pub struct Playback {
   played_from: f32,
   /// Where the music being heard is
   music: Option<MusicTime>,
-  /// Music played along from the scene's start, which it follows in place of the music being heard
-  music_along: Option<MusicTime>,
+  /// A preview track, where it is at the scene's start, which it follows in place of the music being heard
+  preview_track: Option<MusicTime>,
 }
 
 impl Playback {
@@ -43,7 +43,7 @@ impl Playback {
       paused: false,
       played_from: 0.0,
       music: None,
-      music_along: None,
+      preview_track: None,
     }
   }
 
@@ -53,7 +53,7 @@ impl Playback {
   pub fn seek(&mut self, time: Duration) {
     self.elapsed = time;
     self.played_from = time.as_secs_f32();
-    self.follow_music_along();
+    self.follow_preview_track();
   }
 
   /// Stops the clock where it is. The playback is still shown. Eased variables keep moving.
@@ -152,7 +152,7 @@ impl Playback {
     if !self.paused && !self.is_complete() {
       self.elapsed += delta.mul_f32(self.speed());
     }
-    self.follow_music_along();
+    self.follow_preview_track();
   }
 
   /// Whether the scene has played through. A scene that's static or repeats forever never completes, and plays until
@@ -185,28 +185,33 @@ impl Playback {
   }
 
   /// Where the music being heard is, which [`Self::moment`] gives its layers. The [`SceneSystem`] sets it each tick
-  /// from the [`MusicClock`]. One with [music along](Self::set_music_along) follows that instead.
+  /// from the [`MusicClock`]. One with [preview track](Self::set_preview_track) follows that instead.
   pub fn set_music(&mut self, music: Option<MusicTime>) {
-    if self.music_along.is_some() {
+    if self.preview_track.is_some() {
       return;
     }
     self.music = music;
     self.align_to_beats();
   }
 
-  /// Music that plays along from the scene's start, given where it is then, as an editor's preview track is: what
-  /// keeps time with the music follows it, wherever the scene's clock is, rather than the music the machine is
-  /// playing. Its tracks play on without looping. With none, it follows the music being heard again from the next
-  /// tick.
-  pub fn set_music_along(&mut self, music: Option<MusicTime>) {
-    self.music_along = music;
-    self.follow_music_along();
+  /// A track that plays from the scene's start, given where it is then, as an editor's preview track is: what keeps
+  /// time with the music follows it, wherever the scene's clock is, rather than the music the machine is playing. Its
+  /// tracks play on without looping. With none, it follows the music being heard again from the next tick.
+  ///
+  /// The track is taken to be at the scene's clock, second for second. That only holds while the scene plays at its
+  /// written speed: the track has no tempo, or the same one as the scene's
+  /// ([`Timing::tempo`](frontbox_gfx::scene::Timing::tempo)), which the console's editor keeps it at while a preview
+  /// track is chosen. At another tempo the scene plays faster or slower and the track's place here doesn't, so what
+  /// follows its beats drifts.
+  pub fn set_preview_track(&mut self, music: Option<MusicTime>) {
+    self.preview_track = music;
+    self.follow_preview_track();
   }
 
-  /// Puts the music where the music played along is at the scene's time
-  fn follow_music_along(&mut self) {
-    if let Some(along) = &self.music_along {
-      self.music = Some(along.later(self.elapsed.as_secs_f64()));
+  /// Puts the music where the preview track is at the scene's time
+  fn follow_preview_track(&mut self) {
+    if let Some(preview) = &self.preview_track {
+      self.music = Some(preview.later(self.elapsed.as_secs_f64()));
     }
   }
 
@@ -366,9 +371,9 @@ mod tests {
   }
 
   #[test]
-  fn music_played_along_is_where_the_scenes_clock_is() {
+  fn preview_track_is_where_the_scenes_clock_is() {
     let mut playback = aligned(Cycle::Forever);
-    playback.set_music_along(Some(at_beat(0.0)));
+    playback.set_preview_track(Some(at_beat(0.0)));
     playback.seek(Duration::from_secs(3));
     assert_eq!(playback.moment().music.unwrap().position, 4.0, "the first beat is 1s in");
     playback.advance(Duration::from_millis(500));

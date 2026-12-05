@@ -1,7 +1,7 @@
 use axum::body::Bytes;
 use axum::extract::ws::{Message, Utf8Bytes};
 use frontbox_core::prelude::app_tracer::{
-  ConfigView, DriverState, MusicPreviewRequested, SoundPreviewRequested, StepEnding, TraceEvent, TracerControlEvent,
+  ConfigView, DriverState, MusicAuditionRequested, SoundPreviewRequested, StepEnding, TraceEvent, TracerControlEvent,
 };
 use frontbox_core::prelude::{
   AppPlane, ConfigDomainValue, DEFAULT_LIGHT_RADIUS, Hardware, Resources, Rgb, RoutineCompleted,
@@ -17,11 +17,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::sync::{broadcast, mpsc};
 
-use crate::editor_preview::{MachineMusic, MachinePreview, MachineScene};
+use crate::editor_preview::{MachinePreview, MachineScene};
 use crate::macro_player::{Observed, PlayerInput};
 use crate::macros::short_name;
 use crate::protocol::*;
-use crate::scene_render::{PlayedMusic, PreviewMachine, render_clip, render_scene, shown_scene, with_assets};
+use crate::scene_render::{ResolvedPreviewTrack, PreviewMachine, render_clip, render_scene, shown_scene, with_assets};
 
 const LOG_CAPACITY: usize = 2500;
 const RECENT_EVENTS_PER_SYSTEM: usize = 10;
@@ -217,14 +217,14 @@ impl ConsoleHub {
   }
 
   /// Play a music track in the app from a time, over its music, or stop the one played this way with `None`
-  pub fn play_music(&self, request: Option<MusicPreviewRequested>) {
+  pub fn audition_music(&self, request: Option<MusicAuditionRequested>) {
     let state = self.state.lock().unwrap();
     let Some(control) = &state.control else {
       return;
     };
     let _ = control.send(match request {
-      Some(request) => TracerControlEvent::PlayMusic(request),
-      None => TracerControlEvent::StopMusic,
+      Some(request) => TracerControlEvent::AuditionMusic(request),
+      None => TracerControlEvent::EndAudition,
     });
   }
 
@@ -249,7 +249,7 @@ impl ConsoleHub {
     cycle: Option<u32>,
     reference: Option<ReferenceScene>,
     seed: u32,
-    music: Option<PreviewMusic>,
+    music: Option<PreviewTrack>,
   ) -> Option<Utf8Bytes> {
     let machine = self.preview_machine();
     let resources = self.resources();
@@ -279,7 +279,7 @@ impl ConsoleHub {
     cycle: u32,
     reference: Option<ReferenceScene>,
     seed: u32,
-    music: Option<PreviewMusic>,
+    music: Option<PreviewTrack>,
   ) -> Option<Message> {
     let machine = self.preview_machine();
     let failed =
@@ -309,13 +309,13 @@ impl ConsoleHub {
     cycle: Option<u32>,
     seed: u32,
     playing: bool,
-    music: Option<PreviewMusic>,
+    music: Option<PreviewTrack>,
   ) {
     let resources = self.resources();
     let last = self.state.lock().unwrap().machine_scene.clone();
     let read = tokio::task::spawn_blocking(move || {
       let (scene, ron) = shown_scene(source)?;
-      let music = PlayedMusic::load(music, &resources);
+      let music = ResolvedPreviewTrack::load(music, &resources);
       match last {
         Some((last_ron, scene)) if last_ron == ron => Ok((ron, scene, music)),
         _ => Ok((ron, Arc::new(with_assets(scene, &resources)?), music)),
@@ -343,11 +343,7 @@ impl ConsoleHub {
       time,
       playing,
       seed,
-      music: music.map(|music| MachineMusic {
-        along: music.at(0.0),
-        track: music.track,
-        from: music.from,
-      }),
+      preview_track: music,
     }));
   }
 

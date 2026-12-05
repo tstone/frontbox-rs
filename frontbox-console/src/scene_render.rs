@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::protocol::{
-  ClipCanvas, ClipSound, PreviewMusic, ReferenceScene, RenderedArea, RenderedCanvas, RenderedClip, RenderedGraph,
+  ClipCanvas, ClipSound, PreviewTrack, ReferenceScene, RenderedArea, RenderedCanvas, RenderedClip, RenderedGraph,
   RenderedScene, RenderedShape, RenderedShift, SceneSize, SceneSource,
 };
 
@@ -56,10 +56,10 @@ pub(crate) fn render_scene(
   cycle: Option<u32>,
   reference: Option<ReferenceScene>,
   seed: u32,
-  music: Option<PreviewMusic>,
+  music: Option<PreviewTrack>,
 ) -> Result<RenderedScene, String> {
   let (scene, preview) = read(source)?;
-  let music = PlayedMusic::load(music, &resources);
+  let music = ResolvedPreviewTrack::load(music, &resources);
   let drawn = &with_assets(preview.unwrap_or_else(|| scene.clone()), &resources)?;
   // one that can't be drawn is left out, as the scene being edited still can be
   let (reference, reference_error) =
@@ -193,10 +193,10 @@ pub(crate) fn render_clip(
   cycle: u32,
   reference: Option<ReferenceScene>,
   seed: u32,
-  music: Option<PreviewMusic>,
+  music: Option<PreviewTrack>,
 ) -> Result<Vec<u8>, String> {
   let (scene, preview) = read(source)?;
-  let music = PlayedMusic::load(music, &resources);
+  let music = ResolvedPreviewTrack::load(music, &resources);
   let scene = with_assets(preview.unwrap_or(scene), &resources)?;
   let Some(timing) = scene.timing else {
     return Err("a static scene has nothing to play".into());
@@ -350,7 +350,7 @@ pub(crate) fn shown_scene(source: SceneSource) -> Result<(Scene, String), String
 }
 
 /// The music an editor's preview plays under a scene: the track's settings and analysis, and where in it the scene starts
-pub(crate) struct PlayedMusic {
+pub(crate) struct ResolvedPreviewTrack {
   pub(crate) track: String,
   /// Seconds into the track where the scene starts
   pub(crate) from: f64,
@@ -359,11 +359,11 @@ pub(crate) struct PlayedMusic {
   analysis: Option<Arc<SoundAnalysis>>,
 }
 
-impl PlayedMusic {
+impl ResolvedPreviewTrack {
   /// Reads the track's settings and its analysis. Its analysis is taken as it's kept, without reading the track to check
   /// it's current, as a preview asks for one moment after another.
-  pub(crate) fn load(music: Option<PreviewMusic>, resources: &Resources) -> Option<Self> {
-    let PreviewMusic { track, from } = music?;
+  pub(crate) fn load(music: Option<PreviewTrack>, resources: &Resources) -> Option<Self> {
+    let PreviewTrack { track, from } = music?;
     let settings = Track::of(&track, resources);
     Some(Self {
       analysis: Music::kept_analysis(&track, resources),
@@ -374,7 +374,9 @@ impl PlayedMusic {
     })
   }
 
-  /// Where the music is `time` seconds after the scene started, playing on from where the scene starts in it
+  /// Where the music is `time` seconds after the scene started, playing on from where the scene starts in it. The
+  /// scene is taken to play at its written speed, as it does while its tempo is the track's, which the editor keeps it
+  /// at.
   pub(crate) fn at(&self, time: f32) -> MusicTime {
     let position = self.from + f64::from(time);
     MusicTime {
@@ -1287,7 +1289,7 @@ mod tests {
     // white, as bright as the music is loud, with no timing of its own
     let scene = r#"Scene(version: 2, layers: [Display(display: "Dmd", layer: (fill: (base: Solid(Fixed(255, 255, 255, 255)), adjust: [Opacity(ExternalEnvelope(source: Music(), spread: Float(0.0, 1.0)))])))])"#;
     let alpha = |from: f64| {
-      let music = PreviewMusic {
+      let music = PreviewTrack {
         track: "music/tone.wav".into(),
         from,
       };

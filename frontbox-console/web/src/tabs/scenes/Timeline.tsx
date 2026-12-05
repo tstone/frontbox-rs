@@ -13,7 +13,7 @@ import type { RenderedGraph } from '../../types/generated/RenderedGraph'
 import type { Timing } from '../../types/generated/Timing'
 import type { Traversal } from '../../types/generated/Traversal'
 import type { Playback } from './playback'
-import type { PreviewTrack } from './previewTrack'
+import type { PreviewTrackPlayer } from './previewTrack'
 import { refreshResources, resources } from '../../state/resources'
 import { is, type ConfigNode, type ListPlace } from './configNodes'
 import { ConfigTreeContext, hasTrack, shownInTree, treeChildren, type ConfigTree, type TreeChild } from './configTree'
@@ -108,7 +108,7 @@ function writeTreeWidth(width: number) {
  * for the properties panel. `graphs` are the layers' graphs as last drawn, which measure how long a traversal with a
  * rate takes. A preview scene has a row of its own at the top, which can't be opened or selected.
  */
-export default function Timeline(props: { playback: Playback; previewTrack: PreviewTrack; rendering: boolean; error: string | null; graphs: (RenderedGraph | null)[]; preview: PreviewLayer }) {
+export default function Timeline(props: { playback: Playback; previewTrack: PreviewTrackPlayer; rendering: boolean; error: string | null; graphs: (RenderedGraph | null)[]; preview: PreviewLayer }) {
   const scene = useContext(SceneContext)!
   const snap = useSnap()
   const surfaces = useContext(LayerSurfacesContext)!
@@ -852,7 +852,7 @@ function rowDrag(node: () => ConfigNode, tree: ConfigTree) {
 }
 
 /** The length of a cycle, and how many times it plays */
-function TimingFields(props: { lens: Lens<Timing>; playback: Playback; previewTrack: PreviewTrack }) {
+function TimingFields(props: { lens: Lens<Timing>; playback: Playback; previewTrack: PreviewTrackPlayer }) {
   const scene = useContext(SceneContext)!
   const cycle = field(props.lens, 'cycle')
   const kind = () => {

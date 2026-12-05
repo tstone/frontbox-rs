@@ -1,4 +1,4 @@
-import type { PreviewMusic } from '../types/generated/PreviewMusic'
+import type { PreviewTrack } from '../types/generated/PreviewTrack'
 import type { SceneSource } from '../types/generated/SceneSource'
 import { machine, sendToMachine } from './console'
 
@@ -23,7 +23,7 @@ export function setMachinePreview(on: boolean) {
   sendToMachine({ type: 'SetConfig', key: CONFIG, value: { Bool: on } })
 }
 
-type Moment = { source: SceneSource; time: number; cycle: number | null; seed: number; playing: boolean; music: PreviewMusic | null }
+type Moment = { source: SceneSource; time: number; cycle: number | null; seed: number; playing: boolean; music: PreviewTrack | null }
 
 let waiting: Moment | null = null
 let frame: number | null = null

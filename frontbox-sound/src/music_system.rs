@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use frontbox_core::prelude::app_tracer::{MusicPreviewEnded, MusicPreviewRequested};
+use frontbox_core::prelude::app_tracer::{MusicAuditionEnded, MusicAuditionRequested};
 use frontbox_core::prelude::*;
 use frontbox_gfx::scene::{Value, VariableType};
 use frontbox_scene::{Completes, PlayableScene, ScenePlayer, Sends, SentVariable};
@@ -52,9 +52,9 @@ pub struct MusicSystem {
   resources: Arc<Resources>,
   spawned: bool,
   /// A track someone wants to hear from a time, played over whatever's asked for
-  preview: Option<MusicPreview>,
-  /// Set as a preview ends, so the track it played gives way to what's asked for, or to silence
-  preview_ended: bool,
+  audition: Option<MusicAudition>,
+  /// Set as an audition ends, so the track it played gives way to what's asked for, or to silence
+  audition_ended: bool,
 }
 
 impl MusicSystem {
@@ -71,8 +71,8 @@ impl MusicSystem {
       started: false,
       resources: Arc::default(),
       spawned: false,
-      preview: None,
-      preview_ended: false,
+      audition: None,
+      audition_ended: false,
     }
   }
 
@@ -122,15 +122,15 @@ impl MusicSystem {
     self.playing.as_deref()
   }
 
-  /// Plays `track` from `from` seconds in, over whatever music is asked for, until [`end_preview`](Self::end_preview).
+  /// Plays `track` from `from` seconds in, over whatever music is asked for, until [`end_audition`](Self::end_audition).
   /// It's for a tool that lets someone hear part of a track at a time of their choosing, such as the console's
   /// editors; a game asks with [`request`](Self::request). Asking again plays it from there instead. Requests made
-  /// meanwhile are kept, and what's asked for plays from its start once the preview ends.
-  pub fn preview(&mut self, track: &str, from: f64) {
+  /// meanwhile are kept, and what's asked for plays from its start once the audition ends.
+  pub fn audition(&mut self, track: &str, from: f64) {
     if self.spawned && !self.is_music(track) {
       return;
     }
-    self.preview = Some(MusicPreview {
+    self.audition = Some(MusicAudition {
       track: track.to_string(),
       from,
       sent: false,
@@ -138,17 +138,17 @@ impl MusicSystem {
     self.changed = true;
   }
 
-  /// Ends [`preview`](Self::preview), going back to the music asked for, or to silence. Nothing happens without one.
-  pub fn end_preview(&mut self) {
-    if self.preview.take().is_some() {
-      self.preview_ended = true;
+  /// Ends [`audition`](Self::audition), going back to the music asked for, or to silence. Nothing happens without one.
+  pub fn end_audition(&mut self) {
+    if self.audition.take().is_some() {
+      self.audition_ended = true;
       self.changed = true;
     }
   }
 
-  /// The track [`preview`](Self::preview) is playing, if it is
-  pub fn previewing(&self) -> Option<&str> {
-    self.preview.as_ref().map(|preview| preview.track.as_str())
+  /// The track [`audition`](Self::audition) is playing, if it is
+  pub fn auditioning(&self) -> Option<&str> {
+    self.audition.as_ref().map(|audition| audition.track.as_str())
   }
 
   /// Whether `track` is music that can be played, logging why when it isn't
@@ -172,25 +172,25 @@ impl MusicSystem {
   }
 
   /// Has the sound system play the highest request, pause when every request's system is inactive, or stop when there
-  /// are none. A preview plays over all of them.
+  /// are none. An audition plays over all of them.
   fn play_highest(&mut self, ctx: &SystemContext) {
     let Some(mut sound) = ctx.systems.get::<SoundSystem>() else {
       return;
     };
-    if let Some(preview) = &mut self.preview {
-      if !std::mem::replace(&mut preview.sent, true) {
-        log::info!(target: "frontbox::sound", "🎵 Previewing {} from {:.1}s", preview.track, preview.from);
+    if let Some(audition) = &mut self.audition {
+      if !std::mem::replace(&mut audition.sent, true) {
+        log::info!(target: "frontbox::sound", "🎵 Auditioning {} from {:.1}s", audition.track, audition.from);
         // music paused where it was would only start once resumed
         if self.paused {
           sound.resume_music();
           self.paused = false;
         }
-        sound.play_music_from(&preview.track, self.fade, preview.from);
+        sound.play_music_from(&audition.track, self.fade, audition.from);
       }
       return;
     }
-    if std::mem::take(&mut self.preview_ended) {
-      log::info!(target: "frontbox::sound", "🎵 The preview ended");
+    if std::mem::take(&mut self.audition_ended) {
+      log::info!(target: "frontbox::sound", "🎵 The audition ended");
       if self.highest(true).is_none() {
         sound.stop_music(self.fade);
       }
@@ -358,10 +358,10 @@ impl System for MusicSystem {
     } else if let Some(SystemDespawned { id }) = event.downcast_ref() {
       self.inactive.retain(|inactive| inactive != id);
       self.release(*id);
-    } else if let Some(MusicPreviewRequested { track, from }) = event.downcast_ref() {
-      self.preview(track, *from);
-    } else if event.downcast_ref::<MusicPreviewEnded>().is_some() {
-      self.end_preview();
+    } else if let Some(MusicAuditionRequested { track, from }) = event.downcast_ref() {
+      self.audition(track, *from);
+    } else if event.downcast_ref::<MusicAuditionEnded>().is_some() {
+      self.end_audition();
     }
   }
 }
@@ -406,7 +406,7 @@ struct MusicRequest {
 }
 
 /// A track to hear from a time, over the music asked for
-struct MusicPreview {
+struct MusicAudition {
   track: String,
   /// Seconds into the track
   from: f64,
@@ -511,37 +511,37 @@ mod tests {
   }
 
   #[test]
-  fn a_preview_plays_over_what_is_asked_for_until_it_ends() {
+  fn an_audition_plays_over_what_is_asked_for_until_it_ends() {
     let (mut context, mut rx) = context();
     with_music(&context, |music, _| music.request(REQUESTER, "music/base.mp3", MusicPriority::BASE));
     tick(&mut context);
     sent(&mut rx);
 
-    with_music(&context, |music, _| music.preview("music/mode.mp3", 12.5));
+    with_music(&context, |music, _| music.audition("music/mode.mp3", 12.5));
     tick(&mut context);
     assert_eq!(sent(&mut rx), ["play music/mode.mp3 from 12.5"]);
 
-    // a request meanwhile waits for the preview to end
+    // a request meanwhile waits for the audition to end
     with_music(&context, |music, _| music.request(OTHER, "music/mode.mp3", MusicPriority::MODE));
     tick(&mut context);
     assert_eq!(sent(&mut rx), Vec::<String>::new());
 
-    with_music(&context, |music, _| music.end_preview());
+    with_music(&context, |music, _| music.end_audition());
     tick(&mut context);
     assert_eq!(sent(&mut rx), ["play music/mode.mp3"], "from its start");
   }
 
   #[test]
-  fn a_preview_with_nothing_asked_for_goes_back_to_silence() {
+  fn an_audition_with_nothing_asked_for_goes_back_to_silence() {
     let (mut context, mut rx) = context();
-    with_music(&context, |music, _| music.preview("music/base.mp3", 3.0));
+    with_music(&context, |music, _| music.audition("music/base.mp3", 3.0));
     tick(&mut context);
     assert_eq!(sent(&mut rx), ["play music/base.mp3 from 3"]);
-    with_music(&context, |music, _| music.preview("music/base.mp3", 8.0));
+    with_music(&context, |music, _| music.audition("music/base.mp3", 8.0));
     tick(&mut context);
     assert_eq!(sent(&mut rx), ["play music/base.mp3 from 8"], "asked again, it moves");
 
-    with_music(&context, |music, _| music.end_preview());
+    with_music(&context, |music, _| music.end_audition());
     tick(&mut context);
     assert_eq!(sent(&mut rx), ["stop"]);
   }
