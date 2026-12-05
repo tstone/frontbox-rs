@@ -5,6 +5,9 @@ import type { Playback } from './playback'
 
 export type PreviewTrack = ReturnType<typeof createPreviewTrack>
 
+/** How far behind the preview the track can fall before it's put back where the preview is, in seconds */
+const MOST_BEHIND = 0.25
+
 /**
  * A music track played under the preview of a scene that keeps time with the music, to see it against what it's for. It
  * starts from the track's first beat as the scene does, and goes on across the scene's cycles. It plays in the browser,
@@ -53,8 +56,19 @@ export function createPreviewTrack(scene: Accessor<string>, playback: Playback, 
       audio.currentTime = firstBeat() + playback.elapsed()
       // a browser can refuse to play until the page has been interacted with, which pressing play has done
       audio.play().catch(() => {})
-      // once it has ended, or while it buffers, the preview goes on by itself
-      playback.follow(() => (audio.paused || audio.readyState < HTMLMediaElement.HAVE_FUTURE_DATA ? null : audio.currentTime - firstBeat()))
+      playback.follow(() => {
+        // once it has ended, or while it buffers, the preview goes on by itself
+        if (audio.paused || audio.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) return null
+        const at = audio.currentTime - firstBeat()
+        if (!Number.isFinite(at)) return null
+        // behind the preview, as the scene's times were just moved to a new tempo, or a seek didn't take: it's put where
+        // the preview is, rather than the preview waiting for it to get there. One ahead is caught up to.
+        if (at < playback.elapsed() - MOST_BEHIND) {
+          audio.currentTime = firstBeat() + playback.elapsed()
+          return null
+        }
+        return at
+      })
     }),
   )
 
@@ -66,12 +80,14 @@ export function createPreviewTrack(scene: Accessor<string>, playback: Playback, 
   return {
     /** The track chosen, by its name as music */
     name,
-    /** The tempo in the chosen track's file, once it's been read. `undefined` without one. */
-    bpm: () => details()?.bpm ?? undefined,
-    /** Chooses a track to play under the preview, or none. Gives back its tempo, for the scene to take. */
+    /** The tempo in the chosen track's file, once it's been read. `undefined` without one, and while another is being read. */
+    bpm: () => (details.loading ? undefined : (details()?.bpm ?? undefined)),
+    /**
+     * Chooses a track to play under the preview, or none. Gives back its tempo, for the scene to take. It's only kept for
+     * the scene once the scene is saved, along with the tempo it gave it.
+     */
     choose: async (next: string | null): Promise<number | undefined> => {
       setNameState(next)
-      writePreviewTrack(scene(), next)
       if (!next) return undefined
       try {
         return (await readTrack(next)).track.bpm ?? undefined
@@ -79,6 +95,10 @@ export function createPreviewTrack(scene: Accessor<string>, playback: Playback, 
         return undefined
       }
     },
+    /** Keeps the chosen track for the scene, as the scene is saved */
+    remember: () => writePreviewTrack(scene(), name()),
+    /** Goes back to the track kept for the scene, as its changes are thrown away */
+    restore: () => setNameState(readPreviewTracks()[scene()] ?? null),
   }
 }
 

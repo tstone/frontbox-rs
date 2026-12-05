@@ -377,6 +377,7 @@ export default function SceneEditor(props: {
   const save = () =>
     workOnFile('saving', async () => {
       setSaved(await saveContentScene(name(), latest))
+      previewTrack.remember()
     })
 
   /** Goes on editing the new file. A name that's taken is refused, so this never writes over another scene. */
@@ -386,6 +387,7 @@ export default function SceneEditor(props: {
       setSaved(written)
       setName(chosen)
       writeReference(chosen, reference())
+      previewTrack.remember()
       props.onRename(chosen)
       setFileError(null)
     })
@@ -400,6 +402,7 @@ export default function SceneEditor(props: {
       setRon(saved())
     })
     send({ Ron: saved() })
+    previewTrack.restore()
   }
 
   /** Leaves at once, unsaved changes or not */

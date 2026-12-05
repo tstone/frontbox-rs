@@ -2,7 +2,7 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{DefaultBodyLimit, Path, State};
-use axum::http::{HeaderName, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderName, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::get;
 use frontbox_core::prelude::app_tracer::SoundPreviewRequested;
@@ -423,17 +423,15 @@ async fn content_font(Path(name): Path<String>, State(hub): State<ConsoleHub>) -
 
 /// A sound a scene can play: its file in the content folder, read from disk on each request so it can be edited while
 /// the machine runs, or else the one the app's code added
-async fn content_sound(Path(name): Path<String>, State(hub): State<ConsoleHub>) -> Response {
-  let bytes = match hub.resources().find::<Sounds>(&name) {
-    Ok(Found::File(path)) => match tokio::fs::read(&path).await {
-      Ok(bytes) => bytes,
-      Err(_) => return StatusCode::NOT_FOUND.into_response(),
-    },
-    Ok(Found::Added(bytes)) => bytes.to_vec(),
-    Err(_) => return StatusCode::NOT_FOUND.into_response(),
-  };
-  let mime = mime_guess::from_path(&name).first_or_octet_stream();
-  ([(header::CONTENT_TYPE, mime.to_string())], bytes).into_response()
+async fn content_sound(
+  Path(name): Path<String>,
+  State(hub): State<ConsoleHub>,
+  headers: HeaderMap,
+) -> Response {
+  match hub.resources().find::<Sounds>(&name) {
+    Ok(found) => audio_reply(&name, found, &headers).await,
+    Err(_) => StatusCode::NOT_FOUND.into_response(),
+  }
 }
 
 /// Everything the Resources tab lists, by kind
@@ -531,17 +529,109 @@ fn is_music(name: &str) -> bool {
 }
 
 /// A music track's audio: its file in the content folder, read from disk on each request, or else the one code added
-async fn content_music(Path(name): Path<String>, State(hub): State<ConsoleHub>) -> Response {
-  let bytes = match hub.resources().find::<Music>(&name) {
-    Ok(Found::File(path)) => match tokio::fs::read(&path).await {
+async fn content_music(
+  Path(name): Path<String>,
+  State(hub): State<ConsoleHub>,
+  headers: HeaderMap,
+) -> Response {
+  match hub.resources().find::<Music>(&name) {
+    Ok(found) => audio_reply(&name, found, &headers).await,
+    Err(_) => StatusCode::NOT_FOUND.into_response(),
+  }
+}
+
+/// A sound or music track's audio, with only the part a `Range` header asks for when there is one, so a browser can
+/// play from partway into a track it hasn't finished downloading. A file is read from disk on each request, only as
+/// far as it's asked for.
+async fn audio_reply(name: &str, found: Found<Arc<[u8]>>, headers: &HeaderMap) -> Response {
+  let mime = mime_guess::from_path(name).first_or_octet_stream().to_string();
+  let total = match &found {
+    Found::File(path) => match tokio::fs::metadata(path).await {
+      Ok(metadata) => metadata.len(),
+      Err(_) => return StatusCode::NOT_FOUND.into_response(),
+    },
+    Found::Added(bytes) => bytes.len() as u64,
+  };
+  let asked = headers
+    .get(header::RANGE)
+    .and_then(|value| value.to_str().ok())
+    .and_then(|value| ByteRange::parse(value, total));
+  let (start, end) = match asked {
+    Some(ByteRange::Within(start, end)) => (start, end),
+    Some(ByteRange::Past) => {
+      return (
+        StatusCode::RANGE_NOT_SATISFIABLE,
+        [(header::CONTENT_RANGE, format!("bytes */{total}"))],
+      )
+        .into_response();
+    }
+    None => (0, total.saturating_sub(1)),
+  };
+  let length = if total == 0 { 0 } else { end - start + 1 };
+  let bytes = match found {
+    Found::File(path) => match read_part(&path, start, length).await {
       Ok(bytes) => bytes,
       Err(_) => return StatusCode::NOT_FOUND.into_response(),
     },
-    Ok(Found::Added(bytes)) => bytes.to_vec(),
-    Err(_) => return StatusCode::NOT_FOUND.into_response(),
+    Found::Added(bytes) => bytes[start as usize..(start + length) as usize].to_vec(),
   };
-  let mime = mime_guess::from_path(&name).first_or_octet_stream();
-  ([(header::CONTENT_TYPE, mime.to_string())], bytes).into_response()
+  let mut reply = (
+    [
+      (header::CONTENT_TYPE, mime),
+      (header::ACCEPT_RANGES, "bytes".to_string()),
+    ],
+    bytes,
+  )
+    .into_response();
+  if asked.is_some() {
+    *reply.status_mut() = StatusCode::PARTIAL_CONTENT;
+    if let Ok(value) = format!("bytes {start}-{end}/{total}").parse() {
+      reply.headers_mut().insert(header::CONTENT_RANGE, value);
+    }
+  }
+  reply
+}
+
+/// `length` bytes of the file at `path`, from `start`
+async fn read_part(path: &std::path::Path, start: u64, length: u64) -> std::io::Result<Vec<u8>> {
+  use tokio::io::{AsyncReadExt, AsyncSeekExt};
+  let mut file = tokio::fs::File::open(path).await?;
+  file.seek(std::io::SeekFrom::Start(start)).await?;
+  let mut bytes = vec![0; length as usize];
+  file.read_exact(&mut bytes).await?;
+  Ok(bytes)
+}
+
+/// The bytes a `Range` header asks for, of a file `total` long
+#[derive(Debug, PartialEq)]
+enum ByteRange {
+  /// From the first to the last, both included
+  Within(u64, u64),
+  /// Starting past the end, which can't be given
+  Past,
+}
+
+impl ByteRange {
+  /// One range of bytes (`bytes=100-199`, `bytes=100-`, or the last 100 as `bytes=-100`). `None` for anything else, such
+  /// as several ranges, which is answered with the whole file as a server may.
+  fn parse(value: &str, total: u64) -> Option<Self> {
+    let (first, last) = value.strip_prefix("bytes=")?.trim().split_once('-')?;
+    if last.contains(',') {
+      return None;
+    }
+    let (start, end) = match (first.trim(), last.trim()) {
+      ("", suffix) => {
+        let count: u64 = suffix.parse().ok()?;
+        (total.saturating_sub(count), total.checked_sub(1)?)
+      }
+      (start, "") => (start.parse().ok()?, total.saturating_sub(1)),
+      (start, end) => (start.parse().ok()?, end.parse::<u64>().ok()?.min(total.saturating_sub(1))),
+    };
+    if start >= total {
+      return Some(Self::Past);
+    }
+    (start <= end).then_some(Self::Within(start, end))
+  }
 }
 
 /// A music track's settings, which have nothing in them for one without any. A file of them that can't be read is a
@@ -1072,5 +1162,25 @@ fn try_hex_palette(colors: Option<Vec<String>>) {
     Err(error) => {
       log::warn!(target: "frontbox::palette", "🎨 The palette tried can't be forced: {error}")
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn a_range_header_asks_for_one_range_of_bytes() {
+    let parse = |value| ByteRange::parse(value, 1000);
+    assert_eq!(parse("bytes=100-199"), Some(ByteRange::Within(100, 199)));
+    assert_eq!(parse("bytes=900-"), Some(ByteRange::Within(900, 999)));
+    assert_eq!(parse("bytes=-100"), Some(ByteRange::Within(900, 999)));
+    // past the end is cut to it, and starting past it can't be given
+    assert_eq!(parse("bytes=950-2000"), Some(ByteRange::Within(950, 999)));
+    assert_eq!(parse("bytes=1000-"), Some(ByteRange::Past));
+    // what isn't one range is answered with the whole file
+    assert_eq!(parse("bytes=0-1,5-9"), None);
+    assert_eq!(parse("items=0-1"), None);
+    assert_eq!(parse("bytes=9-1"), None);
   }
 }

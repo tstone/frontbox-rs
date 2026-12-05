@@ -153,6 +153,14 @@ export default function Timeline(props: { playback: Playback; previewTrack: Prev
     retime(scene, props.playback, bpm ?? timing()?.tempo ?? DEFAULT_TEMPO)
   }
 
+  // while a track with a tempo is chosen, a scene that keeps time with the music is at that tempo: as it's opened with
+  // one, and once the track's file has a new one
+  createEffect(
+    on([() => props.previewTrack.bpm(), () => timing()?.tempo], ([bpm, tempo]) => {
+      if (bpm !== undefined && tempo !== undefined && bpm !== tempo) retime(scene, props.playback, bpm)
+    }),
+  )
+
   /** Where the ruler's marks go, and what each says: seconds, or bar and beat in a scene that keeps time with the music */
   const ticks = (): { at: number; label: string }[] => {
     const beat = beatSeconds(scene.get())
