@@ -229,21 +229,38 @@ pub(crate) fn envelope(
   }
   match analysis {
     Analysis::Rms => resources.get::<RmsEnvelopes>(name),
+    Analysis::Bass => resources.get::<BassEnvelopes>(name),
+    Analysis::Mid => resources.get::<MidEnvelopes>(name),
+    Analysis::High => resources.get::<HighEnvelopes>(name),
   }
 }
 
-/// Sounds, each analyzed by [`Analysis::Rms`]
-struct RmsEnvelopes;
+/// A resource of sounds, each analyzed by one [`Analysis`], so each analysis of a sound is kept on its own
+macro_rules! analyzed_sounds {
+  ($($resource:ident: $analysis:ident),* $(,)?) => {
+    $(
+      #[doc = concat!("Sounds, each analyzed by [`Analysis::", stringify!($analysis), "`]")]
+      struct $resource;
 
-impl Resource for RmsEnvelopes {
-  type Item = Arc<EnvelopeContent>;
-  const NAME: &'static str = "sound";
-  const EXTENSIONS: &'static [&'static str] = &SOUND_EXTENSIONS;
+      impl Resource for $resource {
+        type Item = Arc<EnvelopeContent>;
+        const NAME: &'static str = "sound";
+        const EXTENSIONS: &'static [&'static str] = &SOUND_EXTENSIONS;
 
-  fn load(name: &str, bytes: Vec<u8>) -> Result<Arc<EnvelopeContent>, String> {
-    EnvelopeContent::analyze(name, bytes, Analysis::Rms).map(Arc::new)
-  }
+        fn load(name: &str, bytes: Vec<u8>) -> Result<Arc<EnvelopeContent>, String> {
+          EnvelopeContent::analyze(name, bytes, Analysis::$analysis).map(Arc::new)
+        }
+      }
+    )*
+  };
 }
+
+analyzed_sounds!(
+  RmsEnvelopes: Rms,
+  BassEnvelopes: Bass,
+  MidEnvelopes: Mid,
+  HighEnvelopes: High,
+);
 
 /// Why a scene can't have something it draws with
 #[derive(Debug)]

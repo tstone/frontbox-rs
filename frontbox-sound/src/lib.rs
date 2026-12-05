@@ -39,6 +39,8 @@
 //!   mode's music sits over a turn's and comes back when the mode releases it. What's playing is [`NowPlaying`].
 //! - Given a scene with `MusicSystem::track_started_scene`, it plays that each time a track starts, sent the track's
 //!   title and artist
+//! - A track can be analyzed ahead of time ([`Music::analyze`]) into its loudness and its bass, mid, and high bands, kept
+//!   in a file beside it (`music/district.analysis`), for what follows the music without decoding it
 //! - Where the music being heard is goes to the game as the [`MusicClock`](frontbox_scene::MusicClock) state, later by
 //!   [`configs::SOUND_DELAY`] for the speakers, so scenes' modulators can keep time with its beats (`beats` on a
 //!   modulator), at the tempo in its [`Track`] file. Through a crossfade, the beats follow the incoming track from

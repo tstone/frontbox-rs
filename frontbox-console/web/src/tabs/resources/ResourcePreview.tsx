@@ -9,7 +9,7 @@ import { addFontFromGallery, fontCredit, fontFamily, fontPreviewSize, refreshCon
 import { readContentScene } from '../../state/contentScenes'
 import { playContentSound } from '../../state/contentSounds'
 import { imageGenerator, refreshImageGenerators } from '../../state/imageGenerators'
-import { musicUrl, readTrack, saveTrack, soundUrl } from '../../state/resources'
+import { analyzeTrack, musicUrl, readAnalysis, readTrack, saveTrack, soundUrl } from '../../state/resources'
 import { renderScene, sceneRender } from '../../state/sceneRender'
 import { refreshShapeGenerators, shapeGenerator } from '../../state/shapeGenerators'
 import type { GeneratorSettingInfo } from '../../types/generated/GeneratorSettingInfo'
@@ -18,6 +18,7 @@ import type { Rgb } from '../../types/generated/Rgb'
 import type { Scene } from '../../types/generated/Scene'
 import type { Track } from '../../types/generated/Track'
 import { deletable, type Item, type Kind } from './kinds'
+import TrackWaveform from './TrackWaveform'
 
 /** Every letter, digit, and common mark, in lines short enough to fit the preview at its size */
 const FONT_SAMPLE = ['ABCDEFGHIJKLM', 'NOPQRSTUVWXYZ', 'abcdefghijklm', 'nopqrstuvwxyz', '0123456789', '!?.,:;+-*/%()']
@@ -619,8 +620,30 @@ function TrackEditor(props: { name: string }) {
     save()
   })
 
-  const loop = useLoopAudition(props.name)
+  const decoded = useTrackAudio(() => props.name)
+  const loop = useLoopAudition(() => decoded())
   useStopWhenDisconnected(() => loop.stop())
+
+  const [analysis, { refetch: readAgain }] = createResource(() => props.name, readAnalysis)
+  const [analyzing, setAnalyzing] = createSignal(false)
+  const [analysisError, setAnalysisError] = createSignal<string | null>(null)
+  const analyze = async () => {
+    setAnalyzing(true)
+    setAnalysisError(null)
+    try {
+      await analyzeTrack(props.name)
+      await readAgain()
+    } catch (err) {
+      setAnalysisError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setAnalyzing(false)
+    }
+  }
+  /** What the analysis is, for its button and the note beside it */
+  const analysisState = () => (analysis.loading ? 'reading' : analysis.error ? 'unreadable' : !analysis() ? 'none' : analysis()!.current ? 'current' : 'stale')
+
+  /** Where the playhead is: going round the loop while that's heard, or else where the player is */
+  const position = () => loop.position() ?? audio?.currentTime ?? null
 
   const reading = () => (read.error ? <p class="resource-error">{String(read.error)}</p> : <p class="resource-hint">Reading the track…</p>)
 
@@ -633,16 +656,52 @@ function TrackEditor(props: { name: string }) {
             type="button"
             class="resource-button"
             classList={{ active: loop.playing() }}
-            disabled={loop.loading()}
+            disabled={!decoded()}
             onClick={() => (loop.playing() ? loop.stop() : (audio?.pause(), loop.play(draft)))}
             title="Plays from a few seconds before the loop end, round to the loop start, and on"
           >
-            {loop.playing() ? 'Stop the loop' : loop.loading() ? 'Loading…' : 'Hear the loop'}
+            {loop.playing() ? 'Stop the loop' : decoded.loading ? 'Loading…' : 'Hear the loop'}
           </button>
         </div>
         <audio ref={audio} class="resource-audio" controls preload="metadata" src={musicUrl(props.name)} />
-        <Show when={loop.error()}>{(text) => <p class="resource-error">{text()}</p>}</Show>
-        <p class="resource-hint">Space plays it. The loop goes round here with no gap; a crossfade between loops is only heard on the machine.</p>
+        <Show when={decoded.error}>
+          <p class="resource-error">The track couldn't be loaded to show or hear its loop</p>
+        </Show>
+        <TrackWaveform
+          buffer={decoded() ?? null}
+          track={draft}
+          onChange={(marker, seconds) => setDraft(marker, seconds)}
+          position={position}
+          onSeek={(seconds) => {
+            loop.stop()
+            if (audio) audio.currentTime = seconds
+          }}
+          analysis={analysis.error ? null : (analysis() ?? null)}
+        />
+        <p class="resource-hint">
+          Space plays it. Scroll on the waveform to zoom, drag to move along it, and drag a marker to set it; loop points snap to the beat unless Alt is
+          held. The loop goes round here with no gap; a crossfade between loops is only heard on the machine.
+        </p>
+      </section>
+      <section class="resource-card">
+        <div class="resource-card-bar">
+          <h3 class="pane-title">Analysis</h3>
+          <button type="button" class="resource-button" disabled={analyzing() || analysisState() === 'reading'} onClick={analyze}>
+            {analyzing() ? 'Analyzing…' : analysisState() === 'none' ? 'Analyze' : 'Analyze again'}
+          </button>
+        </div>
+        <p class="resource-hint" classList={{ 'resource-warning': analysisState() === 'stale' }}>
+          {analyzing()
+            ? 'The machine is decoding the whole track, which takes a while for a long one.'
+            : {
+                reading: 'Reading its analysis…',
+                unreadable: `Its analysis file can't be read: ${String(analysis.error)}. Analyzing it again replaces the file.`,
+                none: "Not analyzed yet. Scenes can only follow this track's loudness and bands once it has been.",
+                current: 'Analyzed: its loudness, and its bass, mid, and high bands, which scenes can follow. Each is drawn over the waveform.',
+                stale: 'The track has changed since it was analyzed, so its analysis is out of date.',
+              }[analysisState()]}
+        </p>
+        <Show when={analysisError()}>{(text) => <p class="resource-error">{text()}</p>}</Show>
       </section>
       <form class="resource-card resource-track" onSubmit={(e) => e.preventDefault()}>
         <div class="resource-card-bar">
@@ -704,50 +763,63 @@ function TrackEditor(props: { name: string }) {
   )
 }
 
+/**
+ * A music track decoded in the browser, for its waveform and for hearing its loop. It's read when the track is opened,
+ * as the waveform shows it straight away.
+ */
+function useTrackAudio(name: () => string) {
+  const [buffer] = createResource(name, async (name) => {
+    const response = await fetch(musicUrl(name))
+    if (!response.ok) throw new Error("The track couldn't be loaded")
+    // decoded off any context that plays, so it doesn't need to have been started
+    return new OfflineAudioContext(1, 1, 44100).decodeAudioData(await response.arrayBuffer())
+  })
+  return buffer
+}
+
 /** Plays a track's loop in the browser, which goes round with no gap at the loop points as the machine's does */
-function useLoopAudition(name: string) {
+function useLoopAudition(buffer: () => AudioBuffer | undefined) {
   const [playing, setPlaying] = createSignal(false)
-  const [loading, setLoading] = createSignal(false)
-  const [error, setError] = createSignal<string | null>(null)
   let context: AudioContext | null = null
-  let buffer: AudioBuffer | null = null
   let source: AudioBufferSourceNode | null = null
+  // where it started, for saying where it is
+  let started: { at: number; from: number; start: number; end: number } | null = null
 
   const stop = () => {
     source?.stop()
     source = null
+    started = null
     setPlaying(false)
   }
 
-  const play = async (track: Track) => {
-    setError(null)
+  const play = (track: Track) => {
+    const decoded = buffer()
+    if (!decoded) return
     context ??= new AudioContext()
-    if (!buffer) {
-      setLoading(true)
-      try {
-        const response = await fetch(musicUrl(name))
-        buffer = await context.decodeAudioData(await response.arrayBuffer())
-      } catch {
-        setError("The track couldn't be loaded to hear")
-        return
-      } finally {
-        setLoading(false)
-      }
-    }
-    const end = Math.min(track.loop_end ?? buffer.duration, buffer.duration)
+    const end = Math.min(track.loop_end ?? decoded.duration, decoded.duration)
     const start = Math.min(track.loop_start ?? 0, end)
     const gain = context.createGain()
     gain.gain.value = 10 ** ((track.gain ?? 0) / 20)
     gain.connect(context.destination)
     source = context.createBufferSource()
-    source.buffer = buffer
+    source.buffer = decoded
     source.loop = true
     source.loopStart = start
     source.loopEnd = end
     source.connect(gain)
     source.onended = () => setPlaying(false)
-    source.start(0, Math.max(start, end - SEAM_LEAD))
+    const from = Math.max(start, end - SEAM_LEAD)
+    source.start(0, from)
+    started = { at: context.currentTime, from, start, end }
     setPlaying(true)
+  }
+
+  /** Where in the track it is, going round the loop, or `null` while it isn't playing */
+  const position = () => {
+    if (!started || !context) return null
+    const { at, from, start, end } = started
+    const reached = from + (context.currentTime - at)
+    return reached < end || end <= start ? reached : start + ((reached - end) % (end - start))
   }
 
   onCleanup(() => {
@@ -755,7 +827,7 @@ function useLoopAudition(name: string) {
     context?.close()
   })
 
-  return { play, stop, playing, loading, error }
+  return { play, stop, playing, position }
 }
 
 /** A track with the fields it doesn't have left out, as its file leaves them out */

@@ -3,4 +3,4 @@
 /**
  * How content is turned into a curve from 0 to 1
  */
-export type Analysis = "Rms";
+export type Analysis = "Rms" | "Bass" | "Mid" | "High";

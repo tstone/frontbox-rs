@@ -1,5 +1,6 @@
 import { createSignal } from 'solid-js'
 import type { ResourceListing } from '../types/generated/ResourceListing'
+import type { Analysis } from '../types/generated/Analysis'
 import type { Track } from '../types/generated/Track'
 
 const EMPTY: ResourceListing = { scenes: [], images: [], fonts: [], sounds: [], music: [], palettes: [], shape_generators: [], image_generators: [] }
@@ -60,4 +61,52 @@ export async function saveTrack(name: string, track: Track): Promise<void> {
   const headers = { 'Content-Type': 'application/json' }
   const response = await fetch(trackUrl(name), { method: 'PUT', headers, body: JSON.stringify(track) })
   if (!response.ok) throw new Error((await response.text()) || "The track's settings couldn't be saved")
+}
+
+const analysisUrl = (name: string) => `/content/analysis/${encodePath(name)}`
+
+/** Each analysis a track's analysis file holds, in the order the file numbers them, as `Analysis::ALL` has them */
+const ANALYSES: Analysis[] = ['Rms', 'Bass', 'Mid', 'High']
+
+/**
+ * A music track analyzed on the machine: each analysis's curve, from 0 to 1 at its loudest, `rate` values a second from
+ * the start of the track. `current` is whether it's of the track as it is now, rather than one it's since been replaced by.
+ */
+export type TrackAnalysis = { rate: number; curves: Partial<Record<Analysis, Float32Array>>; current: boolean }
+
+/** A music track's analysis, or `null` for one that hasn't been analyzed. Throws what to show if it can't be read. */
+export async function readAnalysis(name: string): Promise<TrackAnalysis | null> {
+  const response = await fetch(analysisUrl(name))
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error((await response.text()) || "The track's analysis couldn't be read")
+  return { ...parseAnalysis(await response.arrayBuffer()), current: response.headers.get('x-analysis-current') === 'true' }
+}
+
+/** Has the machine analyze a music track and write it beside the track, which takes a while for a long one. Throws what to show if it can't. */
+export async function analyzeTrack(name: string): Promise<void> {
+  const response = await fetch(analysisUrl(name), { method: 'POST' })
+  if (!response.ok) throw new Error((await response.text()) || "The track couldn't be analyzed")
+}
+
+/** An analysis file's contents, as `SoundAnalysis::to_bytes` in frontbox-gfx writes them */
+function parseAnalysis(buffer: ArrayBuffer): Omit<TrackAnalysis, 'current'> {
+  const view = new DataView(buffer)
+  if (String.fromCharCode(...new Uint8Array(buffer, 0, 4)) !== 'FBSA') throw new Error("The track's analysis file isn't one")
+  const version = view.getUint16(4, true)
+  if (version !== 1) throw new Error(`The track's analysis is version ${version}, which this console doesn't read`)
+  // after the track's length and hash, which tell the machine whether it's current
+  const rate = view.getFloat32(22, true)
+  const length = view.getUint32(26, true)
+  const count = view.getUint8(30)
+  const curves: TrackAnalysis['curves'] = {}
+  let at = 31
+  for (let index = 0; index < count; index++) {
+    const analysis = ANALYSES[view.getUint8(at)]
+    at += 1
+    const values = new Float32Array(length)
+    for (let value = 0; value < length; value++) values[value] = view.getUint16(at + value * 2, true) / 65535
+    at += length * 2
+    if (analysis) curves[analysis] = values
+  }
+  return { rate, curves }
 }

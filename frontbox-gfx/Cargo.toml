@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 ab_glyph = "0.2.32"
+biquad = "0.6.0"
 glam = { version = "0.33.2", features = ["serde"] }
 image = "0.25.9"
 log = "0.4.29"

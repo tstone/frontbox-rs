@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use frontbox_core::prelude::*;
-use frontbox_gfx::scene::SOUND_EXTENSIONS;
+use frontbox_gfx::scene::{SOUND_EXTENSIONS, SoundAnalysis};
 use ron::extensions::Extensions;
 use ron::ser::PrettyConfig;
 use serde::{Deserialize, Serialize};
@@ -166,6 +166,78 @@ impl Track {
   }
 }
 
+impl Music {
+  /// The analysis of the music track named `music` (`music/district.mp3`), and whether it's of the track as it is now,
+  /// rather than one it's since been replaced by. `None` for a track that hasn't been analyzed. The track is read to
+  /// tell, so don't call this in a tick.
+  pub fn analysis(music: &str, resources: &Resources) -> Result<Option<(Arc<SoundAnalysis>, bool)>, ResourceError> {
+    let Some(name) = beside(music, "analysis") else {
+      return Ok(None);
+    };
+    let analysis = match resources.get::<Analyses>(&name) {
+      Ok(analysis) => analysis,
+      Err(ResourceError::Missing { .. } | ResourceError::NoFolder { .. }) => return Ok(None),
+      Err(error) => return Err(error),
+    };
+    let current = analysis.is_of(&Self::bytes(music, resources)?);
+    Ok(Some((analysis, current)))
+  }
+
+  /// Analyzes the music track named `music` by every [`Analysis`](frontbox_gfx::scene::Analysis), and writes what's
+  /// found to a file beside it with its name ending in `.analysis` (`music/district.analysis`), replacing any it had.
+  /// Decodes the whole track, which takes seconds for a long one.
+  pub fn analyze(music: &str, resources: &Resources) -> Result<Arc<SoundAnalysis>, ResourceError> {
+    let bytes = Self::bytes(music, resources)?;
+    let analysis = SoundAnalysis::analyze(music, bytes).map_err(|error| ResourceError::Load {
+      resource: Self::NAME,
+      name: music.into(),
+      error,
+    })?;
+    let name = beside(music, "analysis").expect("a track's name has an extension");
+    resources.save::<Analyses>(&name, &analysis.to_bytes())?;
+    log::info!(target: "frontbox::sound", "🎵 Analyzed '{music}'");
+    Ok(Arc::new(analysis))
+  }
+
+  /// Deletes the music track named `music` from the content folder, with the files beside it: its settings and its
+  /// analysis
+  pub fn delete(music: &str, resources: &Resources) -> Result<(), ResourceError> {
+    resources.delete::<Self>(music)?;
+    Track::default().write_for(music, resources)?;
+    let name = beside(music, "analysis").expect("a track's name has an extension");
+    match resources.delete::<Analyses>(&name) {
+      Err(ResourceError::Missing { .. }) => Ok(()),
+      deleted => deleted,
+    }
+  }
+
+  /// The contents of the music track named `music`
+  fn bytes(music: &str, resources: &Resources) -> Result<Vec<u8>, ResourceError> {
+    match resources.find::<Self>(music)? {
+      Found::File(path) => std::fs::read(&path).map_err(|error| ResourceError::Read {
+        resource: Self::NAME,
+        name: music.into(),
+        error,
+      }),
+      Found::Added(bytes) => Ok(bytes.to_vec()),
+    }
+  }
+}
+
+/// The files of [`SoundAnalysis`]es of music tracks, each beside its track. Only ever named through the track.
+struct Analyses;
+
+impl Resource for Analyses {
+  type Item = Arc<SoundAnalysis>;
+  const NAME: &'static str = "music analysis";
+  const EXTENSIONS: &'static [&'static str] = &["analysis"];
+  const FOLDER: &'static str = "music";
+
+  fn load(_name: &str, bytes: Vec<u8>) -> Result<Arc<SoundAnalysis>, String> {
+    SoundAnalysis::from_bytes(&bytes).map(Arc::new)
+  }
+}
+
 /// The files of [`Track`]s, each beside its music track. Only ever named through the track.
 struct Tracks;
 
@@ -183,8 +255,14 @@ impl Resource for Tracks {
 
 /// The name of the file of a music track's settings: `music/district.track` for `music/district.mp3`
 fn file_name(music: &str) -> Option<String> {
+  beside(music, "track")
+}
+
+/// The name of a file kept beside a music track, with its extension in place of the track's: `music/district.analysis`
+/// for `music/district.mp3`
+fn beside(music: &str, extension: &str) -> Option<String> {
   let (stem, _) = music.rsplit_once('.')?;
-  Some(format!("{stem}.track"))
+  Some(format!("{stem}.{extension}"))
 }
 
 /// A field that's there is given as its value (`bpm: 128.0`), not `Some(128.0)`
@@ -229,6 +307,56 @@ mod tests {
     assert!(refused("Track(first_beat: -1.0)").contains("first_beat"));
     assert!(refused("Track(bpm: 0.0)").contains("bpm"));
     assert!(refused("Track(loopstart: 1.0)").contains("loopstart"), "a misspelled field");
+  }
+
+  /// A 16-bit mono WAV file of `frames` of a 100 Hz tone, at 8 kHz
+  fn tone_wav(frames: usize) -> Vec<u8> {
+    let data = (frames * 2) as u32;
+    let mut bytes = Vec::new();
+    bytes.extend(b"RIFF");
+    bytes.extend((36 + data).to_le_bytes());
+    bytes.extend(b"WAVEfmt ");
+    bytes.extend(16u32.to_le_bytes());
+    bytes.extend(1u16.to_le_bytes());
+    bytes.extend(1u16.to_le_bytes());
+    bytes.extend(8000u32.to_le_bytes());
+    bytes.extend(16000u32.to_le_bytes());
+    bytes.extend(2u16.to_le_bytes());
+    bytes.extend(16u16.to_le_bytes());
+    bytes.extend(b"data");
+    bytes.extend(data.to_le_bytes());
+    for frame in 0..frames {
+      let sample = (frame as f32 / 8000.0 * 100.0 * std::f32::consts::TAU).sin() * 8000.0;
+      bytes.extend((sample as i16).to_le_bytes());
+    }
+    bytes
+  }
+
+  #[test]
+  fn a_track_is_analyzed_into_a_file_beside_it_that_knows_when_its_out_of_date() {
+    let folder = std::env::temp_dir().join(format!("frontbox-track-analysis-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(folder.join("music")).unwrap();
+    std::fs::write(folder.join("music/a.wav"), tone_wav(4000)).unwrap();
+    let resources = Resources::new(&folder);
+    assert!(Music::analysis("music/a.wav", &resources).unwrap().is_none());
+
+    Music::analyze("music/a.wav", &resources).unwrap();
+    assert!(folder.join("music/a.analysis").is_file());
+    let (analysis, current) = Music::analysis("music/a.wav", &resources).unwrap().unwrap();
+    assert!(current);
+    assert!(analysis.curve(frontbox_gfx::scene::Analysis::Bass).is_some());
+
+    std::fs::write(folder.join("music/a.wav"), tone_wav(6000)).unwrap();
+    let (_, current) = Music::analysis("music/a.wav", &resources).unwrap().unwrap();
+    assert!(!current, "the track's been replaced since");
+
+    std::fs::write(folder.join("music/b.wav"), b"not a sound").unwrap();
+    assert!(matches!(
+      Music::analyze("music/b.wav", &resources),
+      Err(ResourceError::Load { .. })
+    ));
+    let _ = std::fs::remove_dir_all(&folder);
   }
 
   #[test]

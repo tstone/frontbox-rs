@@ -110,12 +110,44 @@ pub enum Analysis {
   /// Loudness: the root mean square of the sound over windows of 20 ms, every 5 ms, scaled so its loudest is 1
   #[default]
   Rms,
+  /// The loudness of what's below 150 Hz, such as kick drums and bass lines, as [`Self::Rms`] takes it and scaled so
+  /// its own loudest is 1
+  Bass,
+  /// The loudness of what's from 150 Hz to 2 kHz, such as voices, snares, and most instruments
+  Mid,
+  /// The loudness of what's above 2 kHz, such as hi-hats and cymbals
+  High,
 }
 
 impl Analysis {
+  /// Every analysis, in the order they're kept in a [`SoundAnalysis`](crate::scene::SoundAnalysis)
+  pub const ALL: [Self; 4] = [Self::Rms, Self::Bass, Self::Mid, Self::High];
+
   fn is_rms(&self) -> bool {
     *self == Self::Rms
   }
+
+  /// The filters its band is taken through, as the kind of each and its cutoff in Hz. Loudness takes the whole sound.
+  fn band(&self) -> &'static [(BandEdge, f32)] {
+    match self {
+      Self::Rms => &[],
+      Self::Bass => &[(BandEdge::Below, BASS_TOP)],
+      Self::Mid => &[(BandEdge::Above, BASS_TOP), (BandEdge::Below, MID_TOP)],
+      Self::High => &[(BandEdge::Above, MID_TOP)],
+    }
+  }
+}
+
+/// Where [`Analysis::Bass`] ends and [`Analysis::Mid`] begins, in Hz
+const BASS_TOP: f32 = 150.0;
+/// Where [`Analysis::Mid`] ends and [`Analysis::High`] begins, in Hz
+const MID_TOP: f32 = 2000.0;
+
+/// Which side of its cutoff a band's filter keeps
+#[derive(Clone, Copy)]
+enum BandEdge {
+  Below,
+  Above,
 }
 
 /// An [`ExternalEnvelope`]'s source and slew: what a scene's assets prepare it by, and what
@@ -174,10 +206,29 @@ impl EnvelopeContent {
   /// extension hints at its format. The error says why it couldn't be decoded. Decodes the whole sound, so don't call
   /// this mid-frame.
   pub fn analyze(name: &str, bytes: Vec<u8>, analysis: Analysis) -> Result<Self, String> {
-    let (power, sample_rate) = sound::decode_power(name, bytes)?;
-    Ok(match analysis {
-      Analysis::Rms => Self::rms(&power, sample_rate),
-    })
+    let mut each = Self::analyze_each(name, bytes, &[analysis])?;
+    Ok(each.remove(0))
+  }
+
+  /// [`Self::analyze`] by each of `analyses`, in order, decoding the sound once for them all
+  pub fn analyze_each(name: &str, bytes: Vec<u8>, analyses: &[Analysis]) -> Result<Vec<Self>, String> {
+    let bands = analyses.iter().any(|analysis| !analysis.band().is_empty());
+    let (mut power, mut mono) = (Vec::new(), Vec::new());
+    let sample_rate = sound::decode_frames(name, bytes, |frame| {
+      power.push(sound::frame_power(frame));
+      if bands {
+        mono.push(frame.iter().sum::<f32>() / frame.len().max(1) as f32);
+      }
+    })?;
+    Ok(
+      analyses
+        .iter()
+        .map(|analysis| match analysis.band() {
+          [] => Self::rms(&power, sample_rate),
+          band => Self::rms(&band_power(&mono, sample_rate, band), sample_rate),
+        })
+        .collect(),
+    )
   }
 
   /// [`Analysis::Rms`] of a sound, given the mean square of its channels at each frame, `sample_rate` frames a second
@@ -224,6 +275,35 @@ impl fmt::Debug for EnvelopeContent {
       .field("values", &self.values.len())
       .finish()
   }
+}
+
+/// The power of each of `samples`, `sample_rate` a second, once it's been through each of `band`'s filters: two
+/// Butterworth biquads at each cutoff, which roll off at 24 dB an octave. A cutoff the sample rate can't hold, at or
+/// above half of it, keeps everything below it and nothing above.
+fn band_power(samples: &[f32], sample_rate: u32, band: &[(BandEdge, f32)]) -> Vec<f32> {
+  use biquad::{Biquad, Coefficients, DirectForm2Transposed, Q_BUTTERWORTH_F32, ToHertz, Type};
+
+  let mut filtered = samples.to_vec();
+  for (edge, cutoff) in band {
+    let kind = match edge {
+      BandEdge::Below => Type::LowPass,
+      BandEdge::Above => Type::HighPass,
+    };
+    match Coefficients::<f32>::from_params(kind, (sample_rate as f32).hz(), cutoff.hz(), Q_BUTTERWORTH_F32) {
+      Ok(coefficients) => {
+        for _ in 0..2 {
+          let mut filter = DirectForm2Transposed::<f32>::new(coefficients);
+          filtered.iter_mut().for_each(|sample| *sample = filter.run(*sample));
+        }
+      }
+      Err(_) => {
+        if let BandEdge::Above = edge {
+          filtered.fill(0.0);
+        }
+      }
+    }
+  }
+  filtered.iter().map(|sample| sample * sample).collect()
 }
 
 /// Seconds between [`Analysis::Rms`] values

@@ -4,6 +4,7 @@
 - Also improve state view or have a dedicated state view (maybe "Systems" + "Events" becomes a "Status" menu/drop down that has Systems, Events, States, Slots)
 - Events should have a timeline at the top
 - Autosave should have some banner that it flashes telling the user whatever was saved
+- Fix the gradient stop UI (probably should actually display the gradient and allow stops to be drug around)
 - Setting a preview scene in the editor should probably use a modal or something instead of a mega list
 - Should planes become a resource? (Under "Setup")
 - Implement proper downsampling of larger images for rendering on the DMD or at lower resolution displays (this is maybe some kind of "Adjust" (should be renamed "Filter"?) that applies a proper processing pipeline)
@@ -17,7 +18,7 @@
 - Revisit SwitchCombo system. Holding a button should be a thing, and why is there 'quit_game_combo"
 - Console, Resources tab (a first draft is in; `tabs/resources`, `/content/resources`). What's left:
   - Built in: copy one to a name of your own to change it. Rename for more than scenes; add images, fonts, sounds, and music as images can be added.
-  - Track editor: the loop points and first beat marked on the track's waveform (as the scene timeline draws sounds'), and dragged there. "Hear the loop" plays in the browser with no gap; hearing a loop's crossfade needs the machine to play a track from a time, as `SoundPreviewRequested` plays a sound.
+  - Track editor: hearing a loop's crossfade needs the machine to play a track from a time, as `SoundPreviewRequested` plays a sound. "Hear the loop" plays in the browser with no gap.
   - The console now depends on `frontbox-sound` to name `Music`. Resources describing themselves (name, folder, extensions, how to preview) would let it list whatever an app has, and replace each kind's own endpoints in `server.rs`.
 - Scene clips, for a character or object that animates on its own. A clip is a named range of a scene's timeline with its own cycle (loop or once) and an optional next clip. A scene drawn inside another (a `Scene` fill) has its clip chosen by one of the outer scene's variables, and the clip's clock starts when it's chosen; that start time is playback state, kept in `Playback`. A character is then a scene with clips (`idle`, `walk`, `cheer`), and the game sets one variable.
 - Scene clips: import an Aseprite export (sheet plus JSON tags) as a scene with a clip for each tag, using its frame durations.
@@ -25,13 +26,12 @@
 - Scene transitions (cut, cross-fade, wipe, push) between two playbacks. A `Scene` fill draws one scene inside another, so a transition is a scene with two of them.
 - Menu: ease left/right between sections (a scene transition, see above)
 - Music sync, after beats (`MusicClock`, a modulator's `beats`, `configs::SOUND_DELAY`):
-  - Analysis: a file next to each sound (`song.ogg.analysis`) with its loudness (the RMS `ExternalEnvelope` uses) and bands (a biquad band-pass before the RMS), and a peak curve for drawing its waveform, which the track editor's waveform above can use. An Analyze button in the resource panel for a file without one.
   - `EnvelopeSource::Music { analysis }`: the analysis at the `MusicClock`'s position. Through a crossfade, each track's curve times its fade volume, added together.
   - BPM and first beat detected as suggestions in the track editor, filling an empty field and never replacing a typed one. Try stratum-dsp and trailmix on lotko's tracks first.
   - Resource panel file tools: upload (analyzed as it's added), move, new folder.
   - Jukebox scenes that keep time with the music.
   - A repeating scene with a tempo locked to the beats: its cycle position taken from the `MusicClock`'s beat count, so its first bar lands on a downbeat however late it started. A toggle on repeating scenes only; one that plays once (a hit's flash) starts straight away.
-  - The console's scene preview keeps beats at 120 BPM; it could follow a track picked to preview with.
+  - The console's scene preview keeps beats at 120 BPM; it could follow its preview track's tempo.
 - Sound: multi-stem music support. A track's stems play on one clock under the music track, each with its own volume; a request names the stems it wants, so a change of stems fades them rather than restarting the track. Builds on `MusicSystem` and the volume changes above.
 - Motor and servo support: new MotorDefinition w/ FAST protocol + Machine support for motor commands
 - Low-voltage drivers over the EXP bus, on a FAST FP-LUM-0709: one LED channel as a PWM output for things that aren't lights (motors, relays, etc.), owned by a system and kept out of light management so scenes can't turn them on. Core's boot check should count these as using a channel too, so a light and an output can't share one.

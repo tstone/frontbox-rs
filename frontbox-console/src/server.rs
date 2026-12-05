@@ -2,7 +2,7 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{DefaultBodyLimit, Path, State};
-use axum::http::{StatusCode, Uri, header};
+use axum::http::{HeaderName, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::get;
 use frontbox_core::prelude::app_tracer::SoundPreviewRequested;
@@ -83,6 +83,10 @@ pub(crate) async fn serve(hub: ConsoleHub, addr: SocketAddr) {
     .route(
       "/content/tracks/{*name}",
       get(content_track).put(save_content_track),
+    )
+    .route(
+      "/content/analysis/{*name}",
+      get(content_analysis).post(analyze_content_track),
     )
     .route("/content/macros", get(content_macros))
     .route(
@@ -506,10 +510,7 @@ async fn delete_content_file(
     },
     "sounds" if !is_music(&name) => |resources, name| resources.delete::<Sounds>(name),
     "palettes" => |resources, name| resources.delete::<Palettes>(name),
-    "music" => |resources, name| {
-      resources.delete::<Music>(name)?;
-      Track::default().write_for(name, resources)
-    },
+    "music" => |resources, name| Music::delete(name, resources),
     _ => return StatusCode::NOT_FOUND.into_response(),
   };
   match tokio::task::spawn_blocking(move || delete(&resources, &name)).await {
@@ -555,6 +556,48 @@ async fn content_track(Path(name): Path<String>, State(hub): State<ConsoleHub>) 
     Ok(Err(err)) => resources_failure(err),
     Err(err) => {
       log::error!(target: "frontbox::console", "Reading a track's settings stopped: {err}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
+/// A music track's analysis, as its file has it, with `X-Analysis-Current` saying whether it's of the track as it is now.
+/// One that hasn't been analyzed is not found. An analysis that can't be read is a failure, replied to with why.
+async fn content_analysis(Path(name): Path<String>, State(hub): State<ConsoleHub>) -> Response {
+  let resources = hub.resources();
+  if resources.path::<Music>(&name).is_err() {
+    return StatusCode::NOT_FOUND.into_response();
+  }
+  match tokio::task::spawn_blocking(move || Music::analysis(&name, &resources)).await {
+    Ok(Ok(Some((analysis, current)))) => (
+      [
+        (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+        (HeaderName::from_static(ANALYSIS_CURRENT), current.to_string()),
+      ],
+      analysis.to_bytes(),
+    )
+      .into_response(),
+    Ok(Ok(None)) => StatusCode::NOT_FOUND.into_response(),
+    Ok(Err(err)) => resources_failure(err),
+    Err(err) => {
+      log::error!(target: "frontbox::console", "Reading a track's analysis stopped: {err}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
+/// The header saying whether an analysis is of its track as it is now
+const ANALYSIS_CURRENT: &str = "x-analysis-current";
+
+/// Analyzes a music track, writing the analysis beside it, which can take seconds. The reply to a failure is text for
+/// showing to whoever asked.
+async fn analyze_content_track(Path(name): Path<String>, State(hub): State<ConsoleHub>) -> Response {
+  let resources = hub.resources();
+  match tokio::task::spawn_blocking(move || Music::analyze(&name, &resources)).await {
+    Ok(Ok(_)) => StatusCode::NO_CONTENT.into_response(),
+    Ok(Err(err)) => resources_failure(err),
+    Err(err) => {
+      log::error!(target: "frontbox::console", "Analyzing a track stopped: {err}");
       StatusCode::INTERNAL_SERVER_ERROR.into_response()
     }
   }
