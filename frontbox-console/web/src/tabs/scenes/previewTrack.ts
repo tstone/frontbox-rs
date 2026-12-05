@@ -62,6 +62,8 @@ export function createPreviewTrack(scene: Accessor<string>, playback: Playback, 
   return {
     /** The track chosen, by its name as music */
     name,
+    /** The tempo in the chosen track's file, once it's been read. `undefined` without one. */
+    bpm: () => details()?.bpm ?? undefined,
     /** Chooses a track to play under the preview, or none. Gives back its tempo, for the scene to take. */
     choose: async (next: string | null): Promise<number | undefined> => {
       setNameState(next)

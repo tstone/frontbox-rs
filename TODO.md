@@ -4,6 +4,7 @@
 - Also improve state view or have a dedicated state view (maybe "Systems" + "Events" becomes a "Status" menu/drop down that has Systems, Events, States, Slots)
 - Events should have a timeline at the top
 - Autosave should have some banner that it flashes telling the user whatever was saved
+- Setting a preview scene in the editor should probably use a modal or something instead of a mega list
 - Should planes become a resource? (Under "Setup")
 - Implement proper downsampling of larger images for rendering on the DMD or at lower resolution displays (this is maybe some kind of "Adjust" (should be renamed "Filter"?) that applies a proper processing pipeline)
 - MCP that works off the Tracer interface (or Tracer evolves)

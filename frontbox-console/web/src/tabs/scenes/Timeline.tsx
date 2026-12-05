@@ -144,6 +144,15 @@ export default function Timeline(props: { playback: Playback; previewTrack: Prev
 
   const percent = (seconds: number) => `${(seconds / span()) * 100}%`
 
+  // the music to choose a preview track from, which can have changed on the machine since it was last read
+  onMount(() => void refreshResources())
+
+  /** Plays a track under the preview, and keeps time with it: at its tempo, or the scene's own without one */
+  const pickTrack = async (track: string) => {
+    const bpm = await props.previewTrack.choose(track)
+    retime(scene, props.playback, bpm ?? timing()?.tempo ?? DEFAULT_TEMPO)
+  }
+
   /** Where the ruler's marks go, and what each says: seconds, or bar and beat in a scene that keeps time with the music */
   const ticks = (): { at: number; label: string }[] => {
     const beat = beatSeconds(scene.get())
@@ -292,6 +301,16 @@ export default function Timeline(props: { playback: Playback; previewTrack: Prev
           >
             <icons.Clapperboard aria-hidden="true" />
           </AddMenu>
+          <Show when={timing()}>
+            <AddMenu
+              label="Play a music track under the preview, and keep time with it"
+              class="scene-icon-button"
+              groups={[resources().music.map(({ name }) => ({ value: name, label: name.replace(/^music\//, '') }))]}
+              onPick={pickTrack}
+            >
+              <icons.Disc aria-hidden="true" />
+            </AddMenu>
+          </Show>
           <button type="button" class="scene-icon-button" aria-label="Expand all" title="Expand all" disabled={tree.allExpanded()} onClick={tree.expandAll}>
             <icons.ChevronsUpDown aria-hidden="true" />
           </button>
@@ -366,6 +385,9 @@ export default function Timeline(props: { playback: Playback; previewTrack: Prev
           <div role="tree" aria-label="Layers" onKeyDown={navigate}>
             <Show when={props.preview.name}>
               {(name) => <PreviewRow name={name()} error={props.preview.error} onRemove={() => props.preview.set(null)} />}
+            </Show>
+            <Show when={timing()?.tempo !== undefined && props.previewTrack.name()}>
+              {(name) => <PreviewTrackRow name={name()} bpm={props.previewTrack.bpm()} onRemove={() => void props.previewTrack.choose(null)} />}
             </Show>
             {/* by position, so an edit doesn't tear down a key's editor that's open on its row */}
             <Index each={rows()}>
@@ -827,9 +849,6 @@ function TimingFields(props: { lens: Lens<Timing>; playback: Playback; previewTr
     return typeof value === 'string' ? value : 'Times'
   }
   const tempo = () => props.lens.get().tempo
-  onMount(() => {
-    if (resources().music.length === 0) refreshResources()
-  })
 
   const scale = (by: number) => {
     batch(() => {
@@ -838,14 +857,11 @@ function TimingFields(props: { lens: Lens<Timing>; playback: Playback; previewTr
     })
   }
 
-  /** Writes the scene at `bpm` instead, with every time moved so what was on a beat stays on that beat */
-  const setTempo = (bpm: number) => {
-    const from = tempo()
-    if (!(bpm > 0) || from === bpm) return
-    batch(() => {
-      if (from) scale(from / bpm)
-      field(props.lens, 'tempo').set(bpm)
-    })
+  const setTempo = (bpm: number) => retime(scene, props.playback, bpm)
+  /** The tempo comes from the preview track's file while it says the same, so the two can't disagree */
+  const tempoFromTrack = () => {
+    const bpm = props.previewTrack.bpm()
+    return bpm !== undefined && bpm === tempo() ? props.previewTrack.name() : null
   }
 
   /** Keeps time with the music, at the preview track's tempo if it has one, or stops keeping time with it */
@@ -928,37 +944,73 @@ function TimingFields(props: { lens: Lens<Timing>; playback: Playback; previewTr
       </Show>
       <Show when={tempo()}>
         {(bpm) => (
-          <>
-            <label title="The tempo it's written at. With music playing on the machine, it plays faster or slower to keep time with it.">
-              BPM
-              <NumberBox
-                min="1"
-                step="1"
-                value={Number(bpm().toFixed(2))}
-                // once it's typed, as each keystroke on the way would move every time
-                onNumber={() => {}}
-                onChange={(e) => setTempo(Number(e.currentTarget.value))}
-              />
-            </label>
-            <Dropdown
-              label="Preview track"
-              compact
-              options={[{ value: NO_PREVIEW_TRACK, label: 'No preview track' }, ...resources().music.map(({ name }) => ({ value: name, label: name.replace(/^music\//, '') }))]}
-              value={props.previewTrack.name() ?? NO_PREVIEW_TRACK}
-              onChange={async (track) => {
-                const bpm = await props.previewTrack.choose(track === NO_PREVIEW_TRACK ? null : track)
-                if (bpm) setTempo(bpm)
-              }}
-            />
-          </>
+          <label title="The tempo it's written at. With music playing on the machine, it plays faster or slower to keep time with it.">
+            BPM
+            <Show
+              when={tempoFromTrack()}
+              fallback={
+                <NumberBox
+                  min="1"
+                  step="1"
+                  value={Number(bpm().toFixed(2))}
+                  // once it's typed, as each keystroke on the way would move every time
+                  onNumber={() => {}}
+                  onChange={(e) => setTempo(Number(e.currentTarget.value))}
+                />
+              }
+            >
+              {(track) => (
+                <span class="scene-timeline-tempo" title={`From ${track()}'s track file. Stop previewing it to change the tempo here.`}>
+                  {Number(bpm().toFixed(2))}
+                </span>
+              )}
+            </Show>
+          </label>
         )}
       </Show>
     </>
   )
 }
 
-/** The preview track dropdown's choice for none, which no track can be named as music is in a folder */
-const NO_PREVIEW_TRACK = ''
+/**
+ * Writes the scene at `bpm` instead. One that keeps time with the music already has every time moved, so what was on a
+ * beat stays on that beat; one that didn't starts to, with its times as they are.
+ */
+function retime(scene: Lens<Scene>, playback: Playback, bpm: number) {
+  const timing = scene.get().timing
+  const from = timing?.tempo
+  if (!timing || !(bpm > 0) || from === bpm) return
+  batch(() => {
+    const scaled = from ? withTimesScaled(scene.get(), from / bpm) : scene.get()
+    if (from) playback.rescale(from / bpm)
+    scene.set({ ...scaled, timing: { ...scaled.timing!, tempo: bpm } })
+  })
+}
+
+/** The preview track's row, faded as the preview scene's is, with a button to stop playing it */
+function PreviewTrackRow(props: { name: string; bpm: number | undefined; onRemove: () => void }) {
+  const label = () => props.name.replace(/^music\//, '')
+  return (
+    <div
+      class="scene-timeline-row scene-layers-row scene-layers-preview"
+      role="treeitem"
+      aria-level={1}
+      aria-disabled="true"
+      aria-label={`${label()}, played under the preview`}
+      title={`${label()} plays under the preview from its first beat${props.bpm ? `, at ${props.bpm} BPM` : ''}. It isn't part of the scene.`}
+    >
+      <div class="scene-timeline-name scene-layers-name" style={{ '--depth': 0 }}>
+        <span class="scene-layers-indicator" />
+        <icons.Disc class="scene-tree-icon" aria-hidden="true" />
+        <span class="scene-layers-label">{label()}</span>
+        <button type="button" class="scene-icon-button scene-layers-preview-remove" aria-label={`Stop playing ${label()}`} title="Stop playing it" onClick={props.onRemove}>
+          <icons.X aria-hidden="true" />
+        </button>
+      </div>
+      <div class="scene-timeline-lane" />
+    </div>
+  )
+}
 
 /**
  * A button with a menu for scaling a scene's times, which opens by resting the pointer on it as well as by clicking it.
