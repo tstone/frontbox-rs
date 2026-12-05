@@ -12,6 +12,7 @@ import type { DriverMode } from '../types/generated/DriverMode'
 import { receiveMetricBars, receiveMetricTotals } from './metricsQuery'
 import { BINARY_CLIP, BINARY_DISPLAY_FRAME, receiveDisplayFrame } from './displays'
 import { receiveSceneClip, receiveSceneClipFailed, receiveSceneRender } from './sceneRender'
+import { receiveReactionTrace, receiveWork, resetReactions } from './reactions'
 import { type Connection, connect, type ConnectionStatus } from './socket'
 
 /** How many trace records the log keeps. Mirrors the hub; LED color changes aren't logged. */
@@ -24,7 +25,8 @@ const HISTORY_PER_SYSTEM = 300
 /** Despawned systems kept to look back at. Mirrors the hub */
 const DESPAWNED_KEPT = 50
 
-export type ConsoleState = Snapshot & {
+/** The snapshot's work is held in `reactions` instead */
+export type ConsoleState = Omit<Snapshot, 'work'> & {
   connection: ConnectionStatus
   /** Drivers that were fired within the last `FIRED_DISPLAY_MS`, by id */
   firing: Record<number, boolean>
@@ -87,8 +89,9 @@ export function sendToMachine(message: ClientMessage) {
 function handleMessage(message: ServerMessage) {
   switch (message.type) {
     case 'Init': {
-      const { hardware, systems, states, slots, switches, drivers, driver_modes, game, planes, displays, led_colors, configs, macros, log } =
+      const { hardware, systems, states, slots, switches, drivers, driver_modes, game, planes, displays, led_colors, configs, macros, log, work } =
         message
+      resetReactions(work, log)
       // Hardware rarely changes between snapshots (they also arrive on every game start and end, and when a client
       // falls behind), so reconcile it and the LED colors into what's already there instead of replacing them, which
       // would rebuild everything that reads them.
@@ -106,6 +109,10 @@ function handleMessage(message: ServerMessage) {
         markFired(message.event.DriverStateChange.driver_id)
       }
       for (const listener of traceListeners) listener(message)
+      receiveReactionTrace(message)
+      break
+    case 'Work':
+      receiveWork(message)
       break
     case 'Macros': {
       const { type: _, ...macros } = message

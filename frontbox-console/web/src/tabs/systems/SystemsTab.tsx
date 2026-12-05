@@ -13,6 +13,9 @@ import './SystemsTab.css'
 
 type SystemNode = { id: string; label: string; system: System; children: SystemNode[] }
 
+/** The start of a URL hash naming a system, followed by its id */
+const SYSTEM_HASH = '#systems/'
+
 export default function SystemsTab() {
   // the system tree, from each system's parent: top-level systems first, each followed by its children
   // despawned systems are kept for a while, to look back at, but only shown when asked for
@@ -79,6 +82,19 @@ export default function SystemsTab() {
     machine.systems.filter((s) => s.parent === system.id && (showDespawned() || s.despawned_ms === null)).length
   const parentOf = (system: System) => machine.systems.find((s) => s.id === system.parent)
 
+  // a link elsewhere (`SystemLink`) names a system in the URL, `#systems/{id}`, which is selected, and shown if despawned
+  const followHash = () => {
+    if (!location.hash.startsWith(SYSTEM_HASH)) return
+    const id = Number(location.hash.slice(SYSTEM_HASH.length))
+    const system = machine.systems.find((s) => s.id === id)
+    if (!system) return
+    if (system.despawned_ms !== null) setShowDespawned(true)
+    setSelected(`system:${id}`)
+  }
+  followHash()
+  window.addEventListener('hashchange', followHash)
+  onCleanup(() => window.removeEventListener('hashchange', followHash))
+
   // a branch opens or closes on a click once it's selected, or on its arrow (`selectThenToggle`)
   const branches: Branches = {
     isSelected: (id) => selected() === id,
@@ -136,7 +152,11 @@ export default function SystemsTab() {
               collection={collection()}
               selectionMode="single"
               selectedValue={selected() ? [selected()!] : []}
-              onSelectionChange={(details) => setSelected(details.selectedValue[0] ?? null)}
+              onSelectionChange={(details) => {
+                setSelected(details.selectedValue[0] ?? null)
+                // so coming back to the tab doesn't select the linked system again
+                if (location.hash.startsWith(SYSTEM_HASH)) history.replaceState(null, '', '#systems')
+              }}
               expandOnClick={false}
               expandedValue={expanded()}
               onExpandedChange={(details) => {
