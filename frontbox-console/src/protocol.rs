@@ -24,7 +24,7 @@ pub enum ServerMessage {
   /// Work the app's run loop handled, other than ticks, which are summed up by `TickLoop` and `TickStats`. Work a
   /// tick caused is sent when it changed something.
   Work(WorkRecord),
-  /// The tick loop's members changed
+  /// The tick loop's members changed. Its `series` is empty: clients add to theirs from `TickStats`.
   TickLoop(TickLoopView),
   /// The tick loop's rates and durations, about once a second while it runs
   TickStats(TickStats),
@@ -167,6 +167,9 @@ pub struct WorkRecord {
   pub scheduled_by: Option<u64>,
   /// Whether a tick caused it, so `cause` is a tick, which isn't sent
   pub on_tick: bool,
+  /// The work at the top of what caused it: following `cause` up until there's none, or up to a tick. Its own id for
+  /// a root. Shared by everything in one tree, so a record names its tree even when its cause isn't held.
+  pub root: u64,
   /// What it was: a message's name (`EmitEvent`, `SetState`), `Tick`, `Timer`, or a console command's name
   pub label: &'static str,
   /// The type name of the event, state, or routine it carried, if any
@@ -193,6 +196,20 @@ pub struct TickLoopView {
   /// `TickStats::stretch`.
   pub history: Vec<TickLoopEntry>,
   pub stats: TickStats,
+  /// Ticks summed up over short spans of time, oldest first, for the last few minutes. Cleared with the history.
+  pub series: Vec<TickBucket>,
+}
+
+/// The ticks that started in one span of the run loop's time (`TICK_BUCKET_US` long)
+#[derive(Clone, Debug, serde::Serialize, TS)]
+pub struct TickBucket {
+  /// When the span starts, in microseconds since the run loop started (as `WorkRecord::loop_us`)
+  pub from_us: u64,
+  pub ticks: u32,
+  pub duration_avg_us: u32,
+  pub duration_max_us: u32,
+  /// The most messages waiting in the run loop's queue as one of its ticks started
+  pub queue_depth_max: u32,
 }
 
 /// A system, and something it does on ticks
@@ -221,6 +238,8 @@ pub struct TickStats {
   /// The stretch of ticks since the members last changed, a `TickLoopEntry::Steady` with no end. `None` until it has
   /// a tick.
   pub stretch: Option<TickLoopEntry>,
+  /// Spans of ticks summed up since the last `TickStats`, oldest first, to add to `TickLoopView::series`
+  pub buckets: Vec<TickBucket>,
 }
 
 /// A change in the tick loop's members, or a stretch of ticks with none
@@ -229,6 +248,8 @@ pub struct TickStats {
 pub enum TickLoopEntry {
   Changed {
     at_ms: u64,
+    /// When, in the run loop's time (as `WorkRecord::loop_us`)
+    at_us: u64,
     joined: Vec<TickMember>,
     left: Vec<TickMember>,
   },
@@ -236,6 +257,9 @@ pub enum TickLoopEntry {
     from_ms: u64,
     /// `None` for the stretch in progress
     to_ms: Option<u64>,
+    /// The same span in the run loop's time (as `WorkRecord::loop_us`)
+    from_us: u64,
+    to_us: Option<u64>,
     ticks: u64,
     duration_avg_us: u32,
     duration_max_us: u32,

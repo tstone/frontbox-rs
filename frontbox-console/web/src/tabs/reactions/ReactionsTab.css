@@ -430,3 +430,32 @@
   margin-bottom: 1.5rem;
   font-size: 0.875rem;
 }
+
+/* ---- the choice of timeline or list ---- */
+
+.reactions-view-choice {
+  display: flex;
+  gap: 0.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.reactions-view-choice button {
+  flex: 1;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.reactions-view-choice button.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.reactions-main > .timeline {
+  flex: 1;
+}

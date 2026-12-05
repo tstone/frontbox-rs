@@ -29,6 +29,11 @@ scheduled_by: number | null,
  */
 on_tick: boolean, 
 /**
+ * The work at the top of what caused it: following `cause` up until there's none, or up to a tick. Its own id for
+ * a root. Shared by everything in one tree, so a record names its tree even when its cause isn't held.
+ */
+root: number, 
+/**
  * What it was: a message's name (`EmitEvent`, `SetState`), `Tick`, `Timer`, or a console command's name
  */
 label: string, 

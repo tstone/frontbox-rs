@@ -16,14 +16,14 @@ const LIMITS =
  * The shape of the tick loop: which systems do what on ticks, and how often, with the tick rate and how long ticks
  * take, and the history of changes to it, newest first
  */
-export default function TickLoopPanel() {
+export default function TickLoopPanel(props: { open: boolean }) {
   const loop = () => machine.tick_loop
   const stats = () => loop().stats
   // the stretch in progress, which comes with the stats, then the rest
   const history = () => (stats().stretch ? [stats().stretch!, ...loop().history] : loop().history)
 
   return (
-    <details class="tick-loop" open>
+    <details class="tick-loop" open={props.open}>
       <summary>
         <span class="tick-loop-title">Tick loop</span>
         <span class="tick-loop-stats mono">

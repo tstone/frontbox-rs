@@ -334,8 +334,9 @@ export function changedNothing(node: ReactionNode, own: Set<TraceRecord>): boole
 /** Setting a state to the value it has, which sends no traces */
 const isUnchangedState = (node: ReactionNode) => node.work.label === 'SetState' && node.traces.length === 0
 
-/** A duration in microseconds, as µs or ms */
+/** A duration in microseconds, as µs, ms, or s */
 export function formatDuration(us: number): string {
+  if (us >= 1_000_000) return `${(us / 1_000_000).toFixed(1)} s`
   return us < 1000 ? `${us} µs` : `${(us / 1000).toFixed(us < 10_000 ? 2 : 1)} ms`
 }
 

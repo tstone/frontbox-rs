@@ -8,6 +8,8 @@ import { aroundReactionsUpdate, reactions, reactionsVersion } from '../../state/
 import { changedNothing, describeWork, effectSummary, rootKind, signature } from './describe'
 import WorkRow, { sameItems, type TreeControls } from './WorkRow'
 import TickLoopPanel from './TickLoopPanel'
+import TimelineView from './timeline/TimelineView'
+import OperationModal from './operation/OperationModal'
 import { CategoryIcon, type RowCategory } from './categories'
 import './ReactionsTab.css'
 
@@ -35,6 +37,42 @@ export default function ReactionsTab() {
   const [hiddenKinds, setHiddenKinds] = createSignal<string[]>([])
   const [hiddenPlayers, setHiddenPlayers] = createSignal<string[]>([])
   const [showUneventful, setShowUneventful] = createSignal(false)
+  // the timeline, or the list it started as, remembered for this viewer
+  const [mainView, setMainView] = createSignal<MainView>(storedMainView())
+  const chooseView = (view: MainView) => {
+    setMainView(view)
+    try {
+      localStorage.setItem(MAIN_VIEW_KEY, view)
+    } catch {
+      // storage can be blocked; the choice just isn't remembered
+    }
+  }
+
+  // the operation shown large, named in the URL (`#reactions/op/{root id}`) so it can be linked to and reloaded
+  const [opened, setOpened] = createSignal<ReactionNode | null>(null)
+  const openOperation = (node: ReactionNode) => {
+    const root = rootOf(node)
+    history.pushState(null, '', `${OPERATION_HASH}${root.work.id}`)
+    setOpened(root)
+  }
+  const closeOperation = () => {
+    setOpened(null)
+    if (location.hash.startsWith(OPERATION_HASH)) history.replaceState(null, '', '#reactions')
+  }
+  const followHash = () => {
+    if (!location.hash.startsWith(OPERATION_HASH)) return setOpened(null)
+    const node = reactions.get(Number(location.hash.slice(OPERATION_HASH.length)))
+    setOpened(node ? rootOf(node) : null)
+  }
+  followHash()
+  window.addEventListener('hashchange', followHash)
+  onCleanup(() => window.removeEventListener('hashchange', followHash))
+  // a link followed before the records arrived opens once they have
+  createEffect(
+    on(reactionsVersion, () => {
+      if (!opened() && location.hash.startsWith(OPERATION_HASH)) followHash()
+    }),
+  )
   const toggle = (list: string[], value: string, visible: boolean) =>
     visible ? list.filter((v) => v !== value) : [...list, value]
 
@@ -171,42 +209,56 @@ export default function ReactionsTab() {
   return (
     <div class="reactions-tab">
       <div class="reactions-main">
-        <TickLoopPanel />
-        <div
-          class="reactions-list pane"
-          ref={list}
-          onPointerMove={(e) => (pointer = { x: e.clientX, y: e.clientY })}
-          onPointerLeave={() => (pointer = null)}
-          onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
-        >
-          <div class="to-newest-bar">
-            <Show when={scrolled()}>
-              <button type="button" class="to-newest" onClick={() => list?.scrollTo({ top: 0 })}>
-                <ChevronUp size={14} />
-                Newest
-              </button>
+        <TickLoopPanel open={mainView() === 'list'} />
+        <Show when={mainView() === 'timeline'}>
+          <TimelineView rows={rows} onOpen={openOperation} />
+        </Show>
+        <Show when={mainView() === 'list'}>
+          <div
+            class="reactions-list pane"
+            ref={list}
+            onPointerMove={(e) => (pointer = { x: e.clientX, y: e.clientY })}
+            onPointerLeave={() => (pointer = null)}
+            onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
+          >
+            <div class="to-newest-bar">
+              <Show when={scrolled()}>
+                <button type="button" class="to-newest" onClick={() => list?.scrollTo({ top: 0 })}>
+                  <ChevronUp size={14} />
+                  Newest
+                </button>
+              </Show>
+            </div>
+            <Show
+              when={rows().length > 0}
+              fallback={
+                <p class="empty">
+                  {roots().length === 0
+                    ? 'Nothing has happened yet.'
+                    : shown().length === 0
+                      ? "Nothing has changed anything yet. Show what caused nothing to see what's happened."
+                      : 'Everything is filtered out.'}
+                </p>
+              }
+            >
+              <ol>
+                <For each={rows()}>{(row) => <RootRow row={row} rows={rows} requested={requested} controls={controls} />}</For>
+              </ol>
             </Show>
           </div>
-          <Show
-            when={rows().length > 0}
-            fallback={
-              <p class="empty">
-                {roots().length === 0
-                  ? 'Nothing has happened yet.'
-                  : shown().length === 0
-                    ? "Nothing has changed anything yet. Show what caused nothing to see what's happened."
-                    : 'Everything is filtered out.'}
-              </p>
-            }
-          >
-            <ol>
-              <For each={rows()}>{(row) => <RootRow row={row} rows={rows} requested={requested} controls={controls} />}</For>
-            </ol>
-          </Show>
-        </div>
+        </Show>
       </div>
+      <Show when={opened()}>{(root) => <OperationModal root={root()} onClose={closeOperation} />}</Show>
 
       <aside class="reactions-sidebar pane">
+        <div class="reactions-view-choice" role="group" aria-label="View">
+          <button type="button" classList={{ on: mainView() === 'timeline' }} onClick={() => chooseView('timeline')}>
+            Timeline
+          </button>
+          <button type="button" classList={{ on: mainView() === 'list' }} onClick={() => chooseView('list')}>
+            List
+          </button>
+        </div>
         <section class="game-status">
           <h3 class="pane-title">Game</h3>
           <Show when={machine.game} fallback={<p class="empty">No game in progress</p>}>
@@ -246,8 +298,22 @@ export default function ReactionsTab() {
   )
 }
 
+type MainView = 'timeline' | 'list'
+
+const MAIN_VIEW_KEY = 'frontbox.reactions.view'
+/** The start of a URL hash naming an operation to show, followed by its root's work id */
+const OPERATION_HASH = '#reactions/op/'
+
+function storedMainView(): MainView {
+  try {
+    return localStorage.getItem(MAIN_VIEW_KEY) === 'list' ? 'list' : 'timeline'
+  } catch {
+    return 'timeline'
+  }
+}
+
 /** Roots in a row that repeat one another (see `signature`), shown as one row */
-type RootRowData = {
+export type RootRowData = {
   /** The oldest, which the row is kept by */
   first: ReactionNode
   /** Oldest first. Replaced, not changed, when more join. */

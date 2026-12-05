@@ -26,6 +26,9 @@ use crate::tick_loop::{TickLoop, WorkOrigin};
 use crate::scene_render::{ResolvedPreviewTrack, PreviewMachine, render_clip, render_scene, shown_scene, with_assets};
 
 const LOG_CAPACITY: usize = 2500;
+/// Work whose root (`WorkRecord::root`) is kept, for the work it causes to find. A cause is handled soon before what it
+/// causes, so only the latest are needed.
+const WORK_ROOTS_KEPT: usize = 8192;
 /// Records of work the run loop handled, kept apart from the log. Ticks alone add one for each tick.
 const HANDLED_WORK_CAPACITY: usize = 5000;
 /// Records of work sent to clients (`Snapshot::work`). Mirrored in `web/src/state/reactions.ts`.
@@ -69,6 +72,8 @@ impl ConsoleHub {
         next_seq: 0,
         handled_work: VecDeque::new(),
         tick_loop: TickLoop::new(),
+        work_roots: HashMap::new(),
+        work_roots_order: VecDeque::new(),
         plane_images: Vec::new(),
         light_radius: DEFAULT_LIGHT_RADIUS,
         resources: Arc::default(),
@@ -628,7 +633,18 @@ impl ConsoleHub {
     let now_ms = state.started.elapsed().as_millis() as u64;
     let origin = state.tick_loop.work_handled(&work, now_ms);
     self.send_tick_loop_change(state);
-    if matches!(origin, WorkOrigin::Tick | WorkOrigin::TickNoChange) {
+    if origin == WorkOrigin::Tick {
+      return;
+    }
+    // work a tick caused is a root of its own, as ticks aren't sent
+    let root = match work.cause {
+      Some(cause) if origin == WorkOrigin::Other => {
+        state.work_roots.get(&cause).copied().unwrap_or(work.id)
+      }
+      _ => work.id,
+    };
+    state.remember_root(work.id, root);
+    if origin == WorkOrigin::TickNoChange {
       return;
     }
     let record = WorkRecord {
@@ -637,6 +653,7 @@ impl ConsoleHub {
       by: work.by,
       scheduled_by: work.scheduled_by,
       on_tick: origin == WorkOrigin::TickChange,
+      root,
       label: work.label,
       type_name: work.type_name,
       at_ms: state.started.elapsed().as_millis() as u64,
@@ -649,11 +666,15 @@ impl ConsoleHub {
     self.send_work(state, record);
   }
 
-  /// Sends the tick loop's shape, if its members have changed
+  /// Sends the tick loop's shape, if its members have changed. Not its series, which clients add to from `TickStats`.
   fn send_tick_loop_change(&self, state: &mut HubState) {
     let now_ms = state.started.elapsed().as_millis() as u64;
     if let Some(view) = state.tick_loop.take_change(now_ms) {
-      if let Some(message) = serialize(&ServerMessage::TickLoop(view.clone())) {
+      let sent = TickLoopView {
+        series: Vec::new(),
+        ..view.clone()
+      };
+      if let Some(message) = serialize(&ServerMessage::TickLoop(sent)) {
         let _ = self.tx.send(message);
       }
       state.snapshot.tick_loop = view;
@@ -1255,6 +1276,9 @@ struct HubState {
   handled_work: VecDeque<HandledWork>,
   /// Which systems do what on ticks, from every tick's record, the traces sent during it, and the work it caused
   tick_loop: TickLoop,
+  /// The root of recent work, by id (`WorkRecord::root`), and the order they were added in, to forget the oldest
+  work_roots: HashMap<u64, u64>,
+  work_roots_order: VecDeque<u64>,
   light_radius: f32,
   resources: Arc<Resources>,
   /// Image files for `snapshot.planes`, by the same index
@@ -1277,6 +1301,16 @@ struct HubState {
 }
 
 impl HubState {
+  fn remember_root(&mut self, work: u64, root: u64) {
+    if self.work_roots_order.len() >= WORK_ROOTS_KEPT
+      && let Some(oldest) = self.work_roots_order.pop_front()
+    {
+      self.work_roots.remove(&oldest);
+    }
+    self.work_roots_order.push_back(work);
+    self.work_roots.insert(work, root);
+  }
+
   /// Clears the snapshot's history (see `clear_history`) and every record of work the run loop handled, as of `at_ms`
   fn clear_history(&mut self, at_ms: u64) {
     clear_history(&mut self.snapshot, at_ms);
@@ -1560,6 +1594,63 @@ mod tests {
     assert!(state.snapshot.work.iter().all(|record| record.on_tick));
     drop(state);
     assert!(members(&hub).contains(&"None: re-set Phase, unchanged".to_string()));
+  }
+
+  #[test]
+  fn a_records_root_is_its_causes_root_or_itself() {
+    let hub = ConsoleHub::new();
+    hub.record_work(work(1, "SwitchStateChange", None));
+    hub.record_work(work(2, "EmitEvent", Some(1)));
+    hub.record_work(work(3, "EmitEvent", Some(2)));
+    tick(&hub, 10, 33);
+    hub.record_work(work(11, "EmitEvent", Some(10)));
+    hub.record_work(work(12, "EmitEvent", Some(11)));
+    // a cause that isn't known
+    hub.record_work(work(13, "EmitEvent", Some(99)));
+
+    let state = hub.state.lock().unwrap();
+    let roots: Vec<(u64, u64)> = state
+      .snapshot
+      .work
+      .iter()
+      .map(|record| (record.id, record.root))
+      .collect();
+    assert_eq!(
+      roots,
+      [(1, 1), (2, 1), (3, 1), (11, 11), (12, 11), (13, 13)]
+    );
+  }
+
+  #[test]
+  fn ticks_are_summed_up_in_spans_sent_with_the_stats_and_cleared_with_the_history() {
+    let hub = ConsoleHub::new();
+    let mut subscription = hub.subscribe().unwrap();
+    // ticks over a quarter of a second: spans from 0 ms and 100 ms close, and the one from 200 ms is still open
+    for id in 1..=8 {
+      hub.record_work(HandledWork {
+        loop_us: id * 33_000,
+        duration_us: id * 10,
+        queue_depth: id as usize,
+        ..work(id, "Tick", None)
+      });
+    }
+    sent(&mut subscription);
+    hub.flush_tick_stats();
+
+    let message = subscription.events.try_recv().unwrap();
+    let stats: serde_json::Value = serde_json::from_str(message.as_str()).unwrap();
+    let buckets = stats["buckets"].as_array().unwrap();
+    assert_eq!(buckets.len(), 2);
+    assert_eq!(buckets[0]["from_us"], 0);
+    assert_eq!(buckets[0]["ticks"], 3, "at 33, 66, and 99 ms");
+    assert_eq!(buckets[1]["from_us"], 100_000);
+    assert_eq!(buckets[1]["duration_max_us"], 60);
+    assert_eq!(buckets[1]["queue_depth_max"], 6);
+    assert_eq!(hub.state.lock().unwrap().snapshot.tick_loop.series.len(), 2);
+
+    hub.clear_history();
+    let state = hub.state.lock().unwrap();
+    assert!(state.snapshot.tick_loop.series.is_empty());
   }
 
   #[test]

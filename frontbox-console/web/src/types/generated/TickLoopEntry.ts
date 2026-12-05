@@ -4,8 +4,16 @@ import type { TickMember } from "./TickMember";
 /**
  * A change in the tick loop's members, or a stretch of ticks with none
  */
-export type TickLoopEntry = { "kind": "Changed", at_ms: number, joined: Array<TickMember>, left: Array<TickMember>, } | { "kind": "Steady", from_ms: number, 
+export type TickLoopEntry = { "kind": "Changed", at_ms: number, 
+/**
+ * When, in the run loop's time (as `WorkRecord::loop_us`)
+ */
+at_us: number, joined: Array<TickMember>, left: Array<TickMember>, } | { "kind": "Steady", from_ms: number, 
 /**
  * `None` for the stretch in progress
  */
-to_ms: number | null, ticks: number, duration_avg_us: number, duration_max_us: number, };
+to_ms: number | null, 
+/**
+ * The same span in the run loop's time (as `WorkRecord::loop_us`)
+ */
+from_us: number, to_us: number | null, ticks: number, duration_avg_us: number, duration_max_us: number, };

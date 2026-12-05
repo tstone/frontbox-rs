@@ -12,7 +12,7 @@ import type { DriverMode } from '../types/generated/DriverMode'
 import { receiveMetricBars, receiveMetricTotals } from './metricsQuery'
 import { BINARY_CLIP, BINARY_DISPLAY_FRAME, receiveDisplayFrame } from './displays'
 import { receiveSceneClip, receiveSceneClipFailed, receiveSceneRender } from './sceneRender'
-import { receiveReactionTrace, receiveWork, resetReactions } from './reactions'
+import { receiveReactionTrace, receiveTickBuckets, receiveWork, resetReactions } from './reactions'
 import { type Connection, connect, type ConnectionStatus } from './socket'
 
 /** How many trace records the log keeps. Mirrors the hub; LED color changes aren't logged. */
@@ -57,7 +57,7 @@ const [state, setState] = createStore<ConsoleState>({
   clear_on_game_start: true,
   macros: { playing: null, queued: [], stopped: null },
   log: [],
-  tick_loop: { members: [], history: [], stats: { ticks_per_second: 0, duration_avg_us: 0, duration_max_us: 0, queue_depth_avg: 0, member_rates: [], stretch: null } },
+  tick_loop: { members: [], history: [], stats: { ticks_per_second: 0, duration_avg_us: 0, duration_max_us: 0, queue_depth_avg: 0, member_rates: [], stretch: null, buckets: [] }, series: [] },
   firing: {},
 })
 
@@ -92,7 +92,7 @@ function handleMessage(message: ServerMessage) {
     case 'Init': {
       const { hardware, systems, states, slots, switches, drivers, driver_modes, game, planes, displays, led_colors, configs, macros, log, work, tick_loop } =
         message
-      resetReactions(work, log)
+      resetReactions(work, log, tick_loop.series)
       // Hardware rarely changes between snapshots (they also arrive on every game start and end, and when a client
       // falls behind), so reconcile it and the LED colors into what's already there instead of replacing them, which
       // would rebuild everything that reads them.
@@ -100,7 +100,7 @@ function handleMessage(message: ServerMessage) {
         setState('hardware', reconcile(hardware))
         setState('led_colors', reconcile(led_colors))
         setState('configs', reconcile(configs))
-        setState({ systems, states, slots, switches, drivers, driver_modes, game, planes, displays, macros, log, tick_loop })
+        setState({ systems, states, slots, switches, drivers, driver_modes, game, planes, displays, macros, log, tick_loop: { ...tick_loop, series: [] } })
       })
       break
     }
@@ -121,7 +121,10 @@ function handleMessage(message: ServerMessage) {
       break
     }
     case 'TickStats': {
-      const { type: _, ...stats } = message
+      const { type: _, buckets, ...rest } = message
+      // the series is kept in `reactions`, as plain data
+      receiveTickBuckets(buckets)
+      const stats = { ...rest, buckets: [] }
       setState(
         produce((s) => {
           s.tick_loop.stats = stats

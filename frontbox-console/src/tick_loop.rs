@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use frontbox_core::prelude::app_tracer::{HandledWork, TraceEvent};
 
 use crate::macros::short_name;
-use crate::protocol::{Snapshot, TickLoopEntry, TickLoopView, TickMember, TickStats};
+use crate::protocol::{Snapshot, TickBucket, TickLoopEntry, TickLoopView, TickMember, TickStats};
 
 /// `HandledWork::label` for a tick
 pub(crate) const TICK_LABEL: &str = "Tick";
@@ -28,6 +28,10 @@ const HISTORY_KEPT: usize = 40;
 const RECENT_TICKS_KEPT: usize = 256;
 /// Work whose traces arrived before its record, by id
 const WAITING_KEPT: usize = 512;
+/// How much of the run loop's time each `TickBucket` sums up
+pub(crate) const TICK_BUCKET_US: u64 = 100_000;
+/// Buckets kept: five minutes of them
+const BUCKETS_KEPT: usize = 3000;
 
 /// Follows every tick's record, the traces sent during it, and the work it caused, and keeps the members of the loop:
 /// each a system and something it does on ticks. A member joins when first seen and leaves once it hasn't been seen
@@ -52,6 +56,12 @@ pub(crate) struct TickLoop {
   joined: Vec<TickMember>,
   left: Vec<TickMember>,
   ticks_since_stats: usize,
+  /// Closed buckets of ticks, oldest first
+  series: VecDeque<TickBucket>,
+  /// The bucket ticks are being added to
+  bucket: Option<BucketTotals>,
+  /// Buckets closed since the last `take_stats`
+  new_buckets: Vec<TickBucket>,
 }
 
 impl TickLoop {
@@ -69,6 +79,9 @@ impl TickLoop {
       joined: Vec::new(),
       left: Vec::new(),
       ticks_since_stats: 0,
+      series: VecDeque::new(),
+      bucket: None,
+      new_buckets: Vec::new(),
     }
   }
 
@@ -155,10 +168,11 @@ impl TickLoop {
     } else {
       let stretch = std::mem::replace(&mut self.stretch, Stretch::starting(now_us, now_ms));
       if stretch.ticks > 0 {
-        self.push_history(stretch.entry(Some(now_ms)));
+        self.push_history(stretch.entry(Some((now_ms, now_us))));
       }
       self.push_history(TickLoopEntry::Changed {
         at_ms: now_ms,
+        at_us: now_us,
         joined,
         left,
       });
@@ -172,7 +186,10 @@ impl TickLoop {
       return None;
     }
     self.ticks_since_stats = 0;
-    Some(self.stats())
+    Some(TickStats {
+      buckets: std::mem::take(&mut self.new_buckets),
+      ..self.stats()
+    })
   }
 
   /// The loop as it is now: its members, rates, and the history of changes, newest first
@@ -186,12 +203,15 @@ impl TickLoop {
         .collect(),
       history: self.history.iter().rev().cloned().collect(),
       stats,
+      series: self.series.iter().cloned().collect(),
     }
   }
 
   /// Forgets the history of changes, keeping the members and starting a new stretch
   pub fn clear_history(&mut self, now_ms: u64) {
     self.history.clear();
+    self.series.clear();
+    self.new_buckets.clear();
     self.stretch = Stretch::starting(self.now_us(), now_ms);
   }
 
@@ -206,6 +226,7 @@ impl TickLoop {
     }
     self.stretch.add(work.duration_us);
     self.ticks_since_stats += 1;
+    self.add_to_bucket(work);
     self.samples.push_back(TickSample {
       loop_us: work.loop_us,
       duration_us: work.duration_us,
@@ -289,6 +310,7 @@ impl TickLoop {
         .map(|member| (member.id, member.per_second(now_us)))
         .collect(),
       stretch: (self.stretch.ticks > 0).then(|| self.stretch.entry(None)),
+      buckets: Vec::new(),
     }
   }
 
@@ -306,6 +328,32 @@ impl TickLoop {
 
   fn now_us(&self) -> u64 {
     self.latest.map_or(0, |(_, at_us)| at_us)
+  }
+
+  /// Adds a tick to the bucket for its span of time, closing the one before when it's in a later span
+  fn add_to_bucket(&mut self, work: &HandledWork) {
+    let from_us = work.loop_us - work.loop_us % TICK_BUCKET_US;
+    if self
+      .bucket
+      .as_ref()
+      .is_some_and(|bucket| bucket.from_us != from_us)
+      && let Some(closed) = self.bucket.take()
+    {
+      let closed = closed.bucket();
+      if self.series.len() >= BUCKETS_KEPT {
+        self.series.pop_front();
+      }
+      self.series.push_back(closed.clone());
+      self.new_buckets.push(closed);
+    }
+    let bucket = self.bucket.get_or_insert(BucketTotals {
+      from_us,
+      ..BucketTotals::default()
+    });
+    bucket.ticks += 1;
+    bucket.duration_total_us += work.duration_us;
+    bucket.duration_max_us = bucket.duration_max_us.max(work.duration_us);
+    bucket.queue_depth_max = bucket.queue_depth_max.max(work.queue_depth);
   }
 
   fn push_history(&mut self, entry: TickLoopEntry) {
@@ -444,13 +492,38 @@ impl Stretch {
     self.duration_max_us = self.duration_max_us.max(duration_us);
   }
 
-  fn entry(&self, to_ms: Option<u64>) -> TickLoopEntry {
+  /// As an entry, ending at `to` (the console's time, and the run loop's), or still going
+  fn entry(&self, to: Option<(u64, u64)>) -> TickLoopEntry {
     TickLoopEntry::Steady {
       from_ms: self.from_ms,
-      to_ms,
+      to_ms: to.map(|(ms, _)| ms),
+      from_us: self.from_us.unwrap_or(0),
+      to_us: to.map(|(_, us)| us),
       ticks: self.ticks,
       duration_avg_us: (self.duration_total_us / self.ticks.max(1)) as u32,
       duration_max_us: self.duration_max_us as u32,
+    }
+  }
+}
+
+/// The ticks added to a bucket so far
+#[derive(Default)]
+struct BucketTotals {
+  from_us: u64,
+  ticks: u32,
+  duration_total_us: u64,
+  duration_max_us: u64,
+  queue_depth_max: usize,
+}
+
+impl BucketTotals {
+  fn bucket(&self) -> TickBucket {
+    TickBucket {
+      from_us: self.from_us,
+      ticks: self.ticks,
+      duration_avg_us: (self.duration_total_us / u64::from(self.ticks.max(1))) as u32,
+      duration_max_us: self.duration_max_us as u32,
+      queue_depth_max: self.queue_depth_max as u32,
     }
   }
 }

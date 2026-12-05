@@ -12,6 +12,8 @@ export type ReactionNode = {
   traces: TraceRecord[]
   /** Goes up whenever a trace or work is added anywhere under it, so what's worked out from it can be cached */
   revision: number
+  /** For a root, how much work is under it, at any depth (see `WorkRecord::root`) */
+  descendants: number
 }
 
 /**
@@ -47,13 +49,17 @@ export class ReactionIndex {
 
   addWork(work: WorkRecord): ReactionNode {
     const parent = work.cause === null ? null : (this.nodes.get(work.cause) ?? null)
-    const node: ReactionNode = { work, parent, children: [], traces: this.waiting.get(work.id) ?? [], revision: 0 }
+    const node: ReactionNode = { work, parent, children: [], traces: this.waiting.get(work.id) ?? [], revision: 0, descendants: 0 }
     this.waiting.delete(work.id)
     this.nodes.set(work.id, node)
     if (parent) {
       parent.children.push(node)
       changed(parent)
     } else this.roots.push(node)
+    if (work.root !== work.id) {
+      const root = this.nodes.get(work.root)
+      if (root) root.descendants += 1
+    }
     this.trim()
     return node
   }

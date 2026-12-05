@@ -1,0 +1,223 @@
+.operation-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.45);
+}
+
+.operation-modal {
+  display: flex;
+  flex-direction: column;
+  width: 92vw;
+  height: 90vh;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: 0 12px 48px rgb(0 0 0 / 0.4);
+}
+
+.operation-modal header {
+  position: relative;
+  padding: 0.75rem 3rem 0.5rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.operation-title {
+  font-size: 1rem;
+}
+
+.operation-title .system-link {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.operation-title .muted,
+.operation-facts {
+  color: var(--muted);
+}
+
+.operation-facts {
+  margin-top: 0.125rem;
+  font-size: 0.8125rem;
+}
+
+.operation-close {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.75rem;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 1.5rem;
+  cursor: pointer;
+}
+
+.operation-views {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.operation-views button {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.operation-views button.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.operation-views button:disabled {
+  border-style: dashed;
+  color: var(--muted);
+  cursor: default;
+}
+
+.operation-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.operation-tree {
+  margin: 0;
+  padding: 0.5rem 0;
+  list-style: none;
+}
+
+/* ---- flow ---- */
+
+.flow-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22rem;
+  height: 100%;
+}
+
+.flow-graph {
+  overflow: auto;
+}
+
+.flow-edge {
+  fill: none;
+  stroke: var(--muted);
+  stroke-opacity: 0.6;
+}
+
+.flow-node {
+  cursor: pointer;
+}
+
+.flow-node rect:first-child {
+  fill: var(--surface);
+  stroke: var(--border);
+}
+
+.flow-node.trace rect:first-child {
+  stroke-dasharray: 3 2;
+}
+
+.flow-node.selected rect:first-child,
+.flow-node:hover rect:first-child {
+  stroke: var(--accent);
+}
+
+.flow-node text {
+  font-size: 12px;
+  fill: var(--text);
+}
+
+.flow-node text.who {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.flow-detail {
+  padding: 0.75rem 1rem;
+  overflow: auto;
+  border-left: 1px solid var(--border);
+  font-size: 0.8125rem;
+}
+
+.flow-detail h4 {
+  margin: 0 0 0.5rem;
+}
+
+.flow-detail dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0 0 0.75rem;
+}
+
+.flow-detail dt {
+  color: var(--muted);
+}
+
+.flow-detail dd {
+  margin: 0;
+}
+
+.flow-detail .system-link {
+  color: var(--accent);
+}
+
+/* ---- waterfall ---- */
+
+.waterfall-view {
+  padding: 0.5rem 0.75rem;
+}
+
+.waterfall-options {
+  display: flex;
+  gap: 1rem;
+  margin-bottom: 0.25rem;
+  font-size: 0.8125rem;
+}
+
+.waterfall-options .note {
+  color: var(--muted);
+}
+
+.waterfall-label {
+  font-size: 12px;
+  fill: var(--text);
+}
+
+.waterfall-label .who {
+  fill: var(--muted);
+}
+
+.waterfall-axis {
+  font-size: 11px;
+  fill: var(--muted);
+  text-anchor: middle;
+}
+
+.waterfall-grid {
+  stroke: var(--border);
+}
+
+.waterfall-gap {
+  fill: none;
+  stroke: var(--muted);
+}
+
+.waterfall-wait {
+  fill: none;
+  stroke: var(--muted);
+  stroke-dasharray: 2 2;
+}
+
+.waterfall-trace {
+  stroke-width: 2;
+}
