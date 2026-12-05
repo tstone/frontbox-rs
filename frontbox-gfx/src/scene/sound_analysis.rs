@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
-use crate::scene::external_envelope::{Decoded, slewed};
-use crate::scene::{Analysis, DetectedTempo, EnvelopeContent, OCTAVES, SoundBands};
+use crate::scene::external_envelope::Decoded;
+use crate::scene::{Analysis, DetectedTempo, Dynamics, EnvelopeContent, OCTAVES, SoundBands};
 
 /// A sound analyzed ahead of time, so what follows it doesn't have to decode it: kept in a file beside a music track,
 /// which can take seconds to decode. It has the sound's loudness and the loudness of each of its octaves, which any
@@ -50,10 +50,10 @@ impl SoundAnalysis {
     }
   }
 
-  /// The sound analyzed by `analysis` and slewed by `attack` and `release`, ready to sample at any moment, as an
+  /// The sound analyzed by `analysis` and shaped by `dynamics`, ready to sample at any moment, as an
   /// envelope following it does. Each is worked out the first time it's asked for, which is quick, and kept.
-  pub fn followed(&self, analysis: Analysis, attack: f32, release: f32) -> Arc<FollowedCurve> {
-    let key = (analysis, attack.to_bits(), release.to_bits());
+  pub fn followed(&self, analysis: Analysis, dynamics: Dynamics) -> Arc<FollowedCurve> {
+    let key = (analysis, dynamics.bits());
     let mut kept = self.followed.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     kept
       .entry(key)
@@ -61,7 +61,7 @@ impl SoundAnalysis {
         let curve = self.curve(analysis);
         Arc::new(FollowedCurve {
           rate: curve.rate(),
-          values: slewed(&curve, attack, release).into(),
+          values: dynamics.shaped(&curve).into(),
         })
       })
       .clone()
@@ -194,7 +194,7 @@ impl FollowedCurve {
 /// The curves a [`SoundAnalysis`] has worked out for following it, by analysis, attack, and release. Kept with it as
 /// they're asked for, so they aren't part of what it is: a clone starts without them, and any two are the same.
 #[derive(Default)]
-struct FollowedCurves(Mutex<HashMap<(Analysis, u32, u32), Arc<FollowedCurve>>>);
+struct FollowedCurves(Mutex<HashMap<(Analysis, [u32; 4]), Arc<FollowedCurve>>>);
 
 impl Clone for FollowedCurves {
   fn clone(&self) -> Self {

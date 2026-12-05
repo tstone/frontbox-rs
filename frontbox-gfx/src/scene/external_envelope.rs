@@ -33,6 +33,16 @@ pub struct ExternalEnvelope {
   #[serde(default, skip_serializing_if = "is_zero")]
   #[cfg_attr(feature = "ts", ts(as = "Option<f32>", optional))]
   pub release: f32,
+  /// How high the curve has to be, from 0 to 1 of its peak, to come through as it is. Below it, the curve is pushed down
+  /// by `ratio`, as a gate or expander does, so the quiet between hits is ignored. 0 lets everything through.
+  #[serde(default, skip_serializing_if = "is_zero")]
+  #[cfg_attr(feature = "ts", ts(as = "Option<f32>", optional))]
+  pub threshold: f32,
+  /// How steeply the curve falls below `threshold`: at 2, a value half the threshold comes through at a quarter of it,
+  /// and at 4, at a sixteenth. 1 doesn't push it down at all. None is a gate, shutting everything below the threshold.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[cfg_attr(feature = "ts", ts(optional))]
+  pub ratio: Option<f32>,
 }
 
 impl ExternalEnvelope {
@@ -42,6 +52,30 @@ impl ExternalEnvelope {
       spread,
       attack: 0.0,
       release: 0.0,
+      threshold: 0.0,
+      ratio: None,
+    }
+  }
+
+  /// Gates the curve below `threshold`, from 0 to 1 of its peak: shut, unless a `ratio` slopes it
+  pub fn threshold(mut self, threshold: f32) -> Self {
+    self.threshold = threshold;
+    self
+  }
+
+  /// Slopes the gate at `threshold` rather than shutting it: the curve below it falls `ratio` times as steeply
+  pub fn ratio(mut self, ratio: f32) -> Self {
+    self.ratio = Some(ratio);
+    self
+  }
+
+  /// How its curve is gated and slewed
+  pub fn dynamics(&self) -> Dynamics {
+    Dynamics {
+      attack: self.attack,
+      release: self.release,
+      threshold: self.threshold,
+      ratio: self.ratio.unwrap_or(f32::INFINITY),
     }
   }
 
@@ -55,12 +89,11 @@ impl ExternalEnvelope {
     self
   }
 
-  /// What it follows and how it's slewed, which is what [`Assets`](crate::scene::Assets) prepares it by
+  /// What it follows and how it's gated and slewed, which is what [`Assets`](crate::scene::Assets) prepares it by
   pub fn key(&self) -> EnvelopeKey {
     EnvelopeKey {
       source: self.source.clone(),
-      attack: self.attack.to_bits(),
-      release: self.release.to_bits(),
+      dynamics: self.dynamics().bits(),
     }
   }
 
@@ -70,7 +103,7 @@ impl ExternalEnvelope {
       // the music isn't known until it plays, so it's followed from what's heard rather than prepared with the scene
       EnvelopeSource::Music { analysis } => env
         .music
-        .map_or(0.0, |music| music.envelope(*analysis, self.attack, self.release)),
+        .map_or(0.0, |music| music.envelope(*analysis, self.dynamics())),
       EnvelopeSource::Sound { .. } => match env.assets.envelope(&self.key()) {
         Some(prepared) => prepared.height(env),
         None => return T::default(),
@@ -188,26 +221,22 @@ impl Band {
   }
 }
 
-/// An [`ExternalEnvelope`]'s source and slew: what a scene's assets prepare it by, and what
+/// An [`ExternalEnvelope`]'s source and dynamics: what a scene's assets prepare it by, and what
 /// [`Inputs::envelopes`](crate::scene::Inputs::envelopes) lists
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EnvelopeKey {
   pub source: EnvelopeSource,
-  /// As bits, so keys can be compared and hashed
-  attack: u32,
-  release: u32,
+  /// As bits ([`Dynamics::bits`]), so keys can be compared and hashed
+  dynamics: [u32; 4],
 }
 
 impl EnvelopeKey {
-  pub fn attack(&self) -> f32 {
-    f32::from_bits(self.attack)
+  pub fn dynamics(&self) -> Dynamics {
+    Dynamics::from_bits(self.dynamics)
   }
 
-  pub fn release(&self) -> f32 {
-    f32::from_bits(self.release)
-  }
-
-  /// Errors for an attack or release that isn't 0 or more seconds, or a band that isn't a range of frequencies
+  /// Errors for an attack or release that isn't 0 or more seconds, a threshold that isn't from 0 to 1 or a ratio under
+  /// 1, or a band that isn't a range of frequencies
   pub fn check(&self) -> Result<(), SceneError> {
     let sound = self.source.followed();
     if let Analysis::Band(band) = self.source.analysis()
@@ -215,11 +244,82 @@ impl EnvelopeKey {
     {
       return Err(SceneError::NoBand { sound });
     }
+    let dynamics = self.dynamics();
     let seconds = |slew: f32| slew.is_finite() && slew >= 0.0;
-    if seconds(self.attack()) && seconds(self.release()) {
-      return Ok(());
+    if !(seconds(dynamics.attack) && seconds(dynamics.release)) {
+      return Err(SceneError::NegativeSlew { sound });
     }
-    Err(SceneError::NegativeSlew { sound })
+    if !((0.0..=1.0).contains(&dynamics.threshold) && dynamics.ratio >= 1.0) {
+      return Err(SceneError::NoGate { sound });
+    }
+    Ok(())
+  }
+}
+
+/// How an [`ExternalEnvelope`] shapes the curve it follows: gated below `threshold` by `ratio`, then slewed by `attack`
+/// and `release`. Gating first, as a gate's own attack and release do, lets the release carry the value down to 0 once
+/// the content falls under the threshold, rather than cutting its fall short there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Dynamics {
+  /// Seconds the curve takes to rise from 0 to its peak, at the fastest
+  pub attack: f32,
+  /// Seconds the curve takes to fall from its peak to 0, at the fastest
+  pub release: f32,
+  /// From 0 to 1 of the curve's peak: what's at or above it comes through as it is
+  pub threshold: f32,
+  /// How many times as steeply the curve falls below `threshold`: 1 for not at all, infinite for a gate
+  pub ratio: f32,
+}
+
+impl Dynamics {
+  /// Slewed by `attack` and `release`, with no gate
+  pub fn slew(attack: f32, release: f32) -> Self {
+    Self {
+      attack,
+      release,
+      threshold: 0.0,
+      ratio: 1.0,
+    }
+  }
+
+  /// `value`, from 0 to 1, as the gate lets it through: as it is at or above the threshold, and below it pushed down as
+  /// `threshold × (value / threshold)^ratio`, which meets the curve as it is at the threshold
+  pub fn gated(&self, value: f32) -> f32 {
+    if value >= self.threshold || self.threshold <= 0.0 {
+      return value;
+    }
+    self.threshold * (value / self.threshold).powf(self.ratio)
+  }
+
+  /// `content`'s values gated, then slewed from 0 before the first
+  pub(crate) fn shaped(&self, content: &EnvelopeContent) -> Vec<f32> {
+    let (rise, fall) = (
+      most_per_value(content.rate, self.attack),
+      most_per_value(content.rate, self.release),
+    );
+    let mut at = 0.0f32;
+    content
+      .values
+      .iter()
+      .map(|value| {
+        at = self.gated(*value).clamp(at - fall, at + rise);
+        at
+      })
+      .collect()
+  }
+
+  pub(crate) fn bits(&self) -> [u32; 4] {
+    [self.attack, self.release, self.threshold, self.ratio].map(f32::to_bits)
+  }
+
+  fn from_bits(bits: [u32; 4]) -> Self {
+    let [attack, release, threshold, ratio] = bits.map(f32::from_bits);
+    Self {
+      attack,
+      release,
+      threshold,
+      ratio,
+    }
   }
 }
 
@@ -361,21 +461,6 @@ pub(crate) fn scaled_to_peak(mut values: Vec<f32>) -> Vec<f32> {
   values
 }
 
-/// `content`'s values slewed: each rising no faster than `attack` and falling no faster than `release` allow, from 0
-/// before the first
-pub(crate) fn slewed(content: &EnvelopeContent, attack: f32, release: f32) -> Vec<f32> {
-  let (rise, fall) = (most_per_value(content.rate, attack), most_per_value(content.rate, release));
-  let mut at = 0.0f32;
-  content
-    .values
-    .iter()
-    .map(|value| {
-      at = value.clamp(at - fall, at + rise);
-      at
-    })
-    .collect()
-}
-
 /// The most a slew of `seconds` from 0 to 1 lets a curve move from one value to the next, at `rate` values a second. A
 /// slew that isn't more than 0, including one that fails [`EnvelopeKey::check`], is none.
 fn most_per_value(rate: f32, seconds: f32) -> f32 {
@@ -409,8 +494,9 @@ pub struct PreparedEnvelope {
 }
 
 impl PreparedEnvelope {
-  pub fn new(content: &EnvelopeContent, placement: Placement, attack: f32, release: f32) -> Self {
-    let mut values = slewed(content, attack, release);
+  pub fn new(content: &EnvelopeContent, placement: Placement, dynamics: Dynamics) -> Self {
+    let release = dynamics.release;
+    let mut values = dynamics.shaped(content);
     let fall = most_per_value(content.rate, release);
     let mut at = values.last().copied().unwrap_or(0.0);
     while at > 0.0 {
@@ -559,7 +645,7 @@ mod tests {
 
   #[test]
   fn without_slew_it_follows_the_content_between_its_values() {
-    let prepared = PreparedEnvelope::new(&content(&[0.0, 1.0, 0.5]), AT_ONCE, 0.0, 0.0);
+    let prepared = PreparedEnvelope::new(&content(&[0.0, 1.0, 0.5]), AT_ONCE, Dynamics::slew(0.0, 0.0));
     assert_eq!(
       heights(&prepared, forever(10.0), &[0.0, 0.05, 0.1, 0.2, 0.3, 1.0]),
       [0.0, 0.5, 1.0, 0.5, 0.0, 0.0]
@@ -569,7 +655,7 @@ mod tests {
   #[test]
   fn attack_and_release_limit_how_fast_it_moves() {
     // rising 0.5 and falling 0.25 at most each tenth of a second
-    let prepared = PreparedEnvelope::new(&content(&[1.0, 1.0, 1.0, 0.0]), AT_ONCE, 0.2, 0.4);
+    let prepared = PreparedEnvelope::new(&content(&[1.0, 1.0, 1.0, 0.0]), AT_ONCE, Dynamics::slew(0.2, 0.4));
     assert_eq!(
       heights(
         &prepared,
@@ -588,7 +674,7 @@ mod tests {
       skip: 0.1,
       end: None,
     };
-    let prepared = PreparedEnvelope::new(&content(&[0.0, 1.0, 0.5]), placement, 0.0, 0.0);
+    let prepared = PreparedEnvelope::new(&content(&[0.0, 1.0, 0.5]), placement, Dynamics::slew(0.0, 0.0));
     assert_eq!(
       heights(&prepared, forever(10.0), &[0.4, 0.5, 0.6, 0.7]),
       [0.0, 1.0, 0.5, 0.0]
@@ -602,18 +688,18 @@ mod tests {
       end: Some(0.5),
       ..AT_ONCE
     };
-    let released = PreparedEnvelope::new(&held, cut, 0.0, 0.4);
+    let released = PreparedEnvelope::new(&held, cut, Dynamics::slew(0.0, 0.4));
     assert_eq!(
       heights(&released, forever(10.0), &[0.4, 0.5, 0.7, 0.9, 1.0]),
       [1.0, 1.0, 0.5, 0.0, 0.0]
     );
-    let sudden = PreparedEnvelope::new(&held, cut, 0.0, 0.0);
+    let sudden = PreparedEnvelope::new(&held, cut, Dynamics::slew(0.0, 0.0));
     assert_eq!(heights(&sudden, forever(10.0), &[0.4, 0.5]), [1.0, 0.0]);
   }
 
   #[test]
   fn each_cycle_plays_it_again() {
-    let prepared = PreparedEnvelope::new(&content(&[1.0, 0.0]), AT_ONCE, 0.0, 0.0);
+    let prepared = PreparedEnvelope::new(&content(&[1.0, 0.0]), AT_ONCE, Dynamics::slew(0.0, 0.0));
     assert_eq!(
       heights(&prepared, forever(1.0), &[0.0, 0.5, 1.0, 1.5, 7.0]),
       [1.0, 0.0, 1.0, 0.0, 1.0]
@@ -630,7 +716,7 @@ mod tests {
   fn where_cycles_overlap_it_follows_the_higher() {
     // half a second of sound, a cycle every fifth of a second: each new play starts low, under the last one's peak
     let swell = content(&[0.2, 0.6, 1.0, 1.0, 0.0]);
-    let prepared = PreparedEnvelope::new(&swell, AT_ONCE, 0.0, 0.0);
+    let prepared = PreparedEnvelope::new(&swell, AT_ONCE, Dynamics::slew(0.0, 0.0));
     assert_eq!(
       heights(&prepared, forever(0.2), &[0.1, 0.2, 0.3]),
       [0.6, 1.0, 1.0]
@@ -665,7 +751,7 @@ mod tests {
     let mut assets = Assets::new();
     assets.insert_envelope(
       envelope.key(),
-      PreparedEnvelope::new(&content(&[0.5]), AT_ONCE, 0.0, 0.0),
+      PreparedEnvelope::new(&content(&[0.5]), AT_ONCE, Dynamics::slew(0.0, 0.0)),
     );
     let variables = Variables::new();
     let timing = Some(forever(1.0));
@@ -702,10 +788,53 @@ mod tests {
   }
 
   #[test]
+  fn a_threshold_outside_the_curve_or_a_ratio_under_one_fails_the_check() {
+    let envelope = ExternalEnvelope::new(EnvelopeSource::sound("hits"), Spread::Float(0.0, 1.0));
+    assert!(envelope.clone().threshold(0.3).ratio(4.0).key().check().is_ok());
+    assert_eq!(
+      envelope.clone().threshold(1.5).key().check(),
+      Err(SceneError::NoGate {
+        sound: "hits".into()
+      })
+    );
+    assert!(envelope.clone().threshold(f32::NAN).key().check().is_err());
+    assert!(envelope.threshold(0.3).ratio(0.5).key().check().is_err());
+  }
+
+  #[test]
+  fn a_gate_shuts_below_its_threshold_and_a_ratio_slopes_it() {
+    let gate = ExternalEnvelope::new(EnvelopeSource::sound("hits"), Spread::Float(0.0, 1.0))
+      .threshold(0.5)
+      .dynamics();
+    assert_eq!([gate.gated(0.49), gate.gated(0.5), gate.gated(0.8)], [0.0, 0.5, 0.8]);
+    let sloped = Dynamics { ratio: 2.0, ..gate };
+    assert_eq!(sloped.gated(0.25), 0.125, "half the threshold comes through at a quarter of it");
+    assert_eq!(sloped.gated(0.5), 0.5, "it meets the curve at the threshold");
+    assert_eq!(Dynamics::slew(0.0, 0.0).gated(0.1), 0.1, "no threshold lets everything through");
+  }
+
+  #[test]
+  fn a_gated_curve_releases_down_to_nothing_rather_than_stopping_at_the_threshold() {
+    // loud, then quiet under the threshold: the release carries it down from the loud value
+    let dynamics = Dynamics {
+      threshold: 0.5,
+      ratio: f32::INFINITY,
+      ..Dynamics::slew(0.0, 0.4)
+    };
+    let prepared = PreparedEnvelope::new(&content(&[1.0, 0.3, 0.3, 0.3, 0.3, 0.3]), AT_ONCE, dynamics);
+    assert_eq!(
+      heights(&prepared, forever(10.0), &[0.0, 0.1, 0.2, 0.3, 0.4, 0.5]),
+      [1.0, 0.75, 0.5, 0.25, 0.0, 0.0]
+    );
+  }
+
+  #[test]
   fn it_round_trips_through_ron_with_defaults_left_out() {
     let plain = ExternalEnvelope::new(EnvelopeSource::sound("hits"), Spread::Float(0.0, 1.0));
     let slewed = plain.clone().attack(0.01).release(0.2);
-    for envelope in [plain, slewed] {
+    let gated = plain.clone().threshold(0.25);
+    let sloped = plain.clone().threshold(0.25).ratio(3.0);
+    for envelope in [plain, slewed, gated, sloped] {
       let prop = Prop::<f32>::ExternalEnvelope(envelope.clone());
       let written = file::save(&prop).unwrap();
       let Prop::ExternalEnvelope(read) = file::load::<Prop<f32>>(&written).unwrap() else {
@@ -718,6 +847,8 @@ mod tests {
         envelope.attack != 0.0,
         "{written}"
       );
+      assert_eq!(written.contains("threshold"), envelope.threshold != 0.0, "{written}");
+      assert_eq!(written.contains("ratio"), envelope.ratio.is_some(), "{written}");
     }
   }
 

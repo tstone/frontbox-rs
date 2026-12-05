@@ -1,7 +1,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::scene::{Analysis, SoundAnalysis};
+use crate::scene::{Analysis, Dynamics, SoundAnalysis};
 
 /// Where the music playing is, for what keeps time with it, such as a [`Modulator`](crate::scene::Modulator) synced
 /// to its beats, or an [`ExternalEnvelope`](crate::scene::ExternalEnvelope) following the music
@@ -28,14 +28,14 @@ impl MusicTime {
     Some((self.position - self.first_beat) * bpm / 60.0)
   }
 
-  /// How loud the music is by `analysis`, slewed by `attack` and `release`: each track heard, as loud as its fade has it,
+  /// How loud the music is by `analysis`, gated and slewed by `dynamics`: each track heard, as loud as its fade has it,
   /// added together, from 0 to 1. A track without an analysis adds nothing.
-  pub fn envelope(&self, analysis: Analysis, attack: f32, release: f32) -> f32 {
+  pub fn envelope(&self, analysis: Analysis, dynamics: Dynamics) -> f32 {
     self
       .heard
       .iter()
       .filter_map(|heard| {
-        let followed = heard.analysis.as_ref()?.followed(analysis, attack, release);
+        let followed = heard.analysis.as_ref()?.followed(analysis, dynamics);
         Some(followed.at(heard.position) * heard.volume)
       })
       .sum::<f32>()
@@ -105,7 +105,7 @@ mod tests {
 
   #[test]
   fn without_music_heard_an_envelope_is_silent() {
-    assert_eq!(at(1.0, None).envelope(Analysis::Rms, 0.0, 0.0), 0.0);
+    assert_eq!(at(1.0, None).envelope(Analysis::Rms, Dynamics::slew(0.0, 0.0)), 0.0);
   }
 
   /// Two seconds of a tone that's silent for the first and full for the second, analyzed
@@ -136,7 +136,7 @@ mod tests {
       volume,
       analysis: Some(analysis.clone()),
     };
-    let loudness = |music: &MusicTime| music.envelope(Analysis::Rms, 0.0, 0.0);
+    let loudness = |music: &MusicTime| music.envelope(Analysis::Rms, Dynamics::slew(0.0, 0.0));
     assert!(loudness(&hearing(vec![track(0.5, 1.0)])) < 0.01, "silent there");
     assert!(loudness(&hearing(vec![track(1.5, 1.0)])) > 0.95, "loud there");
     let halfway = loudness(&hearing(vec![track(1.5, 0.5)]));
@@ -162,7 +162,7 @@ mod tests {
       analysis: Some(analysis),
     }]);
     // 50ms into the loud second, with an attack of half a second, it's only a tenth of the way up
-    let rising = just_loud.envelope(Analysis::Rms, 0.5, 0.0);
+    let rising = just_loud.envelope(Analysis::Rms, Dynamics::slew(0.5, 0.0));
     assert!(rising > 0.05 && rising < 0.2, "{rising}");
   }
 }

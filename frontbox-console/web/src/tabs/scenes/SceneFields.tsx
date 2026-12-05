@@ -26,9 +26,10 @@ import type { SweepEnds } from '../../types/generated/SweepEnds'
 import type { Value } from '../../types/generated/Value'
 import type { VisitResponse } from '../../types/generated/VisitResponse'
 import CurvePicker, { CurveGraph } from './CurvePicker'
+import EnvelopeGraphs from './EnvelopeGraphs'
 import { curveHeight, curveText, PLAIN_CURVES } from './curves'
 import NumberBox from './NumberBox'
-import { field, followedRegion, freshVariableName, fullSpread, HUE, isOpen, item, layerLabel, newPick, newSweep, newVisit, sweepPaths, withLayerNamed, withNewPath, poolOf, removed, SLEW, soundLabel, unwrapValue, variableReads, spreadFits, startingValue, STEPS, variant, WAVE_BEATS, WAVE_RATE, withNewModulator, withSoundNamed, withVariable, withTiming, wrapValue, type Lens, type PropValue,type Range, type Ranges, type LayerSurfaces, type Scene, type SceneValue, type Selection, type Surface, type Vec2 } from './sceneModel'
+import { field, followedRegion, freshVariableName, fullSpread, HUE, isOpen, item, layerLabel, newPick, newSweep, newVisit, sweepPaths, withLayerNamed, withNewPath, poolOf, removed, SLEW, soundLabel, unwrapValue, variableReads, spreadFits, startingValue, STEPS, UNIT, variant, WAVE_BEATS, WAVE_RATE, withNewModulator, withSoundNamed, withVariable, withTiming, wrapValue, type Lens, type PropValue,type Range, type Ranges, type LayerSurfaces, type Scene, type SceneValue, type Selection, type Surface, type Vec2 } from './sceneModel'
 
 /** The scene being edited, for fields whose edits reach past their own place in it */
 export const SceneContext = createContext<Lens<Scene>>()
@@ -1165,6 +1166,26 @@ function ExternalEnvelopeField(props: { label: string; lens: Lens<ExternalEnvelo
       <FieldRow label="Release">
         <NumberField label={`${props.label} release`} range={SLEW} value={props.lens.get().release ?? 0} onChange={(release) => field(props.lens, 'release').set(release || undefined)} />
       </FieldRow>
+      <FieldRow label="Threshold">
+        <NumberField label={`${props.label} threshold`} range={UNIT} value={props.lens.get().threshold ?? 0} onChange={(threshold) => field(props.lens, 'threshold').set(threshold || undefined)} />
+      </FieldRow>
+      <Show when={(props.lens.get().threshold ?? 0) > 0}>
+        <FieldRow label="Ratio">
+          <Dropdown label={`${props.label} ratio`} options={ratioOptions(props.lens.get().ratio)} value={String(props.lens.get().ratio ?? GATE)} onChange={(ratio) => field(props.lens, 'ratio').set(ratio === GATE ? undefined : Number(ratio))} />
+        </FieldRow>
+      </Show>
+      <EnvelopeGraphs
+        dynamics={{
+          attack: props.lens.get().attack ?? 0,
+          release: props.lens.get().release ?? 0,
+          threshold: props.lens.get().threshold ?? 0,
+          ratio: props.lens.get().ratio ?? Infinity,
+        }}
+      />
+      <p class="scene-note">
+        Below the threshold the curve is pushed down, so the quiet between hits is ignored: shut by a gate, or sloped by a ratio, which lets a little through and
+        fades in toward the threshold.
+      </p>
       <Show
         when={chosen() === null}
         fallback={
@@ -1173,7 +1194,7 @@ function ExternalEnvelopeField(props: { label: string; lens: Lens<ExternalEnvelo
       >
         <p class="scene-note">
           Moves with the music playing on the machine, from the low end of its range when it's silent to the high end at its loudest, through a crossfade as each
-          track is heard. A track is only followed once it's been analyzed, in the Resources tab. This preview has no music, so here it stays at the low end.
+          track is heard. A track is only followed once it's been analyzed, in the Resources tab. To see it here, pick a preview track beside the clapperboard and play.
         </p>
       </Show>
     </>
@@ -1182,6 +1203,16 @@ function ExternalEnvelopeField(props: { label: string; lens: Lens<ExternalEnvelo
 
 /** The sound dropdown's choice for the music playing, which no sound layer's place can be */
 const MUSIC = 'music'
+
+/** The ratio dropdown's choice for a gate, which is no ratio */
+const GATE = 'gate'
+
+/** The ratios offered for an envelope's gate, as a mixing desk's expander has, and one set otherwise in its file */
+function ratioOptions(ratio: number | undefined) {
+  const offered = [1.5, 2, 3, 4, 8]
+  const ratios = ratio === undefined || offered.includes(ratio) ? offered : [...offered, ratio].sort((a, b) => a - b)
+  return [{ value: GATE, label: 'Gate' }, ...ratios.map((ratio) => ({ value: String(ratio), label: `${ratio}:1` }))]
+}
 
 /** What an envelope can follow of its sound: the whole of it, a preset band, or a band of one's own */
 const FOLLOWED_OPTIONS = [

@@ -26,7 +26,7 @@
 - Scene transitions (cut, cross-fade, wipe, push) between two playbacks. A `Scene` fill draws one scene inside another, so a transition is a scene with two of them.
 - Menu: ease left/right between sections (a scene transition, see above)
 - Music sync, after beats (`MusicClock`, a modulator's `beats`, `configs::SOUND_DELAY`):
-  - Jukebox scenes that keep time with the music.
+  - Jukebox scenes that keep time with the music, including bundled default ones that are tempo synced (beat-timed modulators, envelopes on the music's bands).
   - A repeating scene with a tempo locked to the beats: its cycle position taken from the `MusicClock`'s beat count, so its first bar lands on a downbeat however late it started. A toggle on repeating scenes only; one that plays once (a hit's flash) starts straight away.
   - "Show on machine" doesn't have the preview track: the machine's own preview keeps beats at 120 BPM and envelopes on the music at the low end, where the console's follows the track. `ShowOnMachine` could carry `PreviewMusic` as the renders do.
 - Sound: multi-stem music support. A track's stems play on one clock under the music track, each with its own volume; a request names the stems it wants, so a change of stems fades them rather than restarting the track. Builds on `MusicSystem` and the volume changes above.

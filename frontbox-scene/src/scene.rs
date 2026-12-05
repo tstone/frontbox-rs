@@ -386,7 +386,7 @@ impl Scene {
         skip: sound.skip,
         end: sound.end,
       };
-      let prepared = PreparedEnvelope::new(&analyzed, placement, key.attack(), key.release());
+      let prepared = PreparedEnvelope::new(&analyzed, placement, key.dynamics());
       assets.insert_envelope(key, prepared);
     }
     check_generated_paths(&drawn, &assets)?;
