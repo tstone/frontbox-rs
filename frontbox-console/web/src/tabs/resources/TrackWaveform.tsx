@@ -25,10 +25,16 @@ const MIN_SPAN = 0.05
 /** How each analysis is drawn over the waveform */
 const CURVES: { analysis: Analysis; label: string; color: string }[] = [
   { analysis: 'Rms', label: 'Loudness', color: '#d8d8d8' },
-  { analysis: 'Bass', label: 'Bass', color: '#e5484d' },
-  { analysis: 'Mid', label: 'Mid', color: '#46a758' },
-  { analysis: 'High', label: 'High', color: '#3e63dd' },
+  { analysis: 'Bass', label: 'Bass', color: '#ff6369' },
+  { analysis: 'Mid', label: 'Mid', color: '#5bd66f' },
+  { analysis: 'High', label: 'High', color: '#ffd23f' },
 ]
+
+/** How strongly the waveform is drawn while a curve is over it, so the curve stands out */
+const WAVEFORM_UNDER_CURVES = 0.35
+
+/** The dark edge each curve is drawn over */
+const CURVE_EDGE = 'rgba(0, 0, 0, 0.75)'
 
 /** The beats a bar is counted in, as the scene editor counts them */
 const BEATS_PER_BAR = 4
@@ -156,8 +162,10 @@ export default function TrackWaveform(props: {
       }
     }
 
-    // the waveform, each column from its lowest to its highest
+    // the waveform, each column from its lowest to its highest. Faded under any curve drawn over it, so the curve reads.
+    const curvesShown = analysis !== null && CURVES.some(({ analysis: each }) => curves.has(each) && analysis.curves[each])
     context.fillStyle = color('--waveform', '#6f8fbf')
+    context.globalAlpha = curvesShown ? WAVEFORM_UNDER_CURVES : 1
     const middle = h / 2
     const perPixel = (length * data.rate) / w
     for (let x = 0; x < w; x++) {
@@ -178,21 +186,27 @@ export default function TrackWaveform(props: {
       const top = middle - most * middle
       context.fillRect(x, top, 1, Math.max(middle - least * middle - top, 1))
     }
+    context.globalAlpha = 1
 
-    // the analysis, each curve from the bottom at none to the top at its loudest
+    // the analysis, each curve from the bottom at none to the top at its loudest, over a dark edge so it reads over the
+    // waveform wherever it crosses it
     if (analysis) {
+      context.lineJoin = 'round'
       for (const { analysis: each, color: stroke } of CURVES) {
         const values = analysis.curves[each]
         if (!values || !curves.has(each)) continue
-        context.strokeStyle = stroke
-        context.lineWidth = 1.25
         context.beginPath()
         for (let x = 0; x <= w; x++) {
           const value = values[Math.min(Math.max(Math.round(timeAt(x) * analysis.rate), 0), values.length - 1)] ?? 0
-          const y = h - value * (h - 2) - 1
+          const y = h - value * (h - 3) - 1.5
           if (x === 0) context.moveTo(x, y)
           else context.lineTo(x, y)
         }
+        context.strokeStyle = CURVE_EDGE
+        context.lineWidth = 3.5
+        context.stroke()
+        context.strokeStyle = stroke
+        context.lineWidth = 1.5
         context.stroke()
       }
     }

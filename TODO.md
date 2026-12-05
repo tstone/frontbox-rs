@@ -27,7 +27,6 @@
 - Menu: ease left/right between sections (a scene transition, see above)
 - Music sync, after beats (`MusicClock`, a modulator's `beats`, `configs::SOUND_DELAY`):
   - `EnvelopeSource::Music { analysis }`: the analysis at the `MusicClock`'s position. Through a crossfade, each track's curve times its fade volume, added together.
-  - BPM and first beat detected as suggestions in the track editor, filling an empty field and never replacing a typed one. Try stratum-dsp and trailmix on lotko's tracks first.
   - Resource panel file tools: upload (analyzed as it's added), move, new folder.
   - Jukebox scenes that keep time with the music.
   - A repeating scene with a tempo locked to the beats: its cycle position taken from the `MusicClock`'s beat count, so its first bar lands on a downbeat however late it started. A toggle on repeating scenes only; one that plays once (a hit's flash) starts straight away.

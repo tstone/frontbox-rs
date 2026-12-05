@@ -213,22 +213,16 @@ impl EnvelopeContent {
   /// [`Self::analyze`] by each of `analyses`, in order, decoding the sound once for them all
   pub fn analyze_each(name: &str, bytes: Vec<u8>, analyses: &[Analysis]) -> Result<Vec<Self>, String> {
     let bands = analyses.iter().any(|analysis| !analysis.band().is_empty());
-    let (mut power, mut mono) = (Vec::new(), Vec::new());
-    let sample_rate = sound::decode_frames(name, bytes, |frame| {
-      power.push(sound::frame_power(frame));
-      if bands {
-        mono.push(frame.iter().sum::<f32>() / frame.len().max(1) as f32);
-      }
-    })?;
-    Ok(
-      analyses
-        .iter()
-        .map(|analysis| match analysis.band() {
-          [] => Self::rms(&power, sample_rate),
-          band => Self::rms(&band_power(&mono, sample_rate, band), sample_rate),
-        })
-        .collect(),
-    )
+    let decoded = Decoded::new(name, bytes, bands)?;
+    Ok(analyses.iter().map(|analysis| Self::of(&decoded, *analysis)).collect())
+  }
+
+  /// A decoded sound analyzed by `analysis`. A band needs the sound decoded with its samples.
+  pub(crate) fn of(decoded: &Decoded, analysis: Analysis) -> Self {
+    match analysis.band() {
+      [] => Self::rms(&decoded.power, decoded.rate),
+      band => Self::rms(&band_power(&decoded.mono, decoded.rate, band), decoded.rate),
+    }
   }
 
   /// [`Analysis::Rms`] of a sound, given the mean square of its channels at each frame, `sample_rate` frames a second
@@ -274,6 +268,35 @@ impl fmt::Debug for EnvelopeContent {
       .field("rate", &self.rate)
       .field("values", &self.values.len())
       .finish()
+  }
+}
+
+/// A sound decoded for analysis: each frame's power, and its samples as one channel when they're asked for
+pub(crate) struct Decoded {
+  /// The mean square of each frame's channels
+  pub power: Vec<f32>,
+  /// The mean of each frame's channels, or none when they weren't asked for
+  pub mono: Vec<f32>,
+  /// Frames a second
+  pub rate: u32,
+}
+
+impl Decoded {
+  /// The sound file in `bytes`, named `name`, with its samples as one channel if `mono`. The error says why it couldn't
+  /// be decoded.
+  pub(crate) fn new(name: &str, bytes: Vec<u8>, mono: bool) -> Result<Self, String> {
+    let (mut power, mut samples) = (Vec::new(), Vec::new());
+    let rate = sound::decode_frames(name, bytes, |frame| {
+      power.push(sound::frame_power(frame));
+      if mono {
+        samples.push(frame.iter().sum::<f32>() / frame.len().max(1) as f32);
+      }
+    })?;
+    Ok(Self {
+      power,
+      mono: samples,
+      rate,
+    })
   }
 }
 

@@ -1,20 +1,23 @@
-use crate::scene::{Analysis, EnvelopeContent};
+use crate::scene::{Analysis, Decoded, DetectedTempo, EnvelopeContent};
 
 /// A sound analyzed ahead of time, by every [`Analysis`], so what follows it doesn't have to decode it: kept in a file
-/// beside a music track, which can take seconds to decode
+/// beside a music track, which can take seconds to decode. It also has the sound's tempo, as detected.
 ///
 /// It knows which sound it's of by a fingerprint of the sound's file, so one that's been replaced since is known to be
 /// out of date ([`Self::is_of`]).
 ///
 /// The file is binary, all little-endian: `FBSA`, then the format's version as a `u16`, the sound's length in bytes as
 /// a `u64` and its FNV-1a hash as a `u64`, the values a second as an `f32`, how many values each analysis has as a
-/// `u32`, and how many analyses there are as a `u8`. Then for each, its place in [`Analysis::ALL`] as a `u8` and its
-/// values, each a `u16` from 0 for none to 65535 for its loudest.
+/// `u32`, and how many analyses there are as a `u8`. Then its tempo: a `u8` that's 1 for one detected, then its beats
+/// a minute, first beat, and sureness as `f32`s, all 0 for none. Then for each analysis, its place in [`Analysis::ALL`]
+/// as a `u8` and its values, each a `u16` from 0 for none to 65535 for its loudest. Version 1, without the tempo, is
+/// still read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SoundAnalysis {
   source: SourcePrint,
   /// In the order of [`Analysis::ALL`], each the same length at the same rate
   curves: Vec<(Analysis, EnvelopeContent)>,
+  tempo: Option<DetectedTempo>,
 }
 
 impl SoundAnalysis {
@@ -22,10 +25,14 @@ impl SoundAnalysis {
   /// format. Decodes the whole sound, which takes a while for a long one. The error says why it couldn't be decoded.
   pub fn analyze(name: &str, bytes: Vec<u8>) -> Result<Self, String> {
     let source = SourcePrint::of(&bytes);
-    let curves = EnvelopeContent::analyze_each(name, bytes, &Analysis::ALL)?;
+    let decoded = Decoded::new(name, bytes, true)?;
     Ok(Self {
       source,
-      curves: Analysis::ALL.into_iter().zip(curves).collect(),
+      curves: Analysis::ALL
+        .into_iter()
+        .map(|analysis| (analysis, EnvelopeContent::of(&decoded, analysis)))
+        .collect(),
+      tempo: DetectedTempo::detect(&decoded.mono, decoded.rate),
     })
   }
 
@@ -36,6 +43,11 @@ impl SoundAnalysis {
       .iter()
       .find(|(each, _)| *each == analysis)
       .map(|(_, curve)| curve)
+  }
+
+  /// The sound's tempo, as detected. `None` for one without a steady beat.
+  pub fn tempo(&self) -> Option<DetectedTempo> {
+    self.tempo
   }
 
   /// Whether it's of the sound file in `bytes`, rather than one that's since replaced it
@@ -57,6 +69,9 @@ impl SoundAnalysis {
     bytes.extend(rate.to_le_bytes());
     bytes.extend((length as u32).to_le_bytes());
     bytes.push(self.curves.len() as u8);
+    let tempo = self.tempo.map_or([0.0; 3], |tempo| [tempo.bpm, tempo.first_beat, tempo.sureness]);
+    bytes.push(self.tempo.is_some() as u8);
+    tempo.iter().for_each(|value| bytes.extend(value.to_le_bytes()));
     for (analysis, curve) in &self.curves {
       bytes.push(analysis_index(*analysis));
       for value in curve.values() {
@@ -73,7 +88,7 @@ impl SoundAnalysis {
       return Err("it isn't a sound analysis".into());
     }
     let version = u16::from_le_bytes(reader.array()?);
-    if version != VERSION {
+    if !(1..=VERSION).contains(&version) {
       return Err(format!("it's version {version}, where version {VERSION} is read"));
     }
     let source = SourcePrint {
@@ -83,6 +98,19 @@ impl SoundAnalysis {
     let rate = f32::from_le_bytes(reader.array()?);
     let length = u32::from_le_bytes(reader.array()?) as usize;
     let count = reader.take(1)?[0];
+    let tempo = match version {
+      1 => None,
+      _ => {
+        let detected = reader.take(1)?[0] == 1;
+        let mut value = || reader.array().map(f32::from_le_bytes);
+        let (bpm, first_beat, sureness) = (value()?, value()?, value()?);
+        detected.then_some(DetectedTempo {
+          bpm,
+          first_beat,
+          sureness,
+        })
+      }
+    };
     let mut curves = Vec::with_capacity(count as usize);
     for _ in 0..count {
       let index = reader.take(1)?[0];
@@ -96,7 +124,11 @@ impl SoundAnalysis {
         .collect();
       curves.push((analysis, EnvelopeContent::new(rate, values)));
     }
-    Ok(Self { source, curves })
+    Ok(Self {
+      source,
+      curves,
+      tempo,
+    })
   }
 }
 
@@ -104,10 +136,10 @@ impl SoundAnalysis {
 const MAGIC: &[u8; 4] = b"FBSA";
 
 /// The version of the file's format, raised with any change to it
-const VERSION: u16 = 1;
+const VERSION: u16 = 2;
 
 /// Bytes before the first analysis
-const HEADER_LENGTH: usize = 4 + 2 + 8 + 8 + 4 + 4 + 1;
+const HEADER_LENGTH: usize = 4 + 2 + 8 + 8 + 4 + 4 + 1 + 1 + 3 * 4;
 
 fn analysis_index(analysis: Analysis) -> u8 {
   Analysis::ALL
@@ -217,6 +249,27 @@ mod tests {
         .fold(0.0, f32::max);
       assert!(furthest < 1e-4, "{of:?} is off by {furthest}");
     }
+  }
+
+  #[test]
+  fn its_tempo_is_kept_in_the_file_and_one_before_tempos_reads_without() {
+    let mut analysis = SoundAnalysis::analyze("tones.wav", low_mid_high()).unwrap();
+    analysis.tempo = Some(DetectedTempo {
+      bpm: 128.5,
+      first_beat: 0.42,
+      sureness: 0.8,
+    });
+    let written = analysis.to_bytes();
+    let current = SoundAnalysis::from_bytes(&written).unwrap();
+    assert_eq!(current.tempo(), analysis.tempo);
+
+    // version 1 had nothing between the count of analyses and the first of them
+    let mut version_1 = written.clone();
+    version_1[4..6].copy_from_slice(&1u16.to_le_bytes());
+    version_1.drain(31..31 + 13);
+    let read = SoundAnalysis::from_bytes(&version_1).unwrap();
+    assert_eq!(read.tempo(), None);
+    assert_eq!(read.curve(Analysis::Bass), current.curve(Analysis::Bass));
   }
 
   #[test]

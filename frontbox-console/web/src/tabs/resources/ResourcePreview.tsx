@@ -632,7 +632,10 @@ function TrackEditor(props: { name: string }) {
     setAnalysisError(null)
     try {
       await analyzeTrack(props.name)
-      await readAgain()
+      const tempo = (await readAgain())?.tempo
+      // what it found fills what's empty, and never replaces what's been set
+      if (tempo && draft.bpm === undefined) setDraft('bpm', roundBpm(tempo.bpm))
+      if (tempo && draft.first_beat === undefined) setDraft('first_beat', round(tempo.first_beat))
     } catch (err) {
       setAnalysisError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -697,11 +700,45 @@ function TrackEditor(props: { name: string }) {
                 reading: 'Reading its analysis…',
                 unreadable: `Its analysis file can't be read: ${String(analysis.error)}. Analyzing it again replaces the file.`,
                 none: "Not analyzed yet. Scenes can only follow this track's loudness and bands once it has been.",
-                current: 'Analyzed: its loudness, and its bass, mid, and high bands, which scenes can follow. Each is drawn over the waveform.',
+                current: 'Analyzed: its loudness, and its bass, mid, and high bands, which scenes can follow, each drawn over the waveform. Its tempo is detected too.',
                 stale: 'The track has changed since it was analyzed, so its analysis is out of date.',
               }[analysisState()]}
         </p>
         <Show when={analysisError()}>{(text) => <p class="resource-error">{text()}</p>}</Show>
+        <Show when={analysis.error ? null : analysis()?.tempo}>
+          {(tempo) => {
+            const bpm = () => roundBpm(tempo().bpm)
+            const firstBeat = () => round(tempo().first_beat)
+            const unsure = () => tempo().sureness < UNSURE
+            return (
+              <div class="resource-detected">
+                <p class="resource-hint" classList={{ 'resource-warning': unsure() }}>
+                  Detected {bpm()} BPM, with the first bar starting {firstBeat()} s in.{' '}
+                  {unsure()
+                    ? "It's unsure of this one, so check it by ear against the beat lines."
+                    : 'A tempo can come out half or twice what it should, so check it by ear against the beat lines.'}
+                </p>
+                <div class="resource-detected-actions">
+                  <button type="button" class="resource-button" disabled={draft.bpm === bpm() && draft.first_beat === firstBeat()} onClick={() => setDraft({ bpm: bpm(), first_beat: firstBeat() })}>
+                    Use both
+                  </button>
+                  <button type="button" class="resource-button" disabled={draft.bpm === bpm()} onClick={() => setDraft('bpm', bpm())}>
+                    Use {bpm()} BPM
+                  </button>
+                  <button type="button" class="resource-button" disabled={draft.first_beat === firstBeat()} onClick={() => setDraft('first_beat', firstBeat())}>
+                    Use {firstBeat()} s
+                  </button>
+                  <button type="button" class="resource-button" title="The detected tempo was twice what it should be" onClick={() => setDraft('bpm', roundBpm(tempo().bpm / 2))}>
+                    Half: {roundBpm(tempo().bpm / 2)}
+                  </button>
+                  <button type="button" class="resource-button" title="The detected tempo was half what it should be" onClick={() => setDraft('bpm', roundBpm(tempo().bpm * 2))}>
+                    Double: {roundBpm(tempo().bpm * 2)}
+                  </button>
+                </div>
+              </div>
+            )
+          }}
+        </Show>
       </section>
       <form class="resource-card resource-track" onSubmit={(e) => e.preventDefault()}>
         <div class="resource-card-bar">
@@ -844,3 +881,9 @@ function bpmSearch(name: string, track: Track): string {
 
 /** A time from the player, to the millisecond */
 const round = (seconds: number) => Math.round(seconds * 1000) / 1000
+
+/** A detected tempo, to a hundredth of a beat a minute: finer than that drifts less than a millisecond a minute */
+const roundBpm = (bpm: number) => Math.round(bpm * 100) / 100
+
+/** How sure a detected tempo is, below which it's worth checking by ear first, as frontbox-gfx's `DetectedTempo` has it */
+const UNSURE = 0.3

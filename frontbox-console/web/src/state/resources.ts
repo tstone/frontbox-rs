@@ -71,8 +71,15 @@ const ANALYSES: Analysis[] = ['Rms', 'Bass', 'Mid', 'High']
 /**
  * A music track analyzed on the machine: each analysis's curve, from 0 to 1 at its loudest, `rate` values a second from
  * the start of the track. `current` is whether it's of the track as it is now, rather than one it's since been replaced by.
+ * `tempo` is the track's tempo and first beat as detected, which can be wrong, most often by half or twice the tempo;
+ * `sureness` is how well that fits, from 0 to 1.
  */
-export type TrackAnalysis = { rate: number; curves: Partial<Record<Analysis, Float32Array>>; current: boolean }
+export type TrackAnalysis = {
+  rate: number
+  curves: Partial<Record<Analysis, Float32Array>>
+  tempo: { bpm: number; first_beat: number; sureness: number } | null
+  current: boolean
+}
 
 /** A music track's analysis, or `null` for one that hasn't been analyzed. Throws what to show if it can't be read. */
 export async function readAnalysis(name: string): Promise<TrackAnalysis | null> {
@@ -93,13 +100,21 @@ function parseAnalysis(buffer: ArrayBuffer): Omit<TrackAnalysis, 'current'> {
   const view = new DataView(buffer)
   if (String.fromCharCode(...new Uint8Array(buffer, 0, 4)) !== 'FBSA') throw new Error("The track's analysis file isn't one")
   const version = view.getUint16(4, true)
-  if (version !== 1) throw new Error(`The track's analysis is version ${version}, which this console doesn't read`)
+  if (version !== 1 && version !== 2) throw new Error(`The track's analysis is version ${version}, which this console doesn't read`)
   // after the track's length and hash, which tell the machine whether it's current
   const rate = view.getFloat32(22, true)
   const length = view.getUint32(26, true)
   const count = view.getUint8(30)
   const curves: TrackAnalysis['curves'] = {}
   let at = 31
+  let tempo: TrackAnalysis['tempo'] = null
+  // version 1 had no tempo
+  if (version >= 2) {
+    const detected = view.getUint8(at) === 1
+    const [bpm, first_beat, sureness] = [0, 1, 2].map((index) => view.getFloat32(at + 1 + index * 4, true))
+    if (detected) tempo = { bpm, first_beat, sureness }
+    at += 13
+  }
   for (let index = 0; index < count; index++) {
     const analysis = ANALYSES[view.getUint8(at)]
     at += 1
@@ -108,5 +123,5 @@ function parseAnalysis(buffer: ArrayBuffer): Omit<TrackAnalysis, 'current'> {
     at += length * 2
     if (analysis) curves[analysis] = values
   }
-  return { rate, curves }
+  return { rate, curves, tempo }
 }

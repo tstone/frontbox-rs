@@ -747,3 +747,19 @@ a.resource-button {
 .resource-warning {
   color: var(--warn);
 }
+
+/* what an analysis detected, and buttons to use it */
+.resource-detected {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.resource-detected-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.resource-detected-actions .resource-button {
+  padding: 0.25rem 0.625rem;
+}
