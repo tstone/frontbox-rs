@@ -958,6 +958,24 @@ mod tests {
   }
 
   #[test]
+  fn a_layer_following_the_music_needs_no_timing_but_one_following_a_sound_does() {
+    use frontbox_gfx::scene::{EnvelopeSource, ExternalEnvelope, Spread};
+    let following = |source| {
+      let envelope = Prop::ExternalEnvelope(ExternalEnvelope::new(source, Spread::Float(0.0, 1.0)));
+      Fill::new(FillNode::Solid(Color(Rgba::red()).into())).adjust(ColorAdjust::Opacity(envelope))
+    };
+    let music = following(EnvelopeSource::Music {
+      analysis: Default::default(),
+    });
+    let scene = Scene::new(vec![DisplayLayer::new("Dmd", Layer::new(music)).into()]);
+    assert_eq!(scene.check(), Ok(()));
+
+    let sound = following(EnvelopeSource::sound("hits"));
+    let scene = Scene::new(vec![DisplayLayer::new("Dmd", Layer::new(sound)).into()]);
+    assert!(matches!(scene.check(), Err(SceneError::NoTiming { .. })));
+  }
+
+  #[test]
   fn a_timing_with_no_length_is_refused() {
     let scene = Scene::new(vec![]).timing(Timing::new(0.0, Cycle::Once));
     assert_eq!(scene.check(), Err(SceneError::NoDuration));

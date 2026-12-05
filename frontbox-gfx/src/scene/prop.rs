@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::scene::layer::env;
 use crate::scene::sweep::only_for_positions;
 use crate::scene::{
-  Animatable, Env, ExternalEnvelope, Inputs, Keyframes, LayerFrame, Modulated, Random, Sweep,
+  Animatable, EnvelopeSource, Env, ExternalEnvelope, Inputs, Keyframes, LayerFrame, Modulated, Random, Sweep,
   Value, VisitResponse,
 };
 
@@ -47,16 +47,14 @@ impl<T> From<T> for Prop<T> {
 }
 
 impl<T> Prop<T> {
-  /// Whether it can change while a scene plays, which needs the scene to have a timing
+  /// Whether it changes along the scene's timeline as it plays, which needs the scene to have a timing. One following
+  /// the music changes with the music rather than the timeline, so a scene without a timing can have it.
   pub fn is_animated(&self) -> bool {
     match self {
       Self::Fixed(_) | Self::Variable(_) => false,
       Self::Sweep(sweep) => sweep.is_animated(),
-      Self::Keyframes(_)
-      | Self::Random(_)
-      | Self::Modulated(_)
-      | Self::Visit(_)
-      | Self::ExternalEnvelope(_) => true,
+      Self::ExternalEnvelope(envelope) => matches!(envelope.source, EnvelopeSource::Sound { .. }),
+      Self::Keyframes(_) | Self::Random(_) | Self::Modulated(_) | Self::Visit(_) => true,
     }
   }
 }

@@ -262,6 +262,13 @@ export default function SceneEditor(props: {
     return reply && 'error' in reply ? reply.error : null
   }
 
+  /**
+   * Whether editing waits for the error to be fixed: only once RON that's been typed can't be read, as the editor then
+   * shows the last scene that could be, and an edit there would replace what was typed. A scene that's been edited here
+   * is the one the editor shows, so it can still be edited to fix whatever's wrong with it.
+   */
+  const locked = () => error() !== null && 'Ron' in sent()
+
   // also the first render, and picks back up after a reconnect or once the machine has its hardware
   createEffect(() => {
     machine.hardware
@@ -1158,12 +1165,16 @@ export default function SceneEditor(props: {
                     >
                       <Show when={error() !== null}>
                         <p class="scene-note scene-note-warn">
-                          {scene() === null ? "This scene can't be read. Fix the error to edit it." : 'This is the last scene that rendered. Fix the error to edit it.'}
+                          {scene() === null
+                            ? "This scene can't be read. Fix the error to edit it."
+                            : locked()
+                              ? 'This is the last scene that rendered. Fix the error to edit it.'
+                              : "The machine can't play this scene as it is. Change it here to fix it."}
                         </p>
                       </Show>
                       <Show when={scene() !== null}>
                         {/* an edit here would replace the RON with the last scene that could be read */}
-                        <div class="scene-editing" inert={error() !== null}>
+                        <div class="scene-editing" inert={locked()}>
                           <PropertiesPanel />
                         </div>
                       </Show>
@@ -1176,7 +1187,7 @@ export default function SceneEditor(props: {
           <Splitter.ResizeTrigger id="top:timeline" aria-label="Resize timeline" />
           <Splitter.Panel id="timeline">
             <Show when={scene() !== null}>
-              <div class="scene-editing" inert={error() !== null}>
+              <div class="scene-editing" inert={locked()}>
                 <Timeline
                   playback={playback}
                   previewTrack={previewTrack}
