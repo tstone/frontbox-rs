@@ -179,7 +179,10 @@ impl Scene {
     }
     self.inputs().envelopes.iter().try_for_each(|key| {
       key.check()?;
-      let EnvelopeSource::Sound { layer, .. } = &key.source;
+      // the music is whatever plays, so there's nothing in the scene for it to have
+      let EnvelopeSource::Sound { layer, .. } = &key.source else {
+        return Ok(());
+      };
       match self.sound_layer(layer) {
         Some(_) => Ok(()),
         None => Err(SceneError::NoSoundToFollow {
@@ -192,10 +195,7 @@ impl Scene {
   /// The first sound layer named `name`, and where it is among the layers
   fn sound_layer(&self, name: &str) -> Option<(usize, &SoundLayer)> {
     self
-      .layers
-      .iter()
-      .enumerate()
-      .filter_map(|(index, layer)| Some((index, layer.as_sound()?)))
+      .sound_layers()
       .find(|(_, layer)| layer.name.as_deref() == Some(name))
   }
 
@@ -209,7 +209,7 @@ impl Scene {
       .for_each(|value| value.read_inputs(&mut inputs));
     for layer in &self.layers {
       match layer {
-        SceneLayer::Sound(_) => {}
+        SceneLayer::Sound(sound) => sound.read_inputs(&mut inputs),
         drawn => drawn
           .layer()
           .iter()
@@ -262,23 +262,43 @@ impl Scene {
   }
 
   /// The sounds that start after `after` and up to `moment`'s time, in the order they start. Pass the time of the last
-  /// call as `after`, so each start is given once, or `None` for a playback that has just started.
+  /// call as `after`, so each start is given once, or `None` for a playback that has just started. Each one's volume is
+  /// read at the time it starts, with `moment`'s variables.
   pub fn sounds_started<'a>(
     &'a self,
     moment: &Moment<'a>,
     after: Option<f32>,
   ) -> Vec<SoundStart<'a>> {
-    let layers = self.layers.iter().filter_map(SceneLayer::as_sound);
-    let starts = layers.filter_map(|layer| {
+    let starts = self.sound_layers().filter_map(|(index, layer)| {
       layer
         .started(self.timing, after, moment.time)
-        .map(|start| (layer, start))
+        .map(|start| (index, layer, start))
     });
-    sound_starts(starts)
+    self.sound_starts(starts, moment)
+  }
+
+  /// The volume at `moment` of each sound layer whose volume can change, by its place among the layers, for the sounds
+  /// it's playing to follow. One with a fixed volume isn't given, as its sounds keep the volume they started at.
+  pub fn sound_volumes(&self, moment: &Moment) -> Vec<(usize, f32)> {
+    let frame = self.frame(moment, scene::Surface::Area, Vec2::ZERO, None);
+    self
+      .sound_layers()
+      .filter(|(_, layer)| !matches!(layer.volume, scene::Prop::Fixed(_)))
+      .map(|(index, layer)| (index, layer.volume_at(&frame)))
+      .collect()
+  }
+
+  /// Its sound layers, each with its place among the layers
+  fn sound_layers(&self) -> impl Iterator<Item = (usize, &SoundLayer)> {
+    self
+      .layers
+      .iter()
+      .enumerate()
+      .filter_map(|(index, layer)| Some((index, layer.as_sound()?)))
   }
 
   /// Where each sound starts in cycle `cycle` (counting from zero), in the order they start, for previewing a cycle. A
-  /// cycle past the last is the last.
+  /// cycle past the last is the last. Volumes read the scene's variable defaults.
   pub fn sounds_in_cycle(&self, cycle: u32) -> Vec<SoundStart<'_>> {
     let top = self.timing.map_or(0.0, |timing| {
       let cycle = match timing.cycle {
@@ -288,9 +308,40 @@ impl Scene {
       };
       cycle as f32 * timing.duration
     });
-    let layers = self.layers.iter().filter_map(SceneLayer::as_sound);
-    let starts = layers.map(|layer| (layer, top + layer.start));
-    sound_starts(starts)
+    let starts = self
+      .sound_layers()
+      .map(|(index, layer)| (index, layer, top + layer.start));
+    let moment = Moment {
+      time: 0.0,
+      playback_seed: 0,
+      variables: scene::no_variables(),
+      music: None,
+    };
+    self.sound_starts(starts, &moment)
+  }
+
+  /// Each layer's sound starting at its time, sorted by when they start, at the volume it has then
+  fn sound_starts<'a>(
+    &'a self,
+    starts: impl Iterator<Item = (usize, &'a SoundLayer, f32)>,
+    moment: &Moment<'a>,
+  ) -> Vec<SoundStart<'a>> {
+    let mut started: Vec<_> = starts
+      .map(|(index, layer, time)| {
+        let at = Moment { time, ..*moment };
+        let frame = self.frame(&at, scene::Surface::Area, Vec2::ZERO, None);
+        SoundStart {
+          layer: index,
+          sound: &layer.sound,
+          time,
+          volume: layer.volume_at(&frame),
+          skip: layer.skip,
+          length: layer.length(),
+        }
+      })
+      .collect();
+    started.sort_by(|a, b| a.time.total_cmp(&b.time));
+    started
   }
 
   /// Loads the images, fonts, shape generators, and scenes its layers draw from `resources`, and prepares the external
@@ -318,7 +369,10 @@ impl Scene {
       .collect();
     let mut assets = assets_for(resources, drawn.iter().copied(), opening)?;
     for key in self.inputs().envelopes {
-      let EnvelopeSource::Sound { layer, analysis } = &key.source;
+      // the music is followed as it's heard, so it isn't prepared with the scene
+      let EnvelopeSource::Sound { layer, analysis } = &key.source else {
+        continue;
+      };
       let Some((index, sound)) = self.sound_layer(layer) else {
         continue;
       };
@@ -332,7 +386,7 @@ impl Scene {
         skip: sound.skip,
         end: sound.end,
       };
-      let prepared = PreparedEnvelope::new(&analyzed, placement, key.attack(), key.release());
+      let prepared = PreparedEnvelope::new(&analyzed, placement, key.dynamics());
       assets.insert_envelope(key, prepared);
     }
     check_generated_paths(&drawn, &assets)?;
@@ -388,6 +442,7 @@ impl Scene {
       size,
       surface,
       visits,
+      music: moment.music,
     }
   }
 }
@@ -674,21 +729,6 @@ impl fmt::Display for DifferentLights {
 
 impl std::error::Error for DifferentLights {}
 
-/// Each layer's sound starting at its time, sorted by when they start
-fn sound_starts<'a>(starts: impl Iterator<Item = (&'a SoundLayer, f32)>) -> Vec<SoundStart<'a>> {
-  let mut started: Vec<_> = starts
-    .map(|(layer, time)| SoundStart {
-      sound: &layer.sound,
-      time,
-      volume: layer.volume.max(0.0),
-      skip: layer.skip,
-      length: layer.length(),
-    })
-    .collect();
-  started.sort_by(|a, b| a.time.total_cmp(&b.time));
-  started
-}
-
 fn is_zero(z: &i8) -> bool {
   *z == 0
 }
@@ -918,6 +958,24 @@ mod tests {
   }
 
   #[test]
+  fn a_layer_following_the_music_needs_no_timing_but_one_following_a_sound_does() {
+    use frontbox_gfx::scene::{EnvelopeSource, ExternalEnvelope, Spread};
+    let following = |source| {
+      let envelope = Prop::ExternalEnvelope(ExternalEnvelope::new(source, Spread::Float(0.0, 1.0)));
+      Fill::new(FillNode::Solid(Color(Rgba::red()).into())).adjust(ColorAdjust::Opacity(envelope))
+    };
+    let music = following(EnvelopeSource::Music {
+      analysis: Default::default(),
+    });
+    let scene = Scene::new(vec![DisplayLayer::new("Dmd", Layer::new(music)).into()]);
+    assert_eq!(scene.check(), Ok(()));
+
+    let sound = following(EnvelopeSource::sound("hits"));
+    let scene = Scene::new(vec![DisplayLayer::new("Dmd", Layer::new(sound)).into()]);
+    assert!(matches!(scene.check(), Err(SceneError::NoTiming { .. })));
+  }
+
+  #[test]
   fn a_timing_with_no_length_is_refused() {
     let scene = Scene::new(vec![]).timing(Timing::new(0.0, Cycle::Once));
     assert_eq!(scene.check(), Err(SceneError::NoDuration));
@@ -1004,12 +1062,14 @@ mod tests {
         time: 0.1,
         playback_seed: 0,
         variables: &variables,
+        music: None,
       },
       None,
     );
     assert_eq!(
       started,
       [SoundStart {
+        layer: 0,
         sound: "a.wav",
         time: 0.0,
         volume: 1.0,
@@ -1036,6 +1096,7 @@ mod tests {
         time: 1.6,
         playback_seed: 0,
         variables: &variables,
+        music: None,
       },
       Some(1.0),
     );
@@ -1043,6 +1104,7 @@ mod tests {
       started,
       [
         SoundStart {
+          layer: 1,
           sound: "b.wav",
           time: 1.25,
           volume: 0.25,
@@ -1050,6 +1112,7 @@ mod tests {
           length: None
         },
         SoundStart {
+          layer: 0,
           sound: "a.wav",
           time: 1.5,
           volume: 0.5,
@@ -1058,6 +1121,85 @@ mod tests {
         },
       ]
     );
+  }
+
+  #[test]
+  fn a_sounds_volume_can_come_from_a_variable() {
+    let layer = SoundLayer::new("a.wav").volume(Prop::Variable("impact".into()));
+    let scene = Scene::new(vec![layer.into()]).timing(Timing::new(1.0, Cycle::Once));
+    let variables = Variables::from([("impact".to_string(), Value::Float(0.25))]);
+    let moment = Moment {
+      time: 0.1,
+      playback_seed: 0,
+      variables: &variables,
+      music: None,
+    };
+    let volumes: Vec<_> = scene
+      .sounds_started(&moment, None)
+      .iter()
+      .map(|start| start.volume)
+      .collect();
+    assert_eq!(volumes, [0.25]);
+  }
+
+  #[test]
+  fn a_sounds_volume_is_read_at_the_time_it_starts() {
+    use frontbox_gfx::animation::Curve;
+    use frontbox_gfx::scene::{Key, Keyframes};
+    // a quarter of the way up where it starts, though the tick that passes it ends later
+    let keys = vec![
+      Key::new(0.0, 0.0, Curve::Linear),
+      Key::new(1.0, 1.0, Curve::Linear),
+    ];
+    let layer = SoundLayer::new("a.wav")
+      .start(0.25)
+      .volume(Prop::Keyframes(Keyframes::new(keys, Cycle::Once)));
+    let scene = Scene::new(vec![layer.into()]).timing(Timing::new(1.0, Cycle::Once));
+    let variables = Variables::new();
+    let moment = Moment {
+      time: 0.75,
+      playback_seed: 0,
+      variables: &variables,
+      music: None,
+    };
+    let started = scene.sounds_started(&moment, Some(0.1));
+    assert_eq!(started.len(), 1);
+    assert_eq!((started[0].time, started[0].volume), (0.25, 0.25));
+  }
+
+  #[test]
+  fn volumes_that_can_change_are_given_by_layer_at_the_moment() {
+    use frontbox_gfx::animation::Curve;
+    use frontbox_gfx::scene::{Key, Keyframes};
+    let keys = vec![
+      Key::new(0.0, 1.0, Curve::Linear),
+      Key::new(1.0, 0.0, Curve::Linear),
+    ];
+    let scene = Scene::new(vec![
+      SoundLayer::new("fixed.wav").volume(0.5).into(),
+      SoundLayer::new("fading.wav")
+        .volume(Prop::Keyframes(Keyframes::new(keys, Cycle::Once)))
+        .into(),
+      SoundLayer::new("told.wav")
+        .volume(Prop::Variable("level".into()))
+        .into(),
+    ])
+    .timing(Timing::new(1.0, Cycle::Once));
+    let variables = Variables::from([("level".to_string(), Value::Float(0.75))]);
+    let moment = Moment {
+      time: 0.25,
+      playback_seed: 0,
+      variables: &variables,
+      music: None,
+    };
+    assert_eq!(scene.sound_volumes(&moment), [(1, 0.75), (2, 0.75)]);
+  }
+
+  #[test]
+  fn a_sounds_volume_is_never_less_than_silent() {
+    let layer = SoundLayer::new("a.wav").volume(-1.0);
+    let scene = Scene::new(vec![layer.into()]);
+    assert_eq!(scene.sounds_in_cycle(0)[0].volume, 0.0);
   }
 
   #[test]
@@ -1203,6 +1345,7 @@ mod tests {
         time,
         playback_seed: 0,
         variables: &variables,
+        music: None,
       };
       let frame = scene.frame(&moment, Surface::Sequence, Vec2::ONE, None);
       (glow.at(&frame) * 100.0).round() / 100.0

@@ -78,7 +78,6 @@ pub use boot_config::*;
 pub(crate) use event_box::*;
 pub(crate) use groups_ext::GroupsExt;
 pub use resources::*;
-pub use run_loop::Synchronize;
 
 use crate::systems::{GroupId, SystemGroup};
 

@@ -1,36 +1,8 @@
-/* The section switch over the section shown, which takes the rest of the height */
+/* tuning takes the whole height */
 .color-page {
   display: flex;
   flex-direction: column;
   height: 100%;
-}
-
-.color-sections {
-  display: flex;
-  flex: none;
-  gap: 0.25rem;
-  padding: 0.5rem 1rem 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.color-sections button {
-  margin-bottom: -1px;
-  padding: 0.375rem 0.875rem;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 0.875rem;
-  cursor: pointer;
-}
-
-.color-sections button.active {
-  border-color: var(--border);
-  border-bottom-color: var(--bg);
-  background: var(--bg);
-  color: var(--text);
-  font-weight: 600;
 }
 
 /* Tuning: two columns, each scrolling on its own. On a narrow screen (a phone, held at the machine) it's one column
@@ -390,17 +362,5 @@
   .code-block {
     margin-right: 0.75rem;
     margin-left: 0.75rem;
-  }
-}
-
-@media (max-width: 760px) {
-  .color-sections {
-    padding: 0.375rem 0.75rem 0;
-  }
-
-  .color-sections button {
-    flex: 1;
-    min-height: 2.5rem;
-    font-size: 0.9375rem;
   }
 }

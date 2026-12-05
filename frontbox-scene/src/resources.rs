@@ -7,7 +7,7 @@ use frontbox_core::prelude::*;
 use frontbox_gfx::scene::{
   Analysis, Assets, EnvelopeContent, FONT_EXTENSIONS, Font, GeneratorError, IMAGE_EXTENSIONS,
   ImageGenerator, Layer, LayerGeneratorError, LoadedGenerator, LoadedImageGenerator, LoadedScene,
-  Picture, SOUND_EXTENSIONS, ShapeGenerator, file,
+  Picture, SOUND_EXTENSIONS, ShapeGenerator, SoundBands, file,
 };
 
 use crate::{OpenError, Scene};
@@ -229,10 +229,11 @@ pub(crate) fn envelope(
   }
   match analysis {
     Analysis::Rms => resources.get::<RmsEnvelopes>(name),
+    Analysis::Band(band) => Ok(Arc::new(resources.get::<BandedSounds>(name)?.band(band))),
   }
 }
 
-/// Sounds, each analyzed by [`Analysis::Rms`]
+/// Sounds, each analyzed by [`Analysis::Rms`], which is quicker than taking all its octaves
 struct RmsEnvelopes;
 
 impl Resource for RmsEnvelopes {
@@ -242,6 +243,19 @@ impl Resource for RmsEnvelopes {
 
   fn load(name: &str, bytes: Vec<u8>) -> Result<Arc<EnvelopeContent>, String> {
     EnvelopeContent::analyze(name, bytes, Analysis::Rms).map(Arc::new)
+  }
+}
+
+/// Sounds, each analyzed into its octaves, which any band of it comes from
+struct BandedSounds;
+
+impl Resource for BandedSounds {
+  type Item = Arc<SoundBands>;
+  const NAME: &'static str = "sound";
+  const EXTENSIONS: &'static [&'static str] = &SOUND_EXTENSIONS;
+
+  fn load(name: &str, bytes: Vec<u8>) -> Result<Arc<SoundBands>, String> {
+    SoundBands::analyze(name, bytes).map(Arc::new)
   }
 }
 

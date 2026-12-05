@@ -1,6 +1,8 @@
 use glam::Vec2;
 
-use crate::scene::{Assets, Modulators, Regions, Surface, Timing, Values, Variables, Visits};
+use crate::scene::{
+  Assets, Modulators, MusicTime, Regions, Surface, Timing, Values, Variables, Visits,
+};
 
 /// A point to get a color for: a position in scene units and the radius of the area it covers
 ///
@@ -59,4 +61,7 @@ pub struct LayerFrame<'a> {
   /// The layer's [`Layer::visits`](crate::scene::Layer::visits) this frame, for a layer with a graph. Without it, its
   /// visit responses stay at rest.
   pub visits: Option<&'a Visits>,
+  /// Where the music playing is, for modulators synced to its beats. `None` while none plays, or where nothing tracks
+  /// it, such as an editor's preview.
+  pub music: Option<&'a MusicTime>,
 }

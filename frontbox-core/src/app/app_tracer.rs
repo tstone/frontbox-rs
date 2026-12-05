@@ -270,12 +270,12 @@ pub enum TracerControlEvent {
   },
   /// Play a sound from the content folder, as a scene previewed in the console reaches one of its sounds. Sent on to
   /// systems as [`SoundPreviewRequested`].
-  PlaySound {
-    sound: String,
-    volume: f32,
-    skip: f32,
-    length: Option<f32>,
-  },
+  PlaySound(SoundPreviewRequested),
+  /// Play a music track from a time, over the game's music, as the console's track editor does to hear its loop. Sent
+  /// on to systems as [`MusicAuditionRequested`].
+  AuditionMusic(MusicAuditionRequested),
+  /// Stop the track from `AuditionMusic`, going back to the game's music. Sent on to systems as [`MusicAuditionEnded`].
+  EndAudition,
   /// Read every power filter board now, rather than at its next reading. Sent on to systems as
   /// [`PowerFilterReadRequested`].
   ReadPowerFilters,
@@ -286,12 +286,30 @@ pub enum TracerControlEvent {
 #[derive(Debug, Clone, serde::Serialize, Event)]
 pub struct PowerFilterReadRequested;
 
+/// A tracer asked for a music track from the content folder to be played from `from` seconds in, over whatever music
+/// the game has asked for, until [`MusicAuditionEnded`]. `MusicSystem` plays it.
+#[derive(Debug, Clone, serde::Serialize, Event)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct MusicAuditionRequested {
+  /// Its name as music, such as `music/district.mp3`
+  pub track: String,
+  pub from: f64,
+}
+
+/// A tracer is done with the track from [`MusicAuditionRequested`], and the game's music plays again
+#[derive(Debug, Clone, serde::Serialize, Event)]
+pub struct MusicAuditionEnded;
+
 /// A tracer asked for a sound from the content folder to be played, at `volume` (1.0 is as recorded), from `skip` seconds
 /// in, and cut off after `length` seconds if given. `SoundSystem` plays it.
 #[derive(Debug, Clone, serde::Serialize, Event)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SoundPreviewRequested {
   pub sound: String,
   pub volume: f32,
   pub skip: f32,
   pub length: Option<f32>,
+  /// Its volume at times after it starts, each in seconds, moving in a line from one to the next and holding the last,
+  /// as a scene's sound follows its layer's volume. Empty keeps `volume`.
+  pub volumes: Vec<(f32, f32)>,
 }

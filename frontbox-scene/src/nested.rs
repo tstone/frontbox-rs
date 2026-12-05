@@ -1,7 +1,7 @@
 use frontbox_core::prelude::Vec2;
 use frontbox_gfx::layout::Grid;
 use frontbox_gfx::prelude::*;
-use frontbox_gfx::scene::{NestedScene, Sample, Surface, Variables};
+use frontbox_gfx::scene::{MusicTime, NestedScene, Sample, Surface, Variables};
 
 use crate::{DisplayLayer, Moment, Scene, SceneLayer};
 
@@ -15,6 +15,7 @@ impl NestedScene for Scene {
     time: f32,
     playback_seed: u32,
     variables: &Variables,
+    music: Option<&MusicTime>,
   ) -> RgbaImage {
     let size = Vec2::new(width as f32, height as f32);
     let samples: Vec<Sample> = Grid::new(width as usize, height as usize, size)
@@ -24,6 +25,7 @@ impl NestedScene for Scene {
       time,
       playback_seed,
       variables,
+      music,
     };
     let frame = self.frame(&moment, Surface::Area, size, None);
     let radius = samples.first().map_or(0.0, |at| at.radius);
@@ -115,7 +117,7 @@ mod tests {
 
   #[test]
   fn its_display_layers_are_drawn_in_order_of_z() {
-    let image = page().draw(4, 2, 0.0, 0, &Variables::new());
+    let image = page().draw(4, 2, 0.0, 0, &Variables::new(), None);
     assert_eq!(row(&image), [RED, RED, BLUE, BLUE]);
   }
 
@@ -123,7 +125,7 @@ mod tests {
   fn it_plays_at_the_time_its_given() {
     let at = |time: f32| {
       *page()
-        .draw(4, 2, time, 0, &Variables::new())
+        .draw(4, 2, time, 0, &Variables::new(), None)
         .get_pixel(0, 1)
     };
     assert_eq!(at(0.5), CLEAR);
@@ -133,7 +135,7 @@ mod tests {
   #[test]
   fn its_variables_are_the_ones_its_given() {
     let variables = Variables::from([("right".into(), Value::from(RED))]);
-    let image = page().draw(4, 2, 0.0, 0, &variables);
+    let image = page().draw(4, 2, 0.0, 0, &variables, None);
     assert_eq!(row(&image), [RED; 4]);
   }
 
@@ -160,6 +162,7 @@ mod tests {
       size: Vec2::new(4.0, 2.0),
       surface: Surface::Area,
       visits: None,
+      music: None,
     };
     layer.sample(&Sample::new(Vec2::new(0.5, 1.5), 0.0), &frame)
   }
@@ -212,6 +215,7 @@ mod tests {
         size: Vec2::new(4.0, 2.0),
         surface: Surface::Area,
         visits: None,
+        music: None,
       };
       Layer::new(Fill::new(fill)).sample(&Sample::new(Vec2::new(3.5, 0.5), 0.0), &frame)
     };

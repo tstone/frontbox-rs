@@ -1,7 +1,7 @@
 use axum::body::Bytes;
 use axum::extract::ws::{Message, Utf8Bytes};
 use frontbox_core::prelude::app_tracer::{
-  ConfigView, DriverState, StepEnding, TraceEvent, TracerControlEvent,
+  ConfigView, DriverState, MusicAuditionRequested, SoundPreviewRequested, StepEnding, TraceEvent, TracerControlEvent,
 };
 use frontbox_core::prelude::{
   AppPlane, ConfigDomainValue, DEFAULT_LIGHT_RADIUS, Hardware, Resources, Rgb, RoutineCompleted,
@@ -21,7 +21,7 @@ use crate::editor_preview::{MachinePreview, MachineScene};
 use crate::macro_player::{Observed, PlayerInput};
 use crate::macros::short_name;
 use crate::protocol::*;
-use crate::scene_render::{PreviewMachine, render_clip, render_scene, shown_scene, with_assets};
+use crate::scene_render::{ResolvedPreviewTrack, PreviewMachine, render_clip, render_scene, shown_scene, with_assets};
 
 const LOG_CAPACITY: usize = 2500;
 const RECENT_EVENTS_PER_SYSTEM: usize = 10;
@@ -207,18 +207,24 @@ impl ConsoleHub {
     let _ = control.send(TracerControlEvent::SetConfig { key, value });
   }
 
-  /// Play a sound from the content folder in the app, at `volume` (1.0 is as recorded), from `skip` seconds in, and cut
-  /// off after `length` seconds if given
-  pub fn play_sound(&self, sound: String, volume: f32, skip: f32, length: Option<f32>) {
+  /// Play a sound from the content folder in the app, as `request` says
+  pub fn play_sound(&self, request: SoundPreviewRequested) {
     let state = self.state.lock().unwrap();
     let Some(control) = &state.control else {
       return;
     };
-    let _ = control.send(TracerControlEvent::PlaySound {
-      sound,
-      volume,
-      skip,
-      length,
+    let _ = control.send(TracerControlEvent::PlaySound(request));
+  }
+
+  /// Play a music track in the app from a time, over its music, or stop the one played this way with `None`
+  pub fn audition_music(&self, request: Option<MusicAuditionRequested>) {
+    let state = self.state.lock().unwrap();
+    let Some(control) = &state.control else {
+      return;
+    };
+    let _ = control.send(match request {
+      Some(request) => TracerControlEvent::AuditionMusic(request),
+      None => TracerControlEvent::EndAudition,
     });
   }
 
@@ -243,12 +249,13 @@ impl ConsoleHub {
     cycle: Option<u32>,
     reference: Option<ReferenceScene>,
     seed: u32,
+    music: Option<PreviewTrack>,
   ) -> Option<Utf8Bytes> {
     let machine = self.preview_machine();
     let resources = self.resources();
     let message = match tokio::task::spawn_blocking(move || {
       render_scene(
-        source, size, machine, resources, time, cycle, reference, seed,
+        source, size, machine, resources, time, cycle, reference, seed, music,
       )
     })
     .await
@@ -272,13 +279,14 @@ impl ConsoleHub {
     cycle: u32,
     reference: Option<ReferenceScene>,
     seed: u32,
+    music: Option<PreviewTrack>,
   ) -> Option<Message> {
     let machine = self.preview_machine();
     let failed =
       |error: String| serialize(&ServerMessage::SceneClipFailed { id, error }).map(Message::Text);
     let resources = self.resources();
     match tokio::task::spawn_blocking(move || {
-      render_clip(id, source, size, machine, resources, cycle, reference, seed)
+      render_clip(id, source, size, machine, resources, cycle, reference, seed, music)
     })
     .await
     {
@@ -292,7 +300,8 @@ impl ConsoleHub {
   }
 
   /// Has the machine show a moment of a scene, for `EditorPreviewSystem` to take. Only the newest waits. Reading the
-  /// scene's assets runs off the runtime. A scene that can't be drawn changes nothing, as the editor says why.
+  /// scene's assets runs off the runtime. A scene that can't be drawn changes nothing, as the editor says why. With
+  /// `music`, the scene follows that track, played along from its start, and the machine plays it while it plays.
   pub async fn show_on_machine(
     &self,
     source: SceneSource,
@@ -300,17 +309,19 @@ impl ConsoleHub {
     cycle: Option<u32>,
     seed: u32,
     playing: bool,
+    music: Option<PreviewTrack>,
   ) {
     let resources = self.resources();
     let last = self.state.lock().unwrap().machine_scene.clone();
     let read = tokio::task::spawn_blocking(move || {
       let (scene, ron) = shown_scene(source)?;
+      let music = ResolvedPreviewTrack::load(music, &resources);
       match last {
-        Some((last_ron, scene)) if last_ron == ron => Ok((ron, scene)),
-        _ => Ok((ron, Arc::new(with_assets(scene, &resources)?))),
+        Some((last_ron, scene)) if last_ron == ron => Ok((ron, scene, music)),
+        _ => Ok((ron, Arc::new(with_assets(scene, &resources)?), music)),
       }
     });
-    let (ron, scene) = match read.await {
+    let (ron, scene, music) = match read.await {
       Ok(Ok(read)) => read,
       Ok(Err::<_, String>(error)) => {
         log::debug!(target: "frontbox::console", "A scene can't be shown on the machine: {error}");
@@ -332,6 +343,7 @@ impl ConsoleHub {
       time,
       playing,
       seed,
+      preview_track: music,
     }));
   }
 

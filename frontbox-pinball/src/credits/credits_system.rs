@@ -69,9 +69,10 @@ impl CreditsSystem {
   }
 
   /// A scene to play each time a start press adds no player, in place of the one frontbox comes with
-  /// (`START_REFUSED_SCENE`, a sound). It isn't played for a press that chooses
-  /// from the program menu (`StartRefusedReason::MenuOpen`), which isn't a refusal to the player. For a scene per
-  /// reason, watch `StartRefused` instead.
+  /// (`START_REFUSED_SCENE`, a sound). It isn't played while the program menu is open
+  /// (`StartRefusedReason::MenuOpen`) or another program runs (`StartRefusedReason::OtherProgramRunning`), where the
+  /// start button may be theirs, so a press isn't a refusal to the player. For a scene per reason, watch
+  /// `StartRefused` instead.
   pub fn start_refused_scene(mut self, scene: PlayableScene<Completes>) -> Self {
     self.start_refused_scene = Some(scene);
     self
@@ -152,8 +153,11 @@ impl CreditsSystem {
 
   fn refuse(&self, reason: StartRefusedReason, ctx: &SystemContext) {
     log::info!(target: "frontbox::credits", "Start pressed, no player added: {reason:?}");
-    if reason != StartRefusedReason::MenuOpen
-      && let Some(scene) = &self.start_refused_scene
+    // the start button may be working the menu or the program
+    if !matches!(
+      reason,
+      StartRefusedReason::MenuOpen | StartRefusedReason::OtherProgramRunning
+    ) && let Some(scene) = &self.start_refused_scene
     {
       ctx.play_scene(scene);
     }

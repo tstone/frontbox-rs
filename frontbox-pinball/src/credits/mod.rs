@@ -37,6 +37,6 @@ pub enum StartRefusedReason {
   BallsReturning,
   /// The program menu is open, where the start button may be choosing from it
   MenuOpen,
-  /// Something that isn't a game is running (a jukebox, an LED test)
+  /// Something that isn't a game is running (a jukebox, an LED test), where the start button may be its own
   OtherProgramRunning,
 }

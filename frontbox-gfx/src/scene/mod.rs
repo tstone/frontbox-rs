@@ -33,6 +33,7 @@
 //!   size: Default::default(),
 //!   surface: Surface::Sequence,
 //!   visits: None,
+//!   music: None,
 //! };
 //! let colors: Vec<Rgba<u8>> = line.samples().map(|s| layer.sample(&s, &frame)).collect();
 //! # assert_eq!(colors[0], Rgba::red());
@@ -64,6 +65,7 @@ mod bounds;
 mod cells;
 mod color_adjust;
 mod contour;
+mod detected_tempo;
 mod external_envelope;
 pub mod file;
 mod fill;
@@ -79,6 +81,7 @@ mod layer;
 #[cfg(test)]
 mod layer_tests;
 mod modulated;
+mod music_time;
 mod named_value;
 mod nested_scene;
 mod node;
@@ -91,6 +94,8 @@ mod shape;
 mod shape_adjust;
 mod shape_generator;
 mod sound;
+mod sound_analysis;
+mod sound_bands;
 mod surface;
 mod sweep;
 #[cfg(test)]
@@ -107,6 +112,7 @@ pub use animatable::*;
 pub use assets::*;
 pub use bounds::*;
 pub use cells::CellStyle;
+pub use detected_tempo::*;
 pub use color_adjust::*;
 pub(crate) use contour::Contour;
 pub use external_envelope::*;
@@ -124,6 +130,7 @@ pub use inputs::*;
 pub use keyframes::*;
 pub use layer::*;
 pub use modulated::*;
+pub use music_time::*;
 pub use named_value::*;
 pub use nested_scene::*;
 pub use node::*;
@@ -136,6 +143,8 @@ pub use shape::*;
 pub use shape_adjust::*;
 pub use shape_generator::*;
 pub use sound::SOUND_EXTENSIONS;
+pub use sound_analysis::*;
+pub use sound_bands::*;
 pub use surface::*;
 pub use sweep::*;
 pub use text_layout::*;

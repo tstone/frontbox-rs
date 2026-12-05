@@ -21,6 +21,19 @@ pub struct Timing {
   #[serde(default, skip_serializing_if = "EndBehavior::is_clear")]
   #[cfg_attr(feature = "ts", ts(as = "Option<EndBehavior>", optional))]
   pub end: EndBehavior,
+  /// Beats a minute it was written at, for a scene that keeps time with the music: while music with a tempo plays, it
+  /// plays faster or slower to match it, so what's on a beat stays on the beat. Its sounds start where they're placed
+  /// on that faster or slower timeline, and play as recorded. Without music, or without this, it plays as written.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[cfg_attr(feature = "ts", ts(optional))]
+  pub tempo: Option<f32>,
+  /// For one that repeats and has a tempo: while music with a tempo plays, where it is in its cycle is taken from how
+  /// many beats the music is past its first, rather than from when it started. Its cycles start every so many beats of
+  /// the music, as many as a cycle is long, so its first bar lands on a bar of the music however late it started,
+  /// joining its cycle partway. Without music, it plays from its start as written.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+  pub aligned_to_beats: bool,
 }
 
 impl Timing {
@@ -29,6 +42,8 @@ impl Timing {
       duration,
       cycle,
       end: EndBehavior::Clear,
+      tempo: None,
+      aligned_to_beats: false,
     }
   }
 
@@ -37,11 +52,50 @@ impl Timing {
     self
   }
 
-  /// Errors if the duration isn't a positive number
+  /// Keeps time with the music, written at `bpm` beats a minute
+  pub fn tempo(mut self, bpm: f32) -> Self {
+    self.tempo = Some(bpm);
+    self
+  }
+
+  /// Takes where it is in its cycle from the music's beats, for one that repeats
+  /// ([`aligned_to_beats`](Self::aligned_to_beats)). It needs a tempo.
+  pub fn aligned_to_beats(mut self) -> Self {
+    self.aligned_to_beats = true;
+    self
+  }
+
+  /// Seconds into its cycle it is with the music `beats` past its first beat, for one that repeats and is aligned to
+  /// beats. `None` for one that isn't, or without a tempo. Before the music's first beat, it counts back from it.
+  pub fn aligned_time(&self, beats: f64) -> Option<f32> {
+    let tempo = self.tempo.filter(|tempo| *tempo > 0.0)?;
+    if !(self.aligned_to_beats && self.repeats() && beats.is_finite()) {
+      return None;
+    }
+    let cycle_beats = f64::from(self.duration) * f64::from(tempo) / 60.0;
+    Some((beats.rem_euclid(cycle_beats) * 60.0 / f64::from(tempo)) as f32)
+  }
+
+  /// How much faster than written it plays with music at `bpm` beats a minute playing: 1 without a tempo of its own,
+  /// or without one for the music
+  pub fn speed_with_music(&self, bpm: Option<f64>) -> f32 {
+    match (self.tempo, bpm) {
+      (Some(tempo), Some(bpm)) if tempo > 0.0 && bpm.is_finite() && bpm > 0.0 => {
+        (bpm / f64::from(tempo)) as f32
+      }
+      _ => 1.0,
+    }
+  }
+
+  /// Errors if the duration isn't a positive number, there's a tempo that isn't, or it's aligned to beats without one
   pub fn check(&self) -> Result<(), SceneError> {
-    match self.duration.is_finite() && self.duration > 0.0 {
-      true => Ok(()),
-      false => Err(SceneError::NoDuration),
+    if !(self.duration.is_finite() && self.duration > 0.0) {
+      return Err(SceneError::NoDuration);
+    }
+    match self.tempo {
+      Some(tempo) if !(tempo.is_finite() && tempo > 0.0) => Err(SceneError::NoTempo),
+      None if self.aligned_to_beats => Err(SceneError::AlignedWithoutTempo),
+      _ => Ok(()),
     }
   }
 
@@ -132,5 +186,63 @@ mod tests {
     assert_eq!(Timing::new(0.5, Cycle::Once).length(), Some(0.5));
     assert_eq!(Timing::new(0.5, Cycle::Times(4)).length(), Some(2.0));
     assert_eq!(Timing::new(0.5, Cycle::Forever).length(), None);
+  }
+
+  #[test]
+  fn a_scene_with_a_tempo_plays_as_much_faster_as_the_music_is() {
+    let at_120 = Timing::new(2.0, Cycle::Once).tempo(120.0);
+    assert_eq!(at_120.speed_with_music(Some(150.0)), 1.25);
+    assert_eq!(at_120.speed_with_music(Some(60.0)), 0.5);
+    assert_eq!(at_120.speed_with_music(None), 1.0);
+    assert_eq!(Timing::new(2.0, Cycle::Once).speed_with_music(Some(150.0)), 1.0);
+  }
+
+  #[test]
+  fn a_tempo_has_to_be_more_than_zero() {
+    assert!(Timing::new(1.0, Cycle::Once).tempo(128.0).check().is_ok());
+    for tempo in [0.0, -1.0, f32::NAN] {
+      assert_eq!(
+        Timing::new(1.0, Cycle::Once).tempo(tempo).check(),
+        Err(SceneError::NoTempo)
+      );
+    }
+  }
+
+  #[test]
+  fn one_aligned_to_beats_is_where_the_music_is_in_a_cycle() {
+    // 2 bars of 4 beats at 120: a cycle is 8 beats, 4 seconds
+    let aligned = Timing::new(4.0, Cycle::Forever).tempo(120.0).aligned_to_beats();
+    assert_eq!(aligned.aligned_time(0.0), Some(0.0));
+    assert_eq!(aligned.aligned_time(3.0), Some(1.5));
+    assert_eq!(aligned.aligned_time(19.0), Some(1.5), "two cycles and 3 beats on");
+    assert_eq!(aligned.aligned_time(-1.0), Some(3.5), "a beat before the first");
+    assert_eq!(Timing::new(4.0, Cycle::Forever).tempo(120.0).aligned_time(3.0), None);
+    assert_eq!(
+      Timing::new(4.0, Cycle::Once).tempo(120.0).aligned_to_beats().aligned_time(3.0),
+      None,
+      "one that plays once starts straight away"
+    );
+  }
+
+  #[test]
+  fn one_aligned_to_beats_needs_a_tempo() {
+    assert_eq!(
+      Timing::new(4.0, Cycle::Forever).aligned_to_beats().check(),
+      Err(SceneError::AlignedWithoutTempo)
+    );
+    assert!(Timing::new(4.0, Cycle::Forever).tempo(120.0).aligned_to_beats().check().is_ok());
+  }
+
+  #[test]
+  fn a_tempo_reads_and_writes_as_ron() {
+    let timing = Timing::new(2.0, Cycle::Forever).tempo(128.0);
+    let written = ron::to_string(&timing).unwrap();
+    assert!(!written.contains("aligned_to_beats"), "{written}");
+    assert_eq!(ron::from_str::<Timing>(&written).unwrap(), timing);
+    let aligned = timing.aligned_to_beats();
+    assert_eq!(ron::from_str::<Timing>(&ron::to_string(&aligned).unwrap()).unwrap(), aligned);
+    let old: Timing = ron::from_str("(duration: 2.0, cycle: Forever)").unwrap();
+    assert_eq!(old.tempo, None);
+    assert!(!old.aligned_to_beats);
   }
 }

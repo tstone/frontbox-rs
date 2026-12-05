@@ -85,6 +85,67 @@ const FONTS: [(&str, &[u8]); 20] = [
   ),
 ];
 
+/// Where each of the fonts came from: its BitFontMaker2 gallery page, by its id there, and who made it, as
+/// `assets/fonts/CREDITS.md` lists them. Every one is in the public domain.
+const CREDITS: [FontCredit; 20] = [
+  FontCredit::new("frontbox/fonts/16bfZX.ttf", "petrnita", 246),
+  FontCredit::new("frontbox/fonts/5x5PixelFont.ttf", "MarioMaker54321", 5350),
+  FontCredit::new("frontbox/fonts/ByteSize.ttf", "JOEY", 4843),
+  FontCredit::new("frontbox/fonts/CorePixel.ttf", "CoRe", 13790),
+  FontCredit::new("frontbox/fonts/DMDSmall.ttf", "DevBat", 5993),
+  FontCredit::new("frontbox/fonts/ImpactBits.ttf", "JapanYoshi", 846),
+  FontCredit::new("frontbox/fonts/LCDBlock.ttf", "vacuumfan7072", 217),
+  FontCredit::new("frontbox/fonts/ldcBlackRound.ttf", "lagdotcom", 828),
+  FontCredit::new("frontbox/fonts/Minimal4.ttf", "Saint11", 2086),
+  FontCredit::new("frontbox/fonts/monobit.ttf", "memesbruh03", 3171),
+  FontCredit::new("frontbox/fonts/MooseNooks.ttf", "bavarianrobotdiner", 2095),
+  FontCredit::new("frontbox/fonts/NESCyrillic.ttf", "xbost", 234),
+  FontCredit::new("frontbox/fonts/OwlsNInk.ttf", "DubzyWubzyUbzy", 556),
+  FontCredit::new("frontbox/fonts/SirClive.ttf", "GilesBooth", 2051),
+  FontCredit::new("frontbox/fonts/TenFatGuys.ttf", "Geoff", 332),
+  FontCredit::new("frontbox/fonts/TimesNewPixel.ttf", "IshPassion", 1890),
+  FontCredit::new("frontbox/fonts/TinyPix.ttf", "BlastBrothers", 4440),
+  FontCredit::new("frontbox/fonts/TinyTim.ttf", "tulamide", 450),
+  FontCredit::new("frontbox/fonts/VSansSerif8bold.ttf", "quatrus", 399),
+  FontCredit::new("frontbox/fonts/Webslinger.ttf", "JayWright", 922),
+];
+
+/// Where a font this crate comes with came from, by the name a scene uses for it, such as `frontbox/fonts/TinyPix.ttf`
+pub fn font_credit(name: &str) -> Option<&'static FontCredit> {
+  CREDITS.iter().find(|credit| credit.name == name)
+}
+
+/// Where a font frontbox comes with came from: its page in the BitFontMaker2 gallery, and who made it
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FontCredit {
+  /// The name a scene uses for it
+  pub name: &'static str,
+  /// Their name in the gallery
+  pub author: &'static str,
+  /// Its id in the gallery
+  pub gallery_id: u32,
+}
+
+impl FontCredit {
+  const fn new(name: &'static str, author: &'static str, gallery_id: u32) -> Self {
+    Self {
+      name,
+      author,
+      gallery_id,
+    }
+  }
+
+  /// Its page in the BitFontMaker2 gallery
+  pub fn url(&self) -> String {
+    format!("https://www.pentacom.jp/pentacom/bitfontmaker2/gallery/?id={}", self.gallery_id)
+  }
+
+  /// Every font frontbox comes with is in the public domain
+  pub fn license(&self) -> &'static str {
+    "Public Domain"
+  }
+}
+
 /// The pixel fonts this crate comes with, by the name a scene uses for them. Each is crisp at its
 /// [`Font::pixel_size`], or a whole multiple of it: 16 for each of them.
 pub(crate) fn fonts() -> impl Iterator<Item = (&'static str, Font)> {
@@ -109,6 +170,15 @@ mod tests {
   #[test]
   fn every_bundled_font_loads() {
     assert_eq!(fonts().count(), FONTS.len());
+  }
+
+  #[test]
+  fn every_bundled_font_has_its_credit() {
+    for (name, _) in FONTS {
+      let credit = font_credit(name).unwrap_or_else(|| panic!("{name} has a credit"));
+      assert!(credit.url().ends_with(&format!("?id={}", credit.gallery_id)));
+    }
+    assert_eq!(font_credit("fonts/mine.ttf"), None);
   }
 
   #[test]
@@ -140,6 +210,7 @@ mod tests {
         time: 0.0,
         playback_seed: 0,
         variables: &variables,
+        music: None,
         defaults: no_variables(),
         values: no_values(),
         modulators: no_modulators(),

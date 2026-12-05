@@ -5,7 +5,7 @@ import EventsTab from './events/EventsTab'
 import ConfigTab from './config/ConfigTab'
 import ColorTab from './color/ColorTab'
 import MetricsTab from './metrics/MetricsTab'
-import ScenesTab from './scenes/ScenesTab'
+import ResourcesTab from './resources/ResourcesTab'
 
 /**
  * What a tab shows, which the tab bar groups them by:
@@ -32,7 +32,7 @@ export const tabs: TabDefinition[] = [
   { id: 'config', label: 'Config', group: 'settings', component: ConfigTab },
   { id: 'color', label: 'Color', group: 'settings', component: ColorTab },
   { id: 'metrics', label: 'Metrics', group: 'history', component: MetricsTab },
-  { id: 'scenes', label: 'Scenes', group: 'authoring', component: ScenesTab },
+  { id: 'resources', label: 'Resources', group: 'authoring', component: ResourcesTab },
 ]
 
 /** The tabs in each group, in order */

@@ -16,7 +16,21 @@ pub const SOUND_EXTENSIONS: [&str; 4] = ["wav", "mp3", "ogg", "flac"];
 /// Decodes the sound in `bytes`, from the file `name`, into the mean square of its channels at each frame, and how many
 /// frames a second it has. That's all an analysis of its loudness needs, whatever its channels. Errors say why it
 /// couldn't be decoded.
+#[cfg(test)]
 pub(crate) fn decode_power(name: &str, bytes: Vec<u8>) -> Result<(Vec<f32>, u32), String> {
+  let mut power = Vec::new();
+  let rate = decode_frames(name, bytes, |frame| power.push(frame_power(frame)))?;
+  Ok((power, rate))
+}
+
+/// The mean square of a frame's channels
+pub(crate) fn frame_power(frame: &[f32]) -> f32 {
+  frame.iter().map(|sample| sample * sample).sum::<f32>() / frame.len().max(1) as f32
+}
+
+/// Decodes the sound in `bytes`, from the file `name`, handing each frame's samples, one for each of its channels, to
+/// `each`. Gives back how many frames a second it has. Errors say why it couldn't be decoded.
+pub(crate) fn decode_frames(name: &str, bytes: Vec<u8>, mut each: impl FnMut(&[f32])) -> Result<u32, String> {
   let mut hint = Hint::new();
   if let Some(extension) = Path::new(name).extension().and_then(|e| e.to_str()) {
     hint.with_extension(extension);
@@ -39,7 +53,6 @@ pub(crate) fn decode_power(name: &str, bytes: Vec<u8>) -> Result<(Vec<f32>, u32)
     .make(&track.codec_params, &DecoderOptions::default())
     .map_err(|error| error.to_string())?;
 
-  let mut power = Vec::new();
   let mut sample_rate = track.codec_params.sample_rate;
   loop {
     let packet = match format.next_packet() {
@@ -61,15 +74,10 @@ pub(crate) fn decode_power(name: &str, bytes: Vec<u8>) -> Result<(Vec<f32>, u32)
     let channels = spec.channels.count().max(1);
     let mut samples = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
     samples.copy_interleaved_ref(decoded);
-    power.extend(
-      samples
-        .samples()
-        .chunks(channels)
-        .map(|frame| frame.iter().map(|sample| sample * sample).sum::<f32>() / channels as f32),
-    );
+    samples.samples().chunks(channels).for_each(&mut each);
   }
   match sample_rate {
-    Some(rate) if rate > 0 => Ok((power, rate)),
+    Some(rate) if rate > 0 => Ok(rate),
     _ => Err("its sample rate isn't known".into()),
   }
 }

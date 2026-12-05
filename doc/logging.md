@@ -81,6 +81,7 @@ A filter matches every target that starts with it, so `frontbox::ball_management
 | `frontbox::playfield_drivers` | Playfield drivers going live for a turn, and off after it |
 | `frontbox::credits` | Coins, credits, and start presses that add a player or are refused |
 | `frontbox::leaderboards` | Leaderboard submissions, placements, initials entry, and saving them |
+| `frontbox::jukebox` | The jukebox starting and ending, and the tracks played on it |
 
 ### Output
 

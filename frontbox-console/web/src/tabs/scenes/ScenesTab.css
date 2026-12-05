@@ -1,133 +1,5 @@
-/* ---- choosing a scene ---- */
+/* ---- the scene dialogs' filter boxes, and the tree of scenes and other resources ---- */
 
-.scene-list {
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  height: 100%;
-  max-width: 64rem;
-  margin: 0 auto;
-  padding: 1.5rem;
-}
-
-.scene-list > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.scene-new-button {
-  padding: 0.4rem 1rem;
-  font-size: 0.9375rem;
-  font-weight: 600;
-}
-
-/* the scenes on the left, and what a scene is and the recent ones on the right */
-.scene-list-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 16rem;
-  gap: 1.5rem;
-  flex: 1;
-  min-height: 0;
-}
-
-.scene-list-main {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  min-height: 0;
-}
-
-.scene-list-tools {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.scene-list-tools .filter-input {
-  flex: 1;
-  min-width: 0;
-}
-
-.scene-list-side {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-.scene-list-about {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.8125rem;
-  line-height: 1.5;
-}
-
-.scene-recent h3 {
-  margin: 0 0 0.5rem;
-  color: var(--muted);
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-
-.scene-recent ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.scene-recent button {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  padding: 0.375rem 0.5rem;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.scene-recent button:hover {
-  background: var(--surface-hover);
-}
-
-.scene-recent button:focus-visible {
-  outline: 2px solid var(--accent);
-}
-
-.scene-recent-name,
-.scene-recent-folder {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.scene-recent-folder {
-  color: var(--muted);
-  font-size: 0.75rem;
-}
-
-@media (max-width: 720px) {
-  .scene-list-columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.scene-list h2 {
-  margin: 0;
-  font-size: 1.125rem;
-}
-
-.scene-list .filter-input,
 .scene-dialog .filter-input {
   padding: 0.4rem 0.625rem;
   border: 1px solid var(--border);
@@ -138,12 +10,10 @@
   font-size: 0.8125rem;
 }
 
-.scene-list .filter-input::placeholder,
 .scene-dialog .filter-input::placeholder {
   color: var(--muted);
 }
 
-.scene-list .filter-input:focus-visible,
 .scene-dialog .filter-input:focus-visible {
   border-color: var(--accent);
   outline: none;
@@ -3131,6 +3001,20 @@ label.scene-button:hover {
   content: '';
 }
 
+/* a line down the lanes at each beat of a scene that keeps time with the music, stronger at each bar */
+.scene-timeline-beats {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0.75rem;
+  bottom: 0;
+  left: calc(var(--label-width) + 1rem);
+  background:
+    repeating-linear-gradient(to right, color-mix(in srgb, var(--border) 90%, transparent) 0 1px, transparent 1px calc(100% * var(--bar-fraction))),
+    repeating-linear-gradient(to right, color-mix(in srgb, var(--border) 45%, transparent) 0 1px, transparent 1px calc(100% * var(--beat-fraction)));
+  pointer-events: none;
+}
+
 /* the times sit above the shade over the lanes, so they carry their own */
 .scene-timeline-ruler::after {
   position: absolute;
@@ -4229,4 +4113,73 @@ label.scene-button:hover {
 
 .scene-pool > .scene-add-modifier {
   align-self: flex-start;
+}
+
+/* an external envelope's gate, and a made-up sound going through its gate and slew */
+.scene-envelope-graphs {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+
+.scene-envelope-graphs figure {
+  margin: 0;
+  min-width: 0;
+}
+
+.scene-envelope-graphs svg {
+  display: block;
+  width: 100%;
+  height: 72px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.scene-envelope-graphs figcaption {
+  margin-top: 2px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.scene-envelope-threshold {
+  stroke: var(--warn);
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.scene-envelope-sound {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.scene-envelope-followed {
+  fill: color-mix(in srgb, var(--accent) 35%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* a prop's fields under its kind, such as an envelope's or a modulator's: spaced apart, as the prop's own column is tight */
+.scene-prop-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+/* the "i" beside the modulator dropdown and its buttons */
+.scene-modulator-pick .info-tip {
+  align-self: center;
+}
+
+/* a short note or a button with an "i" beside it for the rest */
+.scene-with-info {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
 }

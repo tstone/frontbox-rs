@@ -1,7 +1,8 @@
 use frontbox_console::protocol::{
-  ClientMessage, FontInfo, ImageGeneratorInfo, ImageInfo, MacroInfo, PaletteList, RenderedClip,
-  ServerMessage, ShapeGeneratorInfo,
+  ClientMessage, FontInfo, ImageGeneratorInfo, ImageInfo, MacroInfo, MoveRequest, PaletteList, RenderedClip,
+  ResourceListing, ServerMessage, ShapeGeneratorInfo,
 };
+use frontbox_sound::Track;
 use frontbox_core::prelude::Hardware;
 use frontbox_core::prelude::app_tracer::TraceEvent;
 use frontbox_core::provided::PowerFilters;
@@ -23,8 +24,11 @@ fn main() {
   ShapeGeneratorInfo::export_all(&cfg).unwrap();
   ImageGeneratorInfo::export_all(&cfg).unwrap();
   PaletteList::export_all(&cfg).unwrap();
+  MoveRequest::export_all(&cfg).unwrap();
   MacroInfo::export_all(&cfg).unwrap();
   PowerFilters::export_all(&cfg).unwrap();
+  ResourceListing::export_all(&cfg).unwrap();
+  Track::export_all(&cfg).unwrap();
   export_named_colors(&out);
 }
 

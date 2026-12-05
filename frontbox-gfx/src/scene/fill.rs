@@ -530,6 +530,7 @@ impl FillNode {
             start + env.elapsed(),
             env.playback_seed,
             passed,
+            env.music,
           )
         });
         ResolvedFillNode::Generated {

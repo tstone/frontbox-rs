@@ -448,6 +448,7 @@ pub(crate) fn env<'a>(frame: &LayerFrame<'a>) -> Env<'a> {
     lap: lap(frame.surface, 0.0),
     visits: None,
     fill_frame: Affine2::IDENTITY,
+    music: frame.music,
   }
 }
 

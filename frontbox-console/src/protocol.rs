@@ -358,6 +358,33 @@ pub struct ImageInfo {
   pub duration: f32,
 }
 
+/// Everything in the app's resources that the Resources tab lists, by kind, each sorted by name
+#[derive(Clone, serde::Serialize, TS)]
+pub struct ResourceListing {
+  pub scenes: Vec<ResourceEntry>,
+  pub images: Vec<ResourceEntry>,
+  pub fonts: Vec<ResourceEntry>,
+  /// Leaving out music, which is listed on its own
+  pub sounds: Vec<ResourceEntry>,
+  pub music: Vec<ResourceEntry>,
+  pub palettes: Vec<ResourceEntry>,
+  pub shape_generators: Vec<ResourceEntry>,
+  pub image_generators: Vec<ResourceEntry>,
+}
+
+/// One item in the app's resources. One that's neither built in nor from code is a file in the content folder.
+#[derive(Clone, serde::Serialize, TS)]
+pub struct ResourceEntry {
+  /// Its path in the content folder, or the name code added it by
+  pub name: String,
+  /// Frontbox comes with it, in the bundle every app adds
+  pub built_in: bool,
+  /// The app's own code added it, such as a generator, which can't be a file
+  pub from_code: bool,
+  /// For one built in or from code, a file at its path in the content folder is used in its place
+  pub replaced: bool,
+}
+
 /// A font a scene can use, so an editor can offer sizes it draws crisply at
 #[derive(Clone, serde::Serialize, TS)]
 pub struct FontInfo {
@@ -366,6 +393,8 @@ pub struct FontInfo {
   pub pixel_size: Option<f32>,
   /// For a pixel font, how many of its pixels tall its capital letters are
   pub cap_height: Option<f32>,
+  /// Where it came from, if that's known
+  pub credit: Option<crate::font_credits::FontCredit>,
 }
 
 /// A shape generator the app has added, which a scene's `External` shape can name, so an editor can offer it and a
@@ -458,6 +487,8 @@ pub struct ClipSound {
   pub skip: f32,
   /// Seconds it plays before it's cut off, or `None` to play to its end
   pub length: Option<f32>,
+  /// Its layer's volume at each of the clip's frames, for one whose volume can change, to follow while it plays
+  pub volumes: Option<Vec<f32>>,
 }
 
 /// A rectangle in a scene
@@ -562,6 +593,9 @@ pub enum ClientMessage {
     /// same choices, so the moments of one play of the scene agree.
     #[serde(default)]
     seed: u32,
+    /// The music it's rendered with, as its preview plays one under it
+    #[serde(default)]
+    music: Option<PreviewTrack>,
   },
   /// Render a whole cycle of a scene for the client to play. Answered with a clip, or `SceneClipFailed`.
   RenderClip {
@@ -575,6 +609,9 @@ pub enum ClientMessage {
     /// As for `RenderScene`
     #[serde(default)]
     seed: u32,
+    /// As for `RenderScene`
+    #[serde(default)]
+    music: Option<PreviewTrack>,
   },
   /// Show a moment of a scene on the machine itself, while its editor preview is running (`EditorPreviewSystem`).
   /// Nothing happens otherwise, or for a scene that can't be drawn, which leaves the last one showing.
@@ -589,6 +626,10 @@ pub enum ClientMessage {
     seed: u32,
     /// Whether the machine plays on from there, or holds that moment
     playing: bool,
+    /// The editor's preview track, as for `RenderScene`. The scene follows it wherever its clock is, and the machine
+    /// plays it while the scene plays.
+    #[serde(default)]
+    music: Option<PreviewTrack>,
   },
   /// Take the scene shown with `ShowOnMachine` off the machine
   ClearMachinePreview,
@@ -602,7 +643,16 @@ pub enum ClientMessage {
     volume: f32,
     skip: f32,
     length: Option<f32>,
+    /// Its volume at times after it starts, each in seconds, followed in a line from one to the next. Empty keeps
+    /// `volume`.
+    #[serde(default)]
+    volumes: Vec<(f32, f32)>,
   },
+  /// Play a music track on the machine from `from` seconds in, over the game's music, as the track editor does to hear
+  /// its loop go round. Nothing plays if the app has no music system.
+  AuditionMusic { track: String, from: f64 },
+  /// Stop the track from `AuditionMusic`, and go back to the game's music
+  EndAudition,
   /// Queue a macro from the content folder, by its name there, to play after any playing or queued
   PlayMacro { name: String },
   /// Stop the macro playing and empty the queue
@@ -630,6 +680,16 @@ pub enum SceneSource {
 #[derive(Clone, PartialEq, serde::Deserialize, TS)]
 pub struct ReferenceScene {
   pub name: String,
+}
+
+/// A music track a scene is rendered with, as an editor's preview plays it under the scene: what follows the music,
+/// such as an envelope on it or a modulator on its beats, follows this track. `from` is the seconds into the track the
+/// scene starts at, and it plays on from there alongside the scene, across its cycles.
+#[derive(Clone, PartialEq, serde::Deserialize, TS)]
+pub struct PreviewTrack {
+  /// Its name as music, such as `music/district.mp3`
+  pub track: String,
+  pub from: f64,
 }
 
 /// How many points to sample a scene at where the machine doesn't say. A display is drawn at its own size, and only one
@@ -666,4 +726,13 @@ pub struct PaletteInfo {
   pub author: Option<String>,
   /// Why its file couldn't be read
   pub error: Option<String>,
+}
+
+/// A file in the content folder to move to another name, into another folder or renamed where it is, by its kind in the
+/// Resources tab's listing
+#[derive(serde::Deserialize, TS)]
+pub struct MoveRequest {
+  pub kind: String,
+  pub from: String,
+  pub to: String,
 }

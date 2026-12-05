@@ -3,13 +3,14 @@ use std::sync::{Arc, Mutex};
 
 use image::RgbaImage;
 
-use crate::scene::{Picture, Variables};
+use crate::scene::{MusicTime, Picture, Variables};
 
 /// A scene that another draws inside it, through a [`FillNode::Scene`](crate::scene::FillNode::Scene). Scenes are
 /// `frontbox-scene`'s, which this crate doesn't know, so that crate draws them through this.
 pub trait NestedScene: fmt::Debug + Send + Sync {
   /// Its display layers drawn on an image `width` by `height`, `time` seconds after it started, with `variables` from
-  /// the scene it's in and `playback_seed` for its random props
+  /// the scene it's in and `playback_seed` for its random props. `music` is where the music being heard is, which
+  /// the scene it's in keeps time with.
   fn draw(
     &self,
     width: u32,
@@ -17,6 +18,7 @@ pub trait NestedScene: fmt::Debug + Send + Sync {
     time: f32,
     playback_seed: u32,
     variables: &Variables,
+    music: Option<&MusicTime>,
   ) -> RgbaImage;
 }
 
@@ -47,6 +49,7 @@ impl LoadedScene {
     time: f32,
     playback_seed: u32,
     variables: Variables,
+    music: Option<&MusicTime>,
   ) -> Arc<Picture> {
     let key = DrawnKey {
       width,
@@ -54,6 +57,7 @@ impl LoadedScene {
       time: time.to_bits(),
       playback_seed,
       variables,
+      music: music.cloned(),
     };
     if let Some((_, picture)) = self
       .kept
@@ -66,7 +70,7 @@ impl LoadedScene {
     }
     let image = self
       .scene
-      .draw(width, height, time, playback_seed, &key.variables);
+      .draw(width, height, time, playback_seed, &key.variables, key.music.as_ref());
     let picture = Arc::new(Picture::new(image));
     let mut kept = self.kept.lock().unwrap();
     if kept.len() >= Self::KEPT {
@@ -86,6 +90,7 @@ struct DrawnKey {
   time: u32,
   playback_seed: u32,
   variables: Variables,
+  music: Option<MusicTime>,
 }
 
 #[cfg(test)]
@@ -114,7 +119,15 @@ mod tests {
   }
 
   impl NestedScene for Columns {
-    fn draw(&self, width: u32, height: u32, time: f32, _: u32, variables: &Variables) -> RgbaImage {
+    fn draw(
+      &self,
+      width: u32,
+      height: u32,
+      time: f32,
+      _: u32,
+      variables: &Variables,
+      _: Option<&MusicTime>,
+    ) -> RgbaImage {
       self.draws.fetch_add(1, Ordering::Relaxed);
       let reds = match variables.get("reds") {
         Some(Value::Float(reds)) => *reds,
@@ -210,16 +223,17 @@ mod tests {
   fn a_drawing_is_kept_for_the_same_moment_and_variables() {
     let columns = Arc::new(Columns::default());
     let loaded = LoadedScene::new(columns.clone());
-    loaded.draw(4, 2, 1.0, 0, Variables::new());
-    loaded.draw(4, 2, 1.0, 0, Variables::new());
+    loaded.draw(4, 2, 1.0, 0, Variables::new(), None);
+    loaded.draw(4, 2, 1.0, 0, Variables::new(), None);
     assert_eq!(columns.draws.load(Ordering::Relaxed), 1);
-    loaded.draw(4, 2, 2.0, 0, Variables::new());
+    loaded.draw(4, 2, 2.0, 0, Variables::new(), None);
     loaded.draw(
       4,
       2,
       1.0,
       0,
       Variables::from([("reds".into(), Value::Float(1.0))]),
+      None,
     );
     assert_eq!(columns.draws.load(Ordering::Relaxed), 3);
   }

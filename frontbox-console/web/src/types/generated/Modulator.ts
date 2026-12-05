@@ -2,16 +2,23 @@
 import type { Waveform } from "./Waveform";
 
 /**
- * A repeating wave timed to the scene cycle, which [`Modulated`] props move by
+ * A repeating wave timed to the scene cycle, or to the beats of the music playing, which [`Modulated`] props move by
  *
  * [`Keyframes`](crate::scene::Keyframes) are in seconds, so a wave made of keys drifts when the scene's duration
  * changes. This keeps the same number of waves per cycle at any duration.
  *
- * In RON: `(waveform: (attack: (curve: Linear)), rate: 2.0)`
+ * In RON: `(waveform: (attack: (curve: Linear)), rate: 2.0)`, or `(waveform: ..., rate: 1.0, beats: 4.0)` for a wave
+ * every four beats
  */
 export type Modulator = { waveform: Waveform, 
 /**
  * Waves per scene cycle, at least 1. A whole number starts each cycle at the same point in the wave. A fraction
  * carries on across cycles, so 1.5 starts every other cycle halfway through a wave.
  */
-rate: number, };
+rate: number, 
+/**
+ * Beats of the music per wave, in place of `rate`: each wave starts on a beat, counted from the track's first beat,
+ * so 4 starts one on every bar of four. Takes the tempo from the playing track's file. While no music with a tempo
+ * plays, it keeps time with the scene at 120 beats a minute.
+ */
+beats?: number, };

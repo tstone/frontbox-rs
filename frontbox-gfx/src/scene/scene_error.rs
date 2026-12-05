@@ -7,8 +7,14 @@ pub enum SceneError {
   NoTiming { layer: String },
   /// The timing's duration isn't a positive number
   NoDuration,
+  /// The timing's tempo isn't a positive number
+  NoTempo,
+  /// The timing takes its place in a cycle from the music's beats, but has no tempo to count them by
+  AlignedWithoutTempo,
   /// A modulator's wave goes by less than once a cycle
   ModulatorTooSlow { modulator: String },
+  /// A modulator synced to beats has no positive number of beats per wave
+  NoBeats { modulator: String },
   /// Two traversals in a layer's graph have the same name
   SameTraversalName { layer: String, traversal: String },
   /// A traversal's fixed rate isn't a positive number
@@ -23,6 +29,10 @@ pub enum SceneError {
   NoSoundToFollow { sound: String },
   /// An external envelope's attack or release isn't 0 or more seconds
   NegativeSlew { sound: String },
+  /// An external envelope's gain isn't a number of decibels, its threshold isn't from 0 to 1, or its ratio is under 1
+  NoGate { sound: String },
+  /// An external envelope follows a custom band that isn't a range of frequencies above 0
+  NoBand { sound: String },
   /// Part of a layer goes behind a layer that isn't under it on the same thing at the same z
   NoLayerBehind { layer: String, behind: String },
   /// Part of a layer goes down to a z that isn't lower than the layer's own
@@ -46,9 +56,17 @@ impl fmt::Display for SceneError {
         write!(f, "{layer} changes over time, so the scene needs a timing")
       }
       Self::NoDuration => write!(f, "a scene's duration must be more than zero"),
+      Self::NoTempo => write!(f, "a scene's tempo must be more than zero beats a minute"),
+      Self::AlignedWithoutTempo => {
+        write!(f, "a scene aligned to the music's beats needs a tempo")
+      }
       Self::ModulatorTooSlow { modulator } => write!(
         f,
         "modulator \"{modulator}\" needs a rate of at least 1 wave per cycle"
+      ),
+      Self::NoBeats { modulator } => write!(
+        f,
+        "modulator \"{modulator}\" needs more than zero beats per wave"
       ),
       Self::SameTraversalName { layer, traversal } => write!(
         f,
@@ -70,6 +88,14 @@ impl fmt::Display for SceneError {
       Self::NegativeSlew { sound } => write!(
         f,
         "the envelope following \"{sound}\" needs an attack and release of 0 or more seconds"
+      ),
+      Self::NoGate { sound } => write!(
+        f,
+        "the envelope following \"{sound}\" needs a gain in decibels, a threshold from 0 to 1, and a ratio of 1 or more"
+      ),
+      Self::NoBand { sound } => write!(
+        f,
+        "the envelope following \"{sound}\" needs a band from above 0 Hz to somewhere higher"
       ),
       Self::NoLayerBehind { layer, behind } => write!(
         f,

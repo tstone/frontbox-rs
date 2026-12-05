@@ -242,7 +242,7 @@ mod tests {
     ProgramMenu {
       programs: vec![STANDARD, JUKEBOX],
       highlighted,
-      descriptions: [(JUKEBOX, "Play any track")].into(),
+      descriptions: [(JUKEBOX, "Play music")].into(),
     }
   }
 
@@ -277,10 +277,7 @@ mod tests {
     let (at, variables) = system.shown.clone().unwrap();
     assert_eq!(at, 1);
     assert_eq!(sent(&variables, "name"), Value::from("Jukebox"));
-    assert_eq!(
-      sent(&variables, "description"),
-      Value::from("Play any track")
-    );
+    assert_eq!(sent(&variables, "description"), Value::from("Play music"));
 
     // one registered without a description has an empty line
     system.on_event(&changed(menu(Some(STANDARD))), &context.sys_ctx());

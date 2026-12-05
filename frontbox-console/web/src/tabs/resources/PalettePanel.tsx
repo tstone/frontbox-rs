@@ -23,7 +23,7 @@ import type { DisplayView } from '../../types/generated/DisplayView'
 import type { PaletteInfo } from '../../types/generated/PaletteInfo'
 import type { ConfigDomainValue } from '../../types/generated/ConfigDomainValue'
 import { ConfigControl } from '../config/ConfigTab'
-import { HoldButton } from './HoldButton'
+import { HoldButton } from '../color/HoldButton'
 import './PalettePanel.css'
 
 /** `FORCE_PALETTE`'s key, in `frontbox-scene/src/forced_palette.rs` */
@@ -120,7 +120,7 @@ export default function PalettePanel() {
     const lit = current()
     if (!machinePreviewRunning() || machine.connection !== 'connected' || !lit) return
     const ron = paletteScene(shown().map((at) => colors()[at]), lit, machine.displays)
-    showOnMachine({ source: { Ron: ron }, time: 0, cycle: null, seed: 0, playing: false })
+    showOnMachine({ source: { Ron: ron }, time: 0, cycle: null, seed: 0, playing: false, music: null })
   })
 
   /** The palettes listed: the game's first, then those being tried, then the rest */
@@ -371,7 +371,12 @@ function LospecField(props: { onTry: (slug: string) => Promise<void> }) {
 
   return (
     <form class="palette-field" onSubmit={submit}>
-      <span class="palette-field-label">From Lospec</span>
+      <span class="palette-field-label">
+        From Lospec{' '}
+        <a class="palette-field-link" href="https://lospec.com/palette-list" target="_blank" rel="noreferrer" title="Lospec's list of palettes, in a new tab">
+          Browse palettes <icons.ExternalLink aria-hidden="true" />
+        </a>
+      </span>
       <div class="palette-field-row">
         <input
           type="text"

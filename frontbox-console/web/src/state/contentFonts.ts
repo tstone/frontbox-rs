@@ -9,18 +9,34 @@ export const contentFonts = () => fonts().map(({ name }) => name)
 /** For a pixel font, the size that's one scene unit to its pixels, which it's crisp at whole multiples of */
 export const fontPixelSize = (name: string) => fonts().find((font) => font.name === name)?.pixel_size ?? undefined
 
+/** Where a font came from, if that's known: its page, who made it, and its license */
+export const fontCredit = (name: string) => fonts().find((font) => font.name === name)?.credit ?? undefined
+
+/**
+ * Adds a font from the BitFontMaker2 gallery to the content folder, by its id or the link to its page, giving back its
+ * name. The machine fetches it, as the gallery doesn't let the console's page. Throws what to show if it can't.
+ */
+export async function addFontFromGallery(typed: string): Promise<string> {
+  const response = await fetch('/content/font-gallery', { method: 'POST', body: typed })
+  const text = await response.text()
+  if (!response.ok) throw new Error(text || "The font couldn't be added")
+  await refreshContentFonts()
+  return text
+}
+
 /** The tallest a preview's capitals are drawn, in CSS pixels */
 const PREVIEW_CAP_HEIGHT = 16
 
 /**
  * The CSS font size a font is previewed at. A pixel font is drawn at the largest whole multiple of its pixel size that
- * keeps its capitals at most `PREVIEW_CAP_HEIGHT`, so its pixels stay square, or scaled down past that for a large one.
+ * keeps its capitals at most `capHeight` CSS pixels, so its pixels stay square, or scaled down past that for a large one.
+ * Any other font is drawn at 1.125rem, scaled as `capHeight` is.
  */
-export function fontPreviewSize(name: string): string {
+export function fontPreviewSize(name: string, capHeight = PREVIEW_CAP_HEIGHT): string {
   const font = fonts().find((each) => each.name === name)
-  if (font?.pixel_size == null || font.cap_height == null) return '1.125rem'
-  const multiple = Math.floor(PREVIEW_CAP_HEIGHT / font.cap_height)
-  return multiple >= 1 ? `${font.pixel_size * multiple}px` : `${(font.pixel_size * PREVIEW_CAP_HEIGHT) / font.cap_height}px`
+  if (font?.pixel_size == null || font.cap_height == null) return `${(1.125 * capHeight) / PREVIEW_CAP_HEIGHT}rem`
+  const multiple = Math.floor(capHeight / font.cap_height)
+  return multiple >= 1 ? `${font.pixel_size * multiple}px` : `${(font.pixel_size * capHeight) / font.cap_height}px`
 }
 
 /** The CSS font families a font has been loaded into the page under, by its name */

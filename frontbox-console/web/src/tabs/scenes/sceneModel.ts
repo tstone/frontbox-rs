@@ -69,6 +69,60 @@ export const TIME_STEP = 0.01
 
 export const snap = (seconds: number) => Math.round(seconds / TIME_STEP) * TIME_STEP
 
+/** The beats a bar is counted in, on the timeline of a scene that keeps time with the music */
+export const BEATS_PER_BAR = 4
+
+/** How finely times snap in a scene that keeps time with the music: to a sixteenth note, a quarter of a beat */
+const BEAT_STEP = 1 / 4
+
+/** The tempo a scene is first given when it's made to keep time with the music without a track to take one from */
+export const DEFAULT_TEMPO = 120
+
+/** Seconds a beat lasts in a scene that keeps time with the music, at the tempo it's written at. `undefined` for one that doesn't. */
+export function beatSeconds(scene: Scene): number | undefined {
+  const tempo = scene.timing?.tempo
+  return tempo && tempo > 0 ? 60 / tempo : undefined
+}
+
+/**
+ * `seconds` snapped to where times are kept: a sixteenth note in a scene that keeps time with the music, so a key put
+ * near a beat lands on it, or else [`TIME_STEP`]
+ */
+export function snapIn(scene: Scene, seconds: number): number {
+  const beat = beatSeconds(scene)
+  if (beat === undefined) return snap(seconds)
+  const step = beat * BEAT_STEP
+  // kept to a few places, as a beat at most tempos doesn't come to a round number of seconds
+  return Number((Math.round(seconds / step) * step).toFixed(5))
+}
+
+/**
+ * A count of beats as bar and beat, both from 1, as music is counted: beat 5 is `2.1`. Partway through a beat, the
+ * sixteenth it's on is a third part, so a quarter of a beat past `2.1` is `2.1.2`.
+ */
+export function barAndBeat(beats: number): string {
+  const sixteenths = Math.floor(beats / BEAT_STEP + 1e-6)
+  const perBeat = 1 / BEAT_STEP
+  const whole = Math.floor(sixteenths / perBeat)
+  const bar = `${Math.floor(whole / BEATS_PER_BAR) + 1}.${(whole % BEATS_PER_BAR) + 1}`
+  const sixteenth = sixteenths % perBeat
+  return sixteenth === 0 ? bar : `${bar}.${sixteenth + 1}`
+}
+
+/** A moment on the timeline as it's shown: bar and beat in a scene that keeps time with the music, or seconds */
+export function timeLabel(scene: Scene, seconds: number): string {
+  const beat = beatSeconds(scene)
+  return beat === undefined ? `${seconds.toFixed(2)} s` : barAndBeat(seconds / beat)
+}
+
+/** A stretch of the timeline as it's shown: beats in a scene that keeps time with the music, or seconds */
+export function spanLabel(scene: Scene, seconds: number): string {
+  const beat = beatSeconds(scene)
+  if (beat === undefined) return `${seconds.toFixed(2)} s`
+  const beats = Number((seconds / beat).toFixed(2))
+  return beats === 1 ? '1 beat' : `${beats} beats`
+}
+
 /** A range for each axis. A plain number uses the first. */
 export type Ranges = [Range, Range]
 
@@ -348,9 +402,20 @@ export function waveformHeight({ attack, decay }: Waveform, position: number): n
 }
 
 /** Where in its modulator's wave a modulated prop is, 0 to 1, at `cycles` into the scene (counting the ones already played), with its phase at `phase` then */
-export function wavePosition({ rate }: Modulator, phase: number, cycles: number) {
-  const position = (cycles * rate + phase) % 1
+export function wavePosition(modulator: Modulator, phase: number, cycles: number, duration: number) {
+  const position = (cycles * wavesPerCycle(modulator, duration) + phase) % 1
   return position < 0 ? position + 1 : position
+}
+
+/** The tempo a modulator synced to beats keeps without music, as `UNSYNCED_BPM` in frontbox-gfx has it */
+const UNSYNCED_BPM = 120
+
+/**
+ * How many of a modulator's waves go by in a cycle `duration` seconds long. One synced to beats keeps time with the
+ * music on the machine, so here it's shown at the tempo it keeps without any.
+ */
+export function wavesPerCycle({ rate, beats }: Modulator, duration: number) {
+  return beats === undefined ? rate : (duration * UNSYNCED_BPM) / 60 / beats
 }
 
 /** The widest spread for a prop holding values like `like`: for a color, every hue */
@@ -372,7 +437,7 @@ export function startingValue<T extends SceneValue>(prop: Prop<T>, scene: Scene,
     const { spread, modulator: name, phase } = prop.Modulated
     const modulator = scene.modulators?.[name]
     if (!modulator || !spreadFits(spread, fallback)) return fallback
-    const position = wavePosition(modulator, startingValue(phase, scene, 0), 0)
+    const position = wavePosition(modulator, startingValue(phase, scene, 0), 0, 0)
     return asLike(spreadAt(spread, waveformHeight(modulator.waveform, position)), fallback)
   }
   // an envelope rests at the low end of its spread, where its sound is silent
@@ -559,14 +624,39 @@ export function changesEachCycle(scene: Scene) {
     repeats(scene) &&
     propUses(reading(scene)).some(({ lens }) => {
       const prop = lens.get()
-      return 'Random' in prop || ('Modulated' in prop && !Number.isInteger(scene.modulators?.[prop.Modulated.modulator]?.rate ?? 0))
+      return 'Random' in prop || ('Modulated' in prop && changesWave(scene.modulators?.[prop.Modulated.modulator], scene.timing?.duration ?? 0))
     })
   )
 }
 
-/** Scene with a timing, which it needs before it can have keyframes. A new one is `duration` long and repeats. */
+/**
+ * Whether a modulator's wave is somewhere else at the start of each cycle: one that doesn't go by a whole number of times
+ * a cycle, or one synced to the music's beats, which are nothing to do with the scene's cycle
+ */
+function changesWave(modulator: Modulator | undefined, duration: number) {
+  if (!modulator) return false
+  return modulator.beats !== undefined || !Number.isInteger(wavesPerCycle(modulator, duration))
+}
+
+/**
+ * The timing the scene being edited had before its last track went, which took the timing with it. It isn't the file's,
+ * and only comes back as the scene needs a timing again, so a track taken away and put back keeps its length, repeats,
+ * and tempo.
+ */
+let droppedTiming: Timing | null = null
+
+/** Starts editing a scene with no timing kept from another */
+export function forgetDroppedTiming() {
+  droppedTiming = null
+}
+
+/**
+ * Scene with a timing, which it needs before it can have keyframes: the one it had before its last track went, or else a
+ * new one `duration` long that repeats
+ */
 export function withTiming(scene: Scene, duration = 1): Scene {
-  return scene.timing ? scene : { ...scene, timing: { duration, cycle: 'Forever' } }
+  if (scene.timing) return scene
+  return { ...scene, timing: droppedTiming ?? { duration, cycle: 'Forever' } }
 }
 
 /** How long an image takes to play on the timeline, if its file says */
@@ -816,6 +906,10 @@ function propUses(scene: Lens<Scene>, surfaces: LayerSurfaces = () => null) {
   })
 
   layerIndex = null
+  surface = null
+
+  const sounds = field(scene, 'sounds')
+  sounds.get().forEach((sound, index) => use(soundVolume(item(sounds, index)), `${soundLabel(sound, index)} · Volume`, both(VOLUME)))
 
   const values = field(scene, 'values') as Lens<Record<string, NamedValue>>
   for (const [name, value] of Object.entries(values.get() ?? {})) {
@@ -832,10 +926,10 @@ export function layerVisible(layer: Lens<SceneLayer>): Lens<Prop<boolean>> {
   return { get: () => visible.get() ?? { Fixed: true }, set: (next) => visible.set('Fixed' in next && next.Fixed === true ? undefined : next) }
 }
 
-/** A sound layer's volume, which is 1 when the file leaves it out, as the file does then */
-export function soundVolume(layer: Lens<SoundLayer>): Lens<number> {
+/** A sound layer's volume, read when it starts, which is a fixed 1 when the file leaves it out, as the file does then */
+export function soundVolume(layer: Lens<SoundLayer>): Lens<Prop<number>> {
   const volume = field(layer, 'volume')
-  return { get: () => volume.get() ?? 1, set: (next) => volume.set(next === 1 ? undefined : next) }
+  return { get: () => volume.get() ?? { Fixed: 1 }, set: (next) => volume.set('Fixed' in next && next.Fixed === 1 ? undefined : next) }
 }
 
 /** What to call a layer, which is its place from the bottom until it's given a name */
@@ -931,7 +1025,7 @@ function held(prop: Prop<SceneValue>, scene: Scene): Prop<SceneValue> {
     const { modulator: name, spread, phase } = prop.Modulated
     const modulator = scene.modulators?.[name]
     if (!modulator) return prop
-    const height = waveformHeight(modulator.waveform, wavePosition(modulator, startingValue(phase, scene, 0), 0))
+    const height = waveformHeight(modulator.waveform, wavePosition(modulator, startingValue(phase, scene, 0), 0, 0))
     return { Random: { picks: [newPick(0)], spread: pointOf(spread, height), seed: 0 } }
   }
   if ('Random' in prop) return { Random: { ...prop.Random, spread: pointOf(prop.Random.spread, 0.5) } }
@@ -980,7 +1074,9 @@ export const soundLabel = (layer: SoundLayer, index: number) =>
 function envelopeUsers(scene: Lens<Scene>, name: string) {
   return propUses(scene).filter(({ lens }) => {
     const prop = lens.get()
-    return 'ExternalEnvelope' in prop && prop.ExternalEnvelope.source.Sound.layer === name
+    if (!('ExternalEnvelope' in prop)) return false
+    const { source } = prop.ExternalEnvelope
+    return 'Sound' in source && source.Sound.layer === name
   })
 }
 
@@ -1008,7 +1104,7 @@ export function withSoundRenamed(scene: Scene, index: number, to: string | undef
   for (const { lens } of envelopeUsers(editing, from)) {
     const prop = lens.get() as Extract<Prop<SceneValue>, { ExternalEnvelope: unknown }>
     const { source } = prop.ExternalEnvelope
-    lens.set({ ExternalEnvelope: { ...prop.ExternalEnvelope, source: { Sound: { ...source.Sound, layer: to } } } })
+    if ('Sound' in source) lens.set({ ExternalEnvelope: { ...prop.ExternalEnvelope, source: { Sound: { ...source.Sound, layer: to } } } })
   }
   return renamed
 }
@@ -1115,7 +1211,8 @@ export function withTimesScaled(scene: Scene, by: number): Scene {
 export function withoutDroppedTiming(current: Scene, next: Scene): Scene {
   const tracks = (scene: Scene) => sceneTracks(reading(scene)).length
   if (!next.timing || tracks(current) === 0 || tracks(next) > 0 || traverses(next) || next.sounds.length > 0) return next
-  const { timing: _, ...rest } = next
+  const { timing, ...rest } = next
+  droppedTiming = timing
   return rest
 }
 
@@ -1280,8 +1377,12 @@ export const BRANCHING: Range = { ...UNIT, rest: 0.3 }
 export const STEPS: Range = { min: 0, max: 10, step: 0.1, rest: 0 }
 /** An envelope's attack or release, in seconds: fine enough for a few milliseconds */
 export const SLEW: Range = { min: 0, max: 2, step: 0.005, rest: 0 }
+/** Decibels an envelope is turned up or down by before its gate */
+export const GAIN: Range = { min: -24, max: 24, step: 0.5, rest: 0 }
 /** Waves per scene cycle, at least one, as `MIN_RATE` in frontbox-gfx has it. Fractions carry a wave on across cycles. */
 export const WAVE_RATE: Range = { min: 1, max: 16, step: 0.25, rest: 1 }
+/** Beats of the music per wave, for a modulator synced to them: from a sixteenth note up to four bars of four */
+export const WAVE_BEATS: Range = { min: 0.25, max: 16, step: 0.25, rest: 1 }
 /** A fraction of a star's leg is dropped, so a spread goes one past the last, as it does for `frameRanges` */
 /** A number written out as text, such as a bonus counted up */
 export const NUMBER: Range = { min: 0, max: 100_000, step: 1, rest: 0 }

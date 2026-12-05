@@ -22,10 +22,25 @@ export type ExternalEnvelope = { source: EnvelopeSource,
  */
 spread: Spread, 
 /**
+ * Decibels the curve is turned up (or down, below 0) by before anything else, so a quiet band reaches the top of its
+ * spread. What's turned up past the peak stays at the peak.
+ */
+gain?: number, 
+/**
  * Seconds the curve takes to rise from 0 to its peak, at the fastest. 0 rises as fast as the content does.
  */
 attack?: number, 
 /**
  * Seconds the curve takes to fall from its peak to 0, at the fastest. 0 falls as fast as the content does.
  */
-release?: number, };
+release?: number, 
+/**
+ * How high the curve has to be, from 0 to 1 of its peak, to come through as it is. Below it, the curve is pushed down
+ * by `ratio`, as a gate or expander does, so the quiet between hits is ignored. 0 lets everything through.
+ */
+threshold?: number, 
+/**
+ * How steeply the curve falls below `threshold`: at 2, a value half the threshold comes through at a quarter of it,
+ * and at 4, at a sixteenth. 1 doesn't push it down at all. None is a gate, shutting everything below the threshold.
+ */
+ratio?: number, };
