@@ -21,6 +21,8 @@ use crate::macros::Macro;
 pub enum ServerMessage {
   Init(Snapshot),
   Trace(TraceRecord),
+  /// Work the app's run loop handled. A tick is only sent once something happened during it or because of it.
+  Work(WorkRecord),
   Leds(LedColors),
   Configs(ConfigList),
   /// Sent only to the client that asked, in reply to `QueryMetrics`
@@ -71,6 +73,9 @@ pub struct Snapshot {
   pub macros: MacroStatus,
   #[ts(as = "Vec<TraceRecord>")]
   pub log: VecDeque<TraceRecord>, // oldest first
+  /// The work sent to clients (`ServerMessage::Work`), oldest first. Cleared with the log.
+  #[ts(as = "Vec<WorkRecord>")]
+  pub work: VecDeque<WorkRecord>,
 }
 
 /// Who holds a slot, and who gets it back
@@ -130,6 +135,43 @@ pub struct TraceRecord {
   pub at_ms: u64,
   pub game: Option<GameState>,
   pub event: TraceEvent,
+  /// The id of the run loop's work it happened during, which names what caused that work in turn. `None` outside of
+  /// any, as at boot.
+  pub work: Option<u64>,
+  /// The system acting: the one the work was for, or that sent the trace itself
+  pub system: Option<u64>,
+  /// When the app sent it, in microseconds since its run loop started. Unlike `at_ms`, this is the app's own clock.
+  pub loop_us: u64,
+}
+
+/// One unit of work the app's run loop handled: a queued message, a tick, a timer firing, or a console command. What it
+/// caused names its `id`: work queued while it was handled has it as `cause`, and traces sent then have it as `work`.
+/// See `HandledWork` in frontbox-core.
+#[derive(Clone, serde::Serialize, TS)]
+pub struct WorkRecord {
+  /// Unique among all work
+  pub id: u64,
+  /// The work being handled when this was queued. `None` for a root: from the machine, the console, a tick, or a
+  /// timer.
+  pub cause: Option<u64>,
+  /// The system that queued it, or whose timer fired. `None` for work the run loop queued itself.
+  pub by: Option<u64>,
+  /// For a timer firing, the work that created the timer
+  pub scheduled_by: Option<u64>,
+  /// What it was: a message's name (`EmitEvent`, `SetState`), `Tick`, `Timer`, or a console command's name
+  pub label: &'static str,
+  /// The type name of the event, state, or routine it carried, if any
+  pub type_name: Option<&'static str>,
+  /// When the console got its record, in milliseconds since the console started (as `TraceRecord::at_ms`)
+  pub at_ms: u64,
+  pub game: Option<GameState>,
+  /// When handling started, in microseconds since the app's run loop started (as `TraceRecord::loop_us`)
+  pub loop_us: u64,
+  pub duration_us: u64,
+  /// Messages waiting in the run loop's queue as it was handled
+  pub queue_depth: usize,
+  /// Systems an event it delivered skipped as inactive. Their children were skipped too.
+  pub skipped: Vec<u64>,
 }
 
 #[derive(Clone, Default, serde::Serialize, TS)]

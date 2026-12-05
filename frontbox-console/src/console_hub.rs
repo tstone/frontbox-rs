@@ -1,7 +1,8 @@
 use axum::body::Bytes;
 use axum::extract::ws::{Message, Utf8Bytes};
 use frontbox_core::prelude::app_tracer::{
-  ConfigView, DriverState, MusicAuditionRequested, SoundPreviewRequested, StepEnding, TraceEvent, TracerControlEvent,
+  ConfigView, DriverState, HandledWork, MusicAuditionRequested, SoundPreviewRequested, StepEnding,
+  Trace, TraceEvent, TracerControlEvent,
 };
 use frontbox_core::prelude::{
   AppPlane, ConfigDomainValue, DEFAULT_LIGHT_RADIUS, Hardware, Resources, Rgb, RoutineCompleted,
@@ -24,6 +25,18 @@ use crate::protocol::*;
 use crate::scene_render::{ResolvedPreviewTrack, PreviewMachine, render_clip, render_scene, shown_scene, with_assets};
 
 const LOG_CAPACITY: usize = 2500;
+/// Records of work the run loop handled, kept apart from the log. Ticks alone add one for each tick.
+const HANDLED_WORK_CAPACITY: usize = 5000;
+/// Records of work sent to clients (`Snapshot::work`). Mirrored in `web/src/state/reactions.ts`.
+const WORK_LOG_CAPACITY: usize = 5000;
+/// Ticks not sent to clients yet, in case what they caused arrives later: a trace a system queued during one, or work
+/// it queued. Both arrive soon after the tick, so only the latest are kept.
+const UNSENT_TICKS_KEPT: usize = 256;
+/// Work recently named by a trace sent to clients, so a tick's record, which arrives after the traces sent during it,
+/// can tell whether any were
+const TRACED_WORK_KEPT: usize = 64;
+/// `HandledWork::label` for a tick
+const TICK_LABEL: &str = "Tick";
 const RECENT_EVENTS_PER_SYSTEM: usize = 10;
 /// Mirrored in `web/src/state/console.ts`
 const RECENT_STATUSES_PER_SYSTEM: usize = 10;
@@ -61,6 +74,9 @@ impl ConsoleHub {
         },
         started: Instant::now(),
         next_seq: 0,
+        handled_work: VecDeque::new(),
+        unsent_ticks: VecDeque::new(),
+        traced_work: VecDeque::new(),
         plane_images: Vec::new(),
         light_radius: DEFAULT_LIGHT_RADIUS,
         resources: Arc::default(),
@@ -601,7 +617,85 @@ impl ConsoleHub {
     }
   }
 
-  pub fn ingest(&self, event: TraceEvent) {
+  /// Keep the record of work the app's run loop handled, in its own ring, and send it to clients. Every tick has a
+  /// record, so a tick is only sent once something happened during it (a trace naming it) or because of it (work
+  /// naming it as its cause). Traces sent during work arrive before its record, but a trace a system queued during it,
+  /// and the work it caused, arrive after.
+  pub fn record_work(&self, work: HandledWork) {
+    let mut guard = self.state.lock().unwrap();
+    let state = &mut *guard;
+    if state.handled_work.len() >= HANDLED_WORK_CAPACITY {
+      state.handled_work.pop_front();
+    }
+    state.handled_work.push_back(work.clone());
+
+    if let Some(cause) = work.cause {
+      self.send_unsent_tick(state, cause);
+    }
+    let record = WorkRecord {
+      id: work.id,
+      cause: work.cause,
+      by: work.by,
+      scheduled_by: work.scheduled_by,
+      label: work.label,
+      type_name: work.type_name,
+      at_ms: state.started.elapsed().as_millis() as u64,
+      game: state.snapshot.game.clone(),
+      loop_us: work.loop_us,
+      duration_us: work.duration_us,
+      queue_depth: work.queue_depth,
+      skipped: work.skipped,
+    };
+    if record.label == TICK_LABEL && !state.traced_work.contains(&record.id) {
+      if state.unsent_ticks.len() >= UNSENT_TICKS_KEPT {
+        state.unsent_ticks.pop_front();
+      }
+      state.unsent_ticks.push_back(record);
+    } else {
+      self.send_work(state, record);
+    }
+  }
+
+  /// Notes that a trace sent to clients named the work `work`, sending it first if it's a tick that wasn't sent
+  fn note_traced(&self, state: &mut HubState, work: u64) {
+    self.send_unsent_tick(state, work);
+    if state.traced_work.back() != Some(&work) {
+      if state.traced_work.len() >= TRACED_WORK_KEPT {
+        state.traced_work.pop_front();
+      }
+      state.traced_work.push_back(work);
+    }
+  }
+
+  /// Sends the tick `id`, if it's one that wasn't sent
+  fn send_unsent_tick(&self, state: &mut HubState, id: u64) {
+    // ticks arrive in the order of their ids
+    if let Ok(index) = state.unsent_ticks.binary_search_by_key(&id, |tick| tick.id)
+      && let Some(tick) = state.unsent_ticks.remove(index)
+    {
+      self.send_work(state, tick);
+    }
+  }
+
+  fn send_work(&self, state: &mut HubState, record: WorkRecord) {
+    if let Some(message) = serialize(&ServerMessage::Work(record.clone())) {
+      // no receivers is fine; nobody has the page open
+      let _ = self.tx.send(message);
+    }
+    let work = &mut state.snapshot.work;
+    if work.len() >= WORK_LOG_CAPACITY {
+      work.pop_front();
+    }
+    work.push_back(record);
+  }
+
+  pub fn ingest(&self, trace: impl Into<Trace>) {
+    let Trace {
+      work,
+      system,
+      loop_us,
+      event,
+    } = trace.into();
     if is_redundant(&event) {
       return;
     }
@@ -635,6 +729,10 @@ impl ConsoleHub {
       event => event,
     };
 
+    if let Some(work) = work {
+      self.note_traced(state, work);
+    }
+
     // the macro player hears what a wait can be for
     if let Some(player) = &state.player
       && let Some(observed) = observed(&event, state.snapshot.hardware.as_ref())
@@ -660,6 +758,9 @@ impl ConsoleHub {
       // the end of a game is still tagged with the game it ended
       game: state.snapshot.game.clone(),
       event,
+      work,
+      system,
+      loop_us,
     };
     state.next_seq += 1;
 
@@ -668,7 +769,7 @@ impl ConsoleHub {
     let message = match transition {
       Some(GameTransition::Started) => {
         if state.snapshot.clear_on_game_start {
-          clear_history(&mut state.snapshot, record.at_ms);
+          state.clear_history(record.at_ms);
         }
         apply(&mut state.snapshot, &record);
         ServerMessage::Init(state.snapshot.clone())
@@ -690,12 +791,13 @@ impl ConsoleHub {
     }
   }
 
-  /// Clears the log, systems' histories, and despawned systems, for a fresh look at what happens next. What's current
-  /// is kept: running systems, their latest status, routines, states, switches, and configs.
+  /// Clears the log, the work the run loop handled, systems' histories, and despawned systems, for a fresh look at what
+  /// happens next. What's current is kept: running systems, their latest status, routines, states, switches, and
+  /// configs.
   pub fn clear_history(&self) {
     let mut state = self.state.lock().unwrap();
     let at_ms = state.started.elapsed().as_millis() as u64;
-    clear_history(&mut state.snapshot, at_ms);
+    state.clear_history(at_ms);
     self.send_init(&state);
   }
 
@@ -708,17 +810,19 @@ impl ConsoleHub {
   /// Everything the console has, as pretty JSON to look over away from the machine. Serialized off the lock, as it
   /// can be a few megabytes.
   pub fn export(&self) -> Option<String> {
-    let (snapshot, console_ms) = {
+    let (snapshot, console_ms, handled_work) = {
       let state = self.state.lock().unwrap();
       (
         state.snapshot.clone(),
         state.started.elapsed().as_millis() as u64,
+        state.handled_work.clone(),
       )
     };
     let export = Export {
       exported_at: humantime::format_rfc3339_seconds(std::time::SystemTime::now()).to_string(),
       console_ms,
       snapshot,
+      handled_work,
     };
     match serde_json::to_string_pretty(&export) {
       Ok(json) => Some(json),
@@ -1060,6 +1164,7 @@ fn end_open_steps(system: &mut System, at_ms: u64, how: StepEnding) {
 /// keeps its latest status, and the routine steps it still holds, so what's current still shows.
 fn clear_history(snapshot: &mut Snapshot, at_ms: u64) {
   snapshot.log.clear();
+  snapshot.work.clear();
   snapshot
     .systems
     .retain(|system| system.despawned_ms.is_none());
@@ -1121,6 +1226,8 @@ struct Export {
   /// The console's time then, in milliseconds since it started, to compare with the `at_ms` times in it
   console_ms: u64,
   snapshot: Snapshot,
+  /// The latest records of work the run loop handled, oldest first, which aren't in the snapshot's log
+  handled_work: VecDeque<HandledWork>,
 }
 
 /// What a client gets when it first connects
@@ -1135,6 +1242,13 @@ struct HubState {
   snapshot: Snapshot,
   started: Instant,
   next_seq: u64,
+  /// The latest records of work the run loop handled, oldest first (`ConsoleHub::record_work`), including every tick
+  handled_work: VecDeque<HandledWork>,
+  /// Ticks that haven't been sent to clients, as nothing has happened during or because of them yet. Oldest first,
+  /// which is in the order of their ids.
+  unsent_ticks: VecDeque<WorkRecord>,
+  /// The work the latest traces sent to clients named, oldest first
+  traced_work: VecDeque<u64>,
   light_radius: f32,
   resources: Arc<Resources>,
   /// Image files for `snapshot.planes`, by the same index
@@ -1154,6 +1268,16 @@ struct HubState {
   machine_scene: Option<(String, Arc<Scene>)>,
   /// Where macros are asked to play, and told what the app does. `None` until the console starts.
   player: Option<mpsc::UnboundedSender<PlayerInput>>,
+}
+
+impl HubState {
+  /// Clears the snapshot's history (see `clear_history`) and every record of work the run loop handled, as of `at_ms`
+  fn clear_history(&mut self, at_ms: u64) {
+    clear_history(&mut self.snapshot, at_ms);
+    self.handled_work.clear();
+    self.unsent_ticks.clear();
+    self.traced_work.clear();
+  }
 }
 
 /// (expansion board address, breakout, index) to LED name
@@ -1200,6 +1324,169 @@ mod tests {
       ConfigDomainValue::Int(4)
     );
     assert!(state.snapshot.log.is_empty());
+  }
+
+  #[test]
+  fn a_trace_keeps_the_work_and_system_it_came_from() {
+    let hub = ConsoleHub::new();
+    hub.ingest(Trace {
+      work: Some(7),
+      system: Some(3),
+      loop_us: 1200,
+      event: spawned(3, None),
+    });
+
+    let state = hub.state.lock().unwrap();
+    let record = state.snapshot.log.back().unwrap();
+    assert_eq!(
+      (record.work, record.system, record.loop_us),
+      (Some(7), Some(3), 1200)
+    );
+  }
+
+  /// The record of work `id`, labelled `label`, caused by `cause`
+  fn work(id: u64, label: &'static str, cause: Option<u64>) -> HandledWork {
+    HandledWork {
+      id,
+      cause,
+      by: None,
+      scheduled_by: None,
+      label,
+      type_name: None,
+      loop_us: 0,
+      duration_us: 0,
+      queue_depth: 0,
+      skipped: Vec::new(),
+    }
+  }
+
+  /// A trace sent during the work `id`
+  fn traced_during(id: u64) -> Trace {
+    Trace {
+      work: Some(id),
+      system: None,
+      loop_us: 0,
+      event: TraceEvent::RoutineResumed {
+        routine: "TurnEnding",
+      },
+    }
+  }
+
+  /// The ids of the work sent to clients, oldest first
+  fn sent_work(hub: &ConsoleHub) -> Vec<u64> {
+    let state = hub.state.lock().unwrap();
+    state.snapshot.work.iter().map(|record| record.id).collect()
+  }
+
+  #[test]
+  fn handled_work_is_kept_apart_from_the_log_and_bounded() {
+    let hub = ConsoleHub::new();
+    for id in 0..HANDLED_WORK_CAPACITY as u64 + 5 {
+      hub.record_work(work(id, "Tick", None));
+    }
+
+    let state = hub.state.lock().unwrap();
+    assert!(state.snapshot.log.is_empty());
+    assert_eq!(state.handled_work.len(), HANDLED_WORK_CAPACITY);
+    assert_eq!(
+      state.handled_work.front().unwrap().id,
+      5,
+      "the oldest go first"
+    );
+    assert!(state.unsent_ticks.len() <= UNSENT_TICKS_KEPT);
+  }
+
+  #[test]
+  fn work_other_than_a_tick_is_sent_as_it_arrives() {
+    let hub = ConsoleHub::new();
+    hub.record_work(work(1, "SwitchStateChange", None));
+    hub.record_work(work(2, "EmitEvent", Some(1)));
+
+    assert_eq!(sent_work(&hub), [1, 2]);
+  }
+
+  #[test]
+  fn a_tick_nothing_happened_during_is_kept_but_not_sent() {
+    let hub = ConsoleHub::new();
+    hub.record_work(work(1, "Tick", None));
+    // LED changes and configs aren't sent to clients as traces, so don't count
+    hub.ingest(Trace {
+      work: Some(2),
+      system: None,
+      loop_us: 0,
+      event: TraceEvent::LedsRGBChange {
+        expansion: 0,
+        breakout: None,
+        states: Vec::new(),
+      },
+    });
+    hub.record_work(work(2, "Tick", None));
+
+    assert!(sent_work(&hub).is_empty());
+    assert_eq!(hub.state.lock().unwrap().handled_work.len(), 2);
+  }
+
+  #[test]
+  fn a_tick_with_a_trace_during_it_is_sent() {
+    let hub = ConsoleHub::new();
+    hub.ingest(traced_during(1));
+    hub.record_work(work(1, "Tick", None));
+
+    assert_eq!(sent_work(&hub), [1]);
+  }
+
+  #[test]
+  fn a_tick_is_sent_once_work_it_caused_arrives_before_that_work() {
+    let hub = ConsoleHub::new();
+    hub.record_work(work(1, "Tick", None));
+    hub.record_work(work(2, "Tick", None));
+    hub.record_work(work(3, "EmitEvent", Some(1)));
+    hub.record_work(work(4, "SetState", Some(1)));
+
+    assert_eq!(sent_work(&hub), [1, 3, 4], "the tick is sent once");
+  }
+
+  #[test]
+  fn a_tick_is_sent_once_a_trace_queued_during_it_arrives() {
+    let hub = ConsoleHub::new();
+    hub.record_work(work(1, "Tick", None));
+    hub.record_work(work(2, "Tick", None));
+    // a system's driver change during the tick, queued as a trace, arrives after the tick's record
+    hub.ingest(traced_during(2));
+
+    assert_eq!(sent_work(&hub), [2]);
+    let state = hub.state.lock().unwrap();
+    let unsent: Vec<u64> = state.unsent_ticks.iter().map(|tick| tick.id).collect();
+    assert_eq!(unsent, [1]);
+  }
+
+  #[test]
+  fn clearing_the_history_clears_the_work() {
+    let hub = ConsoleHub::new();
+    hub.record_work(work(1, "Tick", None));
+    hub.record_work(work(2, "EmitEvent", None));
+
+    hub.clear_history();
+    // what the cleared tick caused no longer brings it back
+    hub.record_work(work(3, "EmitEvent", Some(1)));
+
+    assert_eq!(sent_work(&hub), [3]);
+    let state = hub.state.lock().unwrap();
+    assert_eq!(state.handled_work.len(), 1);
+  }
+
+  #[test]
+  fn a_game_starting_clears_the_work_when_asked() {
+    let hub = ConsoleHub::new();
+    hub.record_work(work(1, "EmitEvent", None));
+    hub.ingest(TraceEvent::Event {
+      type_name: type_name::<RoutineStarted<GameStarting>>(),
+      event: None,
+      sender: None,
+    });
+
+    assert!(sent_work(&hub).is_empty());
+    assert!(hub.state.lock().unwrap().handled_work.is_empty());
   }
 
   #[test]

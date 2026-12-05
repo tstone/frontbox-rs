@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use super::*;
 
-pub(super) use super::harness::Harness;
+pub(super) use super::harness::{Harness, TracerReceiver};
 
 /// What test systems did or heard, in order. Shared by the systems and the test, and `Send` so the systems can also be
 /// spawned by message.

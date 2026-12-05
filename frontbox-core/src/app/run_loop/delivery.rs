@@ -9,17 +9,25 @@ impl RunLoop {
       sender,
     });
 
-    delivering(event_box.type_name, || {
+    let skipped = delivering(event_box.type_name, || {
       apply_to_systems(
         &self.groups,
         &self.base,
-        &self.app_sender,
+        self.sender(),
         &self.tracers,
         |system, ctx| {
           system.on_event(event_box.event.as_ref(), ctx);
         },
-      );
+      )
     });
+    self.skipped_inactive(skipped);
+  }
+
+  /// Note systems an event skipped as inactive, for the record of the work being handled
+  pub(super) fn skipped_inactive(&self, skipped: Vec<u64>) {
+    if !skipped.is_empty() {
+      self.skipped.borrow_mut().extend(skipped);
+    }
   }
 }
 
@@ -47,7 +55,7 @@ pub(crate) fn apply_to_system<F, T>(
   handle: SystemHandle,
   groups: &Groups,
   base: &AppState,
-  app_sender: &mpsc::UnboundedSender<AppMessage>,
+  app_sender: AttributedSender<'_>,
   tracer_txs: &TracerSenders,
   mut handler: F,
 ) -> Option<T>
@@ -83,22 +91,26 @@ pub(crate) fn is_system_active(
   handle: SystemHandle,
   groups: &Groups,
   base: &AppState,
-  app_sender: &mpsc::UnboundedSender<AppMessage>,
+  app_sender: AttributedSender<'_>,
   tracer_txs: &TracerSenders,
 ) -> bool {
   apply_to_system(handle, groups, base, app_sender, tracer_txs, |_, _| ()).is_some()
 }
 
-/// Apply the given closure to all systems, including those within groups, respecting handle_active
+/// Apply the given closure to all systems, including those within groups, respecting handle_active. Returns the ids of
+/// systems skipped as inactive in active groups, when a tracer is attached to see them.
 pub(crate) fn apply_to_systems<F>(
   groups: &Groups,
   base: &AppState,
-  app_sender: &mpsc::UnboundedSender<AppMessage>,
+  app_sender: AttributedSender<'_>,
   tracer_txs: &TracerSenders,
   mut handler: F,
-) where
+) -> Vec<u64>
+where
   F: FnMut(&mut SystemContainer, &SystemContext),
 {
+  let traced = tracer_txs.is_attached();
+  let mut skipped = Vec::new();
   for (key, group) in groups {
     if group.is_active() {
       for cell in group.values() {
@@ -113,30 +125,35 @@ pub(crate) fn apply_to_systems<F>(
             handler(system, &ctx);
           } else {
             log::trace!(target: "frontbox::systems::delivery", "System {} is inactive, skipping", system.id());
+            if traced {
+              skipped.push(system.id());
+            }
           }
         });
       }
     }
   }
+  skipped
 }
 
 /// The first part of `EmitEventOriginFirst`: traces the event, hands it to the origin, and queues the rest of the
-/// broadcast behind whatever the origin queued in response
+/// broadcast behind whatever the origin queued in response. Returns the origin's id if it was skipped as inactive,
+/// when a tracer is attached to see it.
 pub(crate) fn emit_event_to_origin(
   origin: SystemHandle,
   event_box: EventBox,
   groups: &Groups,
   base: &AppState,
-  app_sender: &mpsc::UnboundedSender<AppMessage>,
+  app_sender: AttributedSender<'_>,
   tracer_txs: &TracerSenders,
-) {
+) -> Vec<u64> {
   tracer_txs.send_lazy(|| TraceEvent::Event {
     type_name: event_box.type_name,
     event: event_box.try_json(),
     sender: Some(origin.id),
   });
 
-  delivering(event_box.type_name, || {
+  let delivered = delivering(event_box.type_name, || {
     apply_to_system(
       origin,
       groups,
@@ -148,25 +165,39 @@ pub(crate) fn emit_event_to_origin(
       },
     )
   });
-  let _ = app_sender.send(AppMessage::EmitEventToOthers(origin, event_box));
+  // the rest of the broadcast continues for the origin
+  let _ = app_sender
+    .by(origin.id)
+    .send(AppMessage::EmitEventToOthers(origin, event_box));
+
+  let skipped = delivered.is_none()
+    && tracer_txs.is_attached()
+    && groups
+      .get(&origin.group)
+      .is_some_and(SystemGroup::is_active)
+    && groups
+      .system(origin)
+      .is_some_and(|system| !system.is_faulted());
+  if skipped { vec![origin.id] } else { Vec::new() }
 }
 
-/// The rest of `EmitEventOriginFirst`: broadcasts to every system but the origin, which already handled the event
+/// The rest of `EmitEventOriginFirst`: broadcasts to every system but the origin, which already handled the event.
+/// Returns the systems skipped as inactive, as [`apply_to_systems`] does.
 pub(crate) fn emit_event_to_others(
   handled_by: SystemHandle,
   event_box: EventBox,
   groups: &Groups,
   base: &AppState,
-  app_sender: &mpsc::UnboundedSender<AppMessage>,
+  app_sender: AttributedSender<'_>,
   tracer_txs: &TracerSenders,
-) {
+) -> Vec<u64> {
   delivering(event_box.type_name, || {
     apply_to_systems(groups, base, app_sender, tracer_txs, |system, ctx| {
       if ctx.handle() != handled_by {
         system.on_event(event_box.event.as_ref(), ctx);
       }
     })
-  });
+  })
 }
 
 /// Whether the system is active, firing its deactivate/reactivate handler and broadcasting the change if its activity
@@ -176,7 +207,7 @@ fn handle_active(
   ctx: &SystemContext,
   groups: &Groups,
   base: &AppState,
-  app_sender: &mpsc::UnboundedSender<AppMessage>,
+  app_sender: AttributedSender<'_>,
   tracer_txs: &TracerSenders,
 ) -> bool {
   let check = system.handle_active(ctx, tracer_txs);
@@ -208,7 +239,7 @@ pub(crate) fn cascade_activity(
   origin: u64,
   groups: &Groups,
   base: &AppState,
-  app_sender: &mpsc::UnboundedSender<AppMessage>,
+  app_sender: AttributedSender<'_>,
   tracer_txs: &TracerSenders,
 ) -> Vec<SystemHandle> {
   let Some(key) = groups.children_group(owner) else {
@@ -262,7 +293,7 @@ pub(crate) fn cascade_activity(
 pub(super) fn emit_activity_changed(
   handle: SystemHandle,
   active: bool,
-  app_sender: &mpsc::UnboundedSender<AppMessage>,
+  app_sender: AttributedSender<'_>,
 ) {
   let event = if active {
     EventBox::new(SystemReactivated::new(handle.id))
@@ -416,7 +447,9 @@ mod tests {
     h.emit(Poke);
     h.emit(Poke);
 
-    let reports: Vec<_> = std::iter::from_fn(|| traces.try_recv().ok())
+    let reports: Vec<_> = traces
+      .events()
+      .into_iter()
       .filter_map(|trace| match trace {
         TraceEvent::SystemStatusReported { id, status } => Some((id, status)),
         _ => None,
@@ -457,7 +490,9 @@ mod tests {
       h.emit(Poke);
     }
 
-    let reports: Vec<_> = std::iter::from_fn(|| traces.try_recv().ok())
+    let reports: Vec<_> = traces
+      .events()
+      .into_iter()
       .filter_map(|trace| match trace {
         TraceEvent::SystemStatusReported { status, .. } => Some(status),
         _ => None,

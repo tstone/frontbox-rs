@@ -1,38 +1,50 @@
 use super::*;
 
 impl RunLoop {
-  pub(super) fn tick(&mut self, delta: Duration) {
+  /// Tick every system, then render them, with `queue_depth` messages waiting on the queue. Each timer that fires is
+  /// work of its own.
+  pub(super) fn tick(&mut self, delta: Duration, queue_depth: usize) {
+    let id = next_work_id();
+    let work = HandledWork {
+      queue_depth,
+      ..HandledWork::new(id, "Tick")
+    };
+    let started = self.begin_work(id, None);
+
     delivering("tick", || {
       // Tick first is where most systems should do any time-based processing
       apply_to_systems(
         &self.groups,
         &self.base,
-        &self.app_sender,
+        self.app_sender.during(self.work),
         &self.tracers,
         |system, ctx| {
-          system.on_tick(delta, ctx);
+          system.on_tick(delta, ctx, &self.tracers);
         },
       );
       self.routines.tick(
         delta,
         &self.groups,
         &self.base,
-        &self.app_sender,
+        self.app_sender.during(self.work),
         &self.tracers,
       );
       // Render is when systems that depend on what others systems have done (e.g. LED or DMD rendering) occur
       apply_to_systems(
         &self.groups,
         &self.base,
-        &self.app_sender,
+        self.app_sender.during(self.work),
         &self.tracers,
         |system, ctx| {
           system.on_render(ctx);
         },
       );
     });
+
+    self.end_work(started, work);
   }
 
+  /// Start the system's timer. Its firings name the work creating it (this `CreateTimer`) as what scheduled them.
   pub(super) fn create_timer(
     &self,
     handle: SystemHandle,
@@ -42,7 +54,7 @@ impl RunLoop {
   ) {
     if let Some(mut system) = self.groups.system(handle) {
       log::debug!(target: "frontbox::timers", "Creating timer for {} ({})", system.name(), handle.id);
-      system.create_timer(timer, timer_id, signals);
+      system.create_timer(timer, timer_id, signals, self.work);
     } else {
       log::warn!(
         target: "frontbox::timers",

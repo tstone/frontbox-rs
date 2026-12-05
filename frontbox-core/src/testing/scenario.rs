@@ -5,6 +5,7 @@ use std::time::Duration;
 use fast_protocol::SwitchState;
 use tokio::sync::mpsc;
 
+use crate::app::app_sender::AppSender;
 use crate::app::run_loop::harness::Harness;
 use crate::machine::vm::{self, VirtualHardware};
 use crate::machine::{MachineMessage, MachineSystem};
@@ -236,8 +237,8 @@ impl ScenarioBuilder {
     virtual_hardware.configure_drivers(&state);
 
     let (machine_tx, machine_rx) = mpsc::unbounded_channel();
-    let (app_tx, app_rx) = mpsc::unbounded_channel();
-    let bridge = SystemContainer::new(MachineSystem::new(machine_tx, app_tx.clone()));
+    let (app_tx, app_rx) = AppSender::channel();
+    let bridge = SystemContainer::new(MachineSystem::new(machine_tx));
     let harness = Harness::with(
       state,
       Routines::new(parts.routines),

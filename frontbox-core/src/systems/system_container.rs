@@ -3,9 +3,10 @@ use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::AtomicU64;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use crate::app::app_tracer::{ActivityCause, TraceEvent};
+use crate::app::app_sender::{Attribution, next_work_id};
+use crate::app::app_tracer::{ActivityCause, HandledWork, TraceEvent};
 use crate::app::run_loop::current_delivery;
 use crate::prelude::Event;
 use crate::prelude::app_tracer::TracerSenders;
@@ -216,12 +217,39 @@ impl SystemContainer {
     }
   }
 
-  pub(crate) fn on_tick(&mut self, delta: Duration, ctx: &SystemContext) {
+  /// Advance its timers, then tick it. A timer firing is work of its own, with no cause: what the system does in
+  /// response is attributed to the firing, which names the work that created the timer.
+  pub(crate) fn on_tick(
+    &mut self,
+    delta: Duration,
+    ctx: &SystemContext,
+    tracer_txs: &TracerSenders,
+  ) {
     let system_id = self.id;
     self.timers.retain(|id, timer| {
+      let scheduled_by = timer.scheduled_by();
       timer.accumulate(delta, |signal| {
         log::trace!(target: "frontbox::timers", "Timer {} @ system {} fired", id, system_id);
-        self.inner.on_event(signal, ctx);
+        let fire = next_work_id();
+        let before = tracer_txs.attribute_to(Attribution {
+          cause: Some(fire),
+          by: Some(system_id),
+        });
+        let config_before = ctx.config.set_work(Some(fire));
+        let started = Instant::now();
+
+        self.inner.on_event(signal, &ctx.during_work(fire));
+
+        tracer_txs.work_handled(
+          started,
+          HandledWork {
+            by: Some(system_id),
+            scheduled_by,
+            ..HandledWork::new(fire, "Timer")
+          },
+        );
+        ctx.config.set_work(config_before);
+        tracer_txs.attribute_to(before);
       });
 
       if timer.is_complete() {
@@ -234,10 +262,17 @@ impl SystemContainer {
     self.inner.on_tick(delta, ctx);
   }
 
-  pub(crate) fn create_timer(&mut self, timer: Timer, id: u64, signals: Vec<Box<dyn Event>>) {
+  /// `scheduled_by` is the work creating it, which its firings name
+  pub(crate) fn create_timer(
+    &mut self,
+    timer: Timer,
+    id: u64,
+    signals: Vec<Box<dyn Event>>,
+    scheduled_by: Option<u64>,
+  ) {
     self
       .timers
-      .insert(id, TimerAccumulator::new(timer, signals));
+      .insert(id, TimerAccumulator::new(timer, signals, scheduled_by));
   }
 
   pub(crate) fn cancel_timer(&mut self, timer_id: u64) {

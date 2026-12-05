@@ -2,9 +2,8 @@ use std::any::{TypeId, type_name};
 use std::cell::RefMut;
 use std::ops::Deref;
 
-use tokio::sync::mpsc;
-
 use crate::app::GroupsExt;
+use crate::app::app_sender::AttributedSender;
 use crate::prelude::app_message::{AppMessage, ShutdownScope};
 use crate::prelude::app_tracer::TraceEvent;
 use crate::prelude::*;
@@ -45,7 +44,8 @@ use crate::systems::state::{StoredState, state};
 pub struct ServiceContext<'a> {
   pub(crate) base: &'a AppState,
   groups: &'a Groups,
-  app_sender: &'a mpsc::UnboundedSender<AppMessage>,
+  /// Attributes what's sent to the work being handled, and to the system once this is a `SystemContext`'s
+  app_sender: AttributedSender<'a>,
   /// Look up drivers, and configure, activate, and deactivate them
   pub drivers: ContextDrivers<'a>,
   /// Look up switches and their state, and configure how they report
@@ -58,7 +58,7 @@ impl<'a> ServiceContext<'a> {
   pub(crate) fn new(
     base: &'a AppState,
     groups: &'a Groups,
-    app_sender: &'a mpsc::UnboundedSender<AppMessage>,
+    app_sender: AttributedSender<'a>,
   ) -> Self {
     Self {
       base,
@@ -96,6 +96,16 @@ impl<'a> ServiceContext<'a> {
   /// Send something to tracers only
   pub(crate) fn trace(&self, event: TraceEvent) {
     self.app_sender.send(AppMessage::TracerEvent(event)).ok();
+  }
+
+  /// Queue a message for the run loop, attributed as everything this context sends is
+  pub(crate) fn send(&self, message: AppMessage) {
+    self.app_sender.send(message).ok();
+  }
+
+  /// The same context, for what's done while handling `work`, as a timer firing during a tick
+  pub(crate) fn during_work(&self, work: u64) -> ServiceContext<'a> {
+    ServiceContext::new(self.base, self.groups, self.app_sender.during_work(work))
   }
 
   /// Each system that needs others, and what was found for each from where it is. See [`System::requires`].
@@ -338,6 +348,7 @@ impl<'a> ServiceContext<'a> {
       .send(AppMessage::HaltRoutine(handle, type_id));
   }
 
+  /// A context acting as the system. What it sends keeps this context's cause, and names the system as sending it.
   pub fn for_system(&self, handle: SystemHandle) -> SystemContext<'a> {
     SystemContext::new(self.base, handle, self.groups, self.app_sender)
   }

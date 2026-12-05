@@ -2,10 +2,10 @@ use std::any::TypeId;
 use std::collections::{HashMap, VecDeque};
 
 use indexmap::IndexMap;
-use tokio::sync::mpsc;
 
 use super::{RoutineDefinition, RoutineStart};
 use crate::app::app_message::AppMessage;
+use crate::app::app_sender::AttributedSender;
 use crate::app::app_tracer::{RoutineSkipReason, StepEnding, TraceEvent, TracerSenders};
 use crate::app::event_box::EventBox;
 use crate::app::run_loop::{apply_to_system, is_system_active};
@@ -103,7 +103,7 @@ impl Routines {
     type_id: TypeId,
     groups: &Groups,
     base: &AppState,
-    app_sender: &mpsc::UnboundedSender<AppMessage>,
+    app_sender: AttributedSender<'_>,
     tracer_txs: &TracerSenders,
   ) {
     let Some(routine) = self.running.get_mut(&type_id) else {
@@ -122,7 +122,7 @@ impl Routines {
     type_id: TypeId,
     groups: &Groups,
     base: &AppState,
-    app_sender: &mpsc::UnboundedSender<AppMessage>,
+    app_sender: AttributedSender<'_>,
     tracer_txs: &TracerSenders,
   ) {
     if let Some(routine) = self.end_step(caller, type_id, "step completion") {
@@ -138,7 +138,7 @@ impl Routines {
     type_id: TypeId,
     groups: &Groups,
     base: &AppState,
-    app_sender: &mpsc::UnboundedSender<AppMessage>,
+    app_sender: AttributedSender<'_>,
     tracer_txs: &TracerSenders,
   ) {
     let Some(routine) = self.end_step(caller, type_id, "halt") else {
@@ -167,7 +167,7 @@ impl Routines {
     caller: SystemHandle,
     routine_id: u64,
     groups: &Groups,
-    app_sender: &mpsc::UnboundedSender<AppMessage>,
+    app_sender: AttributedSender<'_>,
     tracer_txs: &TracerSenders,
   ) {
     let Some((&type_id, routine)) = self
@@ -246,7 +246,7 @@ impl Routines {
     delta: Duration,
     groups: &Groups,
     base: &AppState,
-    app_sender: &mpsc::UnboundedSender<AppMessage>,
+    app_sender: AttributedSender<'_>,
     tracer_txs: &TracerSenders,
   ) {
     let mut done_waiting = Vec::new();
@@ -274,7 +274,7 @@ impl Routines {
     handles: &[SystemHandle],
     groups: &Groups,
     base: &AppState,
-    app_sender: &mpsc::UnboundedSender<AppMessage>,
+    app_sender: AttributedSender<'_>,
     tracer_txs: &TracerSenders,
   ) {
     // one that hasn't begun is left to `begin`, which sees where the origin stands then
@@ -322,7 +322,7 @@ impl Routines {
     type_id: TypeId,
     groups: &Groups,
     base: &AppState,
-    app_sender: &mpsc::UnboundedSender<AppMessage>,
+    app_sender: AttributedSender<'_>,
     tracer_txs: &TracerSenders,
   ) {
     loop {
@@ -464,7 +464,7 @@ impl Routines {
     &mut self,
     type_id: TypeId,
     completion: RoutineCompletion,
-    app_sender: &mpsc::UnboundedSender<AppMessage>,
+    app_sender: AttributedSender<'_>,
     tracer_txs: &TracerSenders,
   ) {
     let Some(routine) = self.running.shift_remove(&type_id) else {
@@ -486,7 +486,7 @@ impl Routines {
     origin: SystemHandle,
     groups: &Groups,
     base: &AppState,
-    app_sender: &mpsc::UnboundedSender<AppMessage>,
+    app_sender: AttributedSender<'_>,
     tracer_txs: &TracerSenders,
   ) -> OriginState {
     if !groups.contains_system(origin) {

@@ -19,7 +19,6 @@ const MINUTE: Duration = Duration::from_secs(60);
 /// Primary interface for interaction with FAST hardware
 pub struct MachineSystem {
   machine_sender: mpsc::UnboundedSender<MachineMessage>,
-  app_sender: mpsc::UnboundedSender<AppMessage>,
   /// The mode last sent to each driver. This is the only thing that sends DL at runtime, so unlike `ctx.drivers`,
   /// which catches up a pass later, it's never behind the board.
   driver_modes: HashMap<usize, DriverMode>,
@@ -35,13 +34,9 @@ pub struct MachineSystem {
 
 #[allow(unused)]
 impl MachineSystem {
-  pub(crate) fn new(
-    machine_sender: mpsc::UnboundedSender<MachineMessage>,
-    app_sender: mpsc::UnboundedSender<AppMessage>,
-  ) -> Self {
+  pub(crate) fn new(machine_sender: mpsc::UnboundedSender<MachineMessage>) -> Self {
     Self {
       machine_sender,
-      app_sender,
       driver_modes: HashMap::new(),
       triggers: DriverTriggers::default(),
       color_tables: ColorTables::default(),
@@ -106,10 +101,7 @@ impl MachineSystem {
       self.driver_modes.insert(driver.id, mode.clone());
       // a DL disconnects the driver's switch until it's activated again
       self.triggers.cleared(driver.id);
-      self
-        .app_sender
-        .send(AppMessage::DriverModeChange(driver.id, mode))
-        .ok();
+      ctx.send(AppMessage::DriverModeChange(driver.id, mode));
     }
   }
 
@@ -209,13 +201,10 @@ impl MachineSystem {
     }
 
     if let Some(state) = driver_state {
-      self
-        .app_sender
-        .send(AppMessage::TracerEvent(TraceEvent::DriverStateChange {
-          driver_id: driver,
-          state,
-        }))
-        .ok();
+      ctx.trace(TraceEvent::DriverStateChange {
+        driver_id: driver,
+        state,
+      });
     }
   }
 
@@ -313,16 +302,18 @@ impl MachineSystem {
 
   /// Set the color of each LED, already in its channel order. LEDs whose color is in their board's color table are set
   /// to its entry in one command (RC), and the rest by color in another (RD).
-  pub(crate) fn set_leds(&self, address: ExpAddress, led_states: Vec<(u8, Rgb)>) {
+  pub(crate) fn set_leds(
+    &self,
+    address: ExpAddress,
+    led_states: Vec<(u8, Rgb)>,
+    ctx: &ServiceContext,
+  ) {
     if cfg!(debug_assertions) {
-      self
-        .app_sender
-        .send(AppMessage::TracerEvent(TraceEvent::LedsRGBChange {
-          expansion: address.board_address,
-          breakout: address.breakout,
-          states: led_states.clone(),
-        }))
-        .ok();
+      ctx.trace(TraceEvent::LedsRGBChange {
+        expansion: address.board_address,
+        breakout: address.breakout,
+        states: led_states.clone(),
+      });
     }
 
     let mut from_table = Vec::new();
@@ -342,20 +333,23 @@ impl MachineSystem {
   }
 
   /// Set multiple LEDs on a port/breakout to the same color (RB), already in their channel order
-  pub(crate) fn set_multiple_leds(&self, address: ExpAddress, color: Rgb, indexes: Vec<u8>) {
+  pub(crate) fn set_multiple_leds(
+    &self,
+    address: ExpAddress,
+    color: Rgb,
+    indexes: Vec<u8>,
+    ctx: &ServiceContext,
+  ) {
     if cfg!(debug_assertions) {
-      self
-        .app_sender
-        .send(AppMessage::TracerEvent(TraceEvent::LedsRGBChange {
-          expansion: address.board_address,
-          breakout: address.breakout,
-          states: indexes
-            .clone()
-            .into_iter()
-            .map(|index| (index, color))
-            .collect(),
-        }))
-        .ok();
+      ctx.trace(TraceEvent::LedsRGBChange {
+        expansion: address.board_address,
+        breakout: address.breakout,
+        states: indexes
+          .clone()
+          .into_iter()
+          .map(|index| (index, color))
+          .collect(),
+      });
     }
 
     self
@@ -549,7 +543,6 @@ mod tests {
     ctx: TestContext,
     machine: MachineSystem,
     machine_rx: mpsc::UnboundedReceiver<MachineMessage>,
-    app_rx: mpsc::UnboundedReceiver<AppMessage>,
   }
 
   impl Harness {
@@ -587,15 +580,13 @@ mod tests {
       });
 
       let (machine_tx, machine_rx) = mpsc::unbounded_channel();
-      let (app_tx, app_rx) = mpsc::unbounded_channel();
-      let mut machine = MachineSystem::new(machine_tx, app_tx);
+      let mut machine = MachineSystem::new(machine_tx);
       machine.on_spawn(&ctx.sys_ctx());
 
       Self {
         ctx,
         machine,
         machine_rx,
-        app_rx,
       }
     }
 
@@ -731,7 +722,10 @@ mod tests {
     let mut harness = Harness::new();
     harness.configure(DriverMode::long_pulse().build());
 
-    let changes: Vec<_> = std::iter::from_fn(|| harness.app_rx.try_recv().ok())
+    let changes: Vec<_> = harness
+      .ctx
+      .app_messages()
+      .into_iter()
       .filter_map(|msg| match msg {
         AppMessage::DriverModeChange(driver_id, mode) => Some((driver_id, mode)),
         _ => None,
