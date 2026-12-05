@@ -634,7 +634,7 @@ function TrackEditor(props: { name: string }) {
       await analyzeTrack(props.name)
       const tempo = (await readAgain())?.tempo
       // what it found fills what's empty, and never replaces what's been set
-      if (tempo && draft.bpm === undefined) setDraft('bpm', roundBpm(tempo.bpm))
+      if (tempo && draft.bpm === undefined) setDraft('bpm', likelyBpm(tempo.bpm))
       if (tempo && draft.first_beat === undefined) setDraft('first_beat', round(tempo.first_beat))
     } catch (err) {
       setAnalysisError(err instanceof Error ? err.message : String(err))
@@ -710,7 +710,10 @@ function TrackEditor(props: { name: string }) {
         <Show when={analysisError()}>{(text) => <p class="resource-error">{text()}</p>}</Show>
         <Show when={analysis.error ? null : analysis()?.tempo}>
           {(tempo) => {
-            const bpm = () => roundBpm(tempo().bpm)
+            const precise = () => roundBpm(tempo().bpm)
+            const rounded = () => Math.round(tempo().bpm)
+            // the tempo it most likely is: a whole number when it's that close to one, as one made in a DAW is
+            const bpm = () => likelyBpm(tempo().bpm)
             const firstBeat = () => round(tempo().first_beat)
             const unsure = () => tempo().sureness < UNSURE
             return (
@@ -723,16 +726,27 @@ function TrackEditor(props: { name: string }) {
                 </div>
                 <div class="resource-detected-row">
                   <span class="resource-detected-label">BPM</span>
-                  <span class="resource-detected-value">{bpm()}</span>
-                  <button type="button" class="resource-button" disabled={draft.bpm === bpm()} onClick={() => setDraft('bpm', bpm())}>
+                  <span class="resource-detected-value">{precise()}</span>
+                  <button type="button" class="resource-button" disabled={draft.bpm === precise()} onClick={() => setDraft('bpm', precise())}>
                     Use
                   </button>
-                  <span class="resource-detected-also">
-                    <button type="button" class="resource-button" title="The detected tempo was twice what it should be" disabled={draft.bpm === roundBpm(tempo().bpm / 2)} onClick={() => setDraft('bpm', roundBpm(tempo().bpm / 2))}>
-                      Half: {roundBpm(tempo().bpm / 2)}
+                  <Show when={rounded() !== precise()}>
+                    <button
+                      type="button"
+                      class="resource-button"
+                      title="A track made in a DAW is usually at a whole number of beats a minute, and the grid drifts off the beat over a song at the wrong one"
+                      disabled={draft.bpm === rounded()}
+                      onClick={() => setDraft('bpm', rounded())}
+                    >
+                      Use {rounded()}
                     </button>
-                    <button type="button" class="resource-button" title="The detected tempo was half what it should be" disabled={draft.bpm === roundBpm(tempo().bpm * 2)} onClick={() => setDraft('bpm', roundBpm(tempo().bpm * 2))}>
-                      Double: {roundBpm(tempo().bpm * 2)}
+                  </Show>
+                  <span class="resource-detected-also">
+                    <button type="button" class="resource-button" title="The detected tempo was twice what it should be" disabled={draft.bpm === likelyBpm(tempo().bpm / 2)} onClick={() => setDraft('bpm', likelyBpm(tempo().bpm / 2))}>
+                      Half: {likelyBpm(tempo().bpm / 2)}
+                    </button>
+                    <button type="button" class="resource-button" title="The detected tempo was half what it should be" disabled={draft.bpm === likelyBpm(tempo().bpm * 2)} onClick={() => setDraft('bpm', likelyBpm(tempo().bpm * 2))}>
+                      Double: {likelyBpm(tempo().bpm * 2)}
                     </button>
                   </span>
                 </div>
@@ -932,6 +946,15 @@ const round = (seconds: number) => Math.round(seconds * 1000) / 1000
 
 /** A detected tempo, to a hundredth of a beat a minute: finer than that drifts less than a millisecond a minute */
 const roundBpm = (bpm: number) => Math.round(bpm * 100) / 100
+
+/** How close a detected tempo is to a whole number for it to most likely be that one, in beats a minute */
+const WHOLE_BPM_WITHIN = 0.25
+
+/**
+ * The tempo a detected one most likely is: the whole number it's close to, as a track made in a DAW is at one, or else
+ * as detected, as a played one can be anywhere
+ */
+const likelyBpm = (bpm: number) => (Math.abs(bpm - Math.round(bpm)) <= WHOLE_BPM_WITHIN ? Math.round(bpm) : roundBpm(bpm))
 
 /** How sure a detected tempo is, below which it's worth checking by ear first, as frontbox-gfx's `DetectedTempo` has it */
 const UNSURE = 0.3
