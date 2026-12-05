@@ -2,15 +2,17 @@ use frontbox_core::prelude::{LightLookup, LightQ, Resources, Rgb, Vec2};
 use frontbox_gfx::layout::{Grid, Line};
 use frontbox_gfx::prelude::{Rgba, RgbaColor};
 use frontbox_gfx::scene::{
-  Bounds, Graph, LayerFrame, PreparedLayer, Sample, ShapePose, Surface, Timing, Variables,
+  Bounds, Graph, HeardMusic, LayerFrame, MusicTime, PreparedLayer, Sample, ShapePose, SoundAnalysis, Surface, Timing,
+  Variables,
 };
+use frontbox_sound::{Music, Track};
 use frontbox_lighting::{LightPlacement, PlacedLayer, led_color};
 use frontbox_scene::{DrawnPart, Moment, Scene, SceneLayer, Scenes};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::protocol::{
-  ClipCanvas, ClipSound, ReferenceScene, RenderedArea, RenderedCanvas, RenderedClip, RenderedGraph,
+  ClipCanvas, ClipSound, PreviewMusic, ReferenceScene, RenderedArea, RenderedCanvas, RenderedClip, RenderedGraph,
   RenderedScene, RenderedShape, RenderedShift, SceneSize, SceneSource,
 };
 
@@ -54,8 +56,10 @@ pub(crate) fn render_scene(
   cycle: Option<u32>,
   reference: Option<ReferenceScene>,
   seed: u32,
+  music: Option<PreviewMusic>,
 ) -> Result<RenderedScene, String> {
   let (scene, preview) = read(source)?;
+  let music = PlayedMusic::load(music, &resources);
   let drawn = &with_assets(preview.unwrap_or_else(|| scene.clone()), &resources)?;
   // one that can't be drawn is left out, as the scene being edited still can be
   let (reference, reference_error) =
@@ -91,11 +95,12 @@ pub(crate) fn render_scene(
     }
   };
   let variables = Variables::new();
+  let music_time = music.as_ref().map(|music| music.at(time));
   let moment = Moment {
     time,
     playback_seed: seed,
     variables: &variables,
-    music: None,
+    music: music_time.as_ref(),
   };
   let mut views = Views::of(&shown, size, &machine);
   views.placement.update_visits(&shown, &moment);
@@ -188,8 +193,10 @@ pub(crate) fn render_clip(
   cycle: u32,
   reference: Option<ReferenceScene>,
   seed: u32,
+  music: Option<PreviewMusic>,
 ) -> Result<Vec<u8>, String> {
   let (scene, preview) = read(source)?;
+  let music = PlayedMusic::load(music, &resources);
   let scene = with_assets(preview.unwrap_or(scene), &resources)?;
   let Some(timing) = scene.timing else {
     return Err("a static scene has nothing to play".into());
@@ -230,11 +237,13 @@ pub(crate) fn render_clip(
   // each sound layer whose volume can change, with its volume at each frame
   let mut layer_volumes: std::collections::HashMap<usize, Vec<f32>> = Default::default();
   for index in 0..frames {
+    let time = timing.cycle_time(cycle, timing.duration * index as f32 / (frames - 1) as f32);
+    let music_time = music.as_ref().map(|music| music.at(time));
     let moment = Moment {
-      time: timing.cycle_time(cycle, timing.duration * index as f32 / (frames - 1) as f32),
+      time,
       playback_seed: seed,
       variables: &variables,
-      music: None,
+      music: music_time.as_ref(),
     };
     for (layer, volume) in scene.sound_volumes(&moment) {
       layer_volumes.entry(layer).or_default().push(volume);
@@ -276,11 +285,12 @@ pub(crate) fn render_clip(
   let mut lights_shown = Vec::with_capacity(frames * light_count * 3);
   for index in 0..frames {
     let time = timing.cycle_time(cycle, timing.duration * index as f32 / (frames - 1) as f32);
+    let music_time = music.as_ref().map(|music| music.at(time));
     let moment = Moment {
       time,
       playback_seed: seed,
       variables: &variables,
-      music: None,
+      music: music_time.as_ref(),
     };
     // a clip is one cycle, so its traversals are the same in every frame
     if index == 0 {
@@ -340,6 +350,47 @@ pub(crate) fn shown_scene(source: SceneSource) -> Result<(Scene, String), String
 }
 
 /// The scene, and what to draw in its place if it's only being previewed
+/// The music an editor's preview plays under a scene: the track's settings and analysis, and where in it the scene starts
+struct PlayedMusic {
+  track: String,
+  from: f64,
+  bpm: Option<f64>,
+  first_beat: f64,
+  analysis: Option<Arc<SoundAnalysis>>,
+}
+
+impl PlayedMusic {
+  /// Reads the track's settings and its analysis. Its analysis is taken as it's kept, without reading the track to check
+  /// it's current, as a preview asks for one moment after another.
+  fn load(music: Option<PreviewMusic>, resources: &Resources) -> Option<Self> {
+    let PreviewMusic { track, from } = music?;
+    let settings = Track::of(&track, resources);
+    Some(Self {
+      analysis: Music::kept_analysis(&track, resources),
+      bpm: settings.bpm,
+      first_beat: settings.first_beat.unwrap_or(0.0),
+      track,
+      from,
+    })
+  }
+
+  /// Where the music is `time` seconds after the scene started, playing on from where the scene starts in it
+  fn at(&self, time: f32) -> MusicTime {
+    let position = self.from + f64::from(time);
+    MusicTime {
+      track: self.track.clone(),
+      position,
+      bpm: self.bpm,
+      first_beat: self.first_beat,
+      heard: vec![HeardMusic {
+        position,
+        volume: 1.0,
+        analysis: self.analysis.clone(),
+      }],
+    }
+  }
+}
+
 fn read(source: SceneSource) -> Result<(Scene, Option<Scene>), String> {
   match source {
     SceneSource::Ron(ron) => Ok((Scene::load(&ron).map_err(|err| err.to_string())?, None)),
@@ -952,6 +1003,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap()
     .light_colors
@@ -1030,6 +1082,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     assert_eq!((only(&rendered).width, only(&rendered).height), (3, 2));
@@ -1048,6 +1101,7 @@ mod tests {
       0,
       None,
       0,
+      None,
     )
     .unwrap();
     let header_length = u32::from_le_bytes(clip[..4].try_into().unwrap()) as usize;
@@ -1080,6 +1134,7 @@ mod tests {
       Some(0),
       None,
       0,
+      None,
     )
     .unwrap();
     let lit: Vec<bool> = (0..4)
@@ -1098,7 +1153,7 @@ mod tests {
   #[test]
   fn a_layer_without_a_graph_has_none() {
     let rendered =
-      render_scene(ron(AREA), SIZE, three(), Arc::default(), 0.0, None, None, 0).unwrap();
+      render_scene(ron(AREA), SIZE, three(), Arc::default(), 0.0, None, None, 0, None).unwrap();
     assert!(rendered.graphs[0].is_none());
   }
 
@@ -1114,6 +1169,7 @@ mod tests {
       Some(0),
       None,
       0,
+      None,
     )
     .unwrap();
     // three lights in a chain, seen on a strip of five: points halfway between two lights show the first of them
@@ -1183,6 +1239,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     assert_eq!((only(&rendered).width, only(&rendered).height), (3, 1));
@@ -1191,9 +1248,61 @@ mod tests {
     assert_eq!(only(&rendered).colors[8..], [0, 0, 255, 255]);
   }
 
+  /// A 16-bit mono WAV of a second of silence, then a second of a tone, at 8 kHz
+  fn silent_then_loud() -> Vec<u8> {
+    let rate = 8000usize;
+    let data = (rate * 4) as u32;
+    let mut bytes = Vec::new();
+    bytes.extend(b"RIFF");
+    bytes.extend((36 + data).to_le_bytes());
+    bytes.extend(b"WAVEfmt ");
+    bytes.extend(16u32.to_le_bytes());
+    bytes.extend(1u16.to_le_bytes());
+    bytes.extend(1u16.to_le_bytes());
+    bytes.extend((rate as u32).to_le_bytes());
+    bytes.extend((rate as u32 * 2).to_le_bytes());
+    bytes.extend(2u16.to_le_bytes());
+    bytes.extend(16u16.to_le_bytes());
+    bytes.extend(b"data");
+    bytes.extend(data.to_le_bytes());
+    for frame in 0..rate * 2 {
+      let sample = match frame < rate {
+        true => 0,
+        false => ((frame as f32 / rate as f32 * 200.0 * std::f32::consts::TAU).sin() * 16000.0) as i16,
+      };
+      bytes.extend(sample.to_le_bytes());
+    }
+    bytes
+  }
+
+  #[test]
+  fn a_preview_with_music_has_what_follows_the_music_follow_it() {
+    let folder = std::env::temp_dir().join(format!("frontbox-preview-music-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(folder.join("music")).unwrap();
+    std::fs::write(folder.join("music/tone.wav"), silent_then_loud()).unwrap();
+    let resources = Arc::new(Resources::new(&folder));
+    Music::analyze("music/tone.wav", &resources).unwrap();
+    // white, as bright as the music is loud, with no timing of its own
+    let scene = r#"Scene(version: 2, layers: [Display(display: "Dmd", layer: (fill: (base: Solid(Fixed(255, 255, 255, 255)), adjust: [Opacity(ExternalEnvelope(source: Music(), spread: Float(0.0, 1.0)))])))])"#;
+    let alpha = |from: f64| {
+      let music = PreviewMusic {
+        track: "music/tone.wav".into(),
+        from,
+      };
+      let rendered = render_scene(ron(scene), SIZE, no_lights(), resources.clone(), 0.0, None, None, 0, Some(music)).unwrap();
+      only(&rendered).colors[3]
+    };
+    assert!(alpha(0.5) < 10, "silent half a second in");
+    assert!(alpha(1.5) > 240, "loud a second and a half in");
+    let without = render_scene(ron(scene), SIZE, no_lights(), resources.clone(), 0.0, None, None, 0, None).unwrap();
+    assert_eq!(only(&without).colors[3], 0, "no music, nothing to follow");
+    let _ = std::fs::remove_dir_all(&folder);
+  }
+
   #[test]
   fn a_display_renders_to_pixels_and_covers_what_it_was_asked_for() {
-    let rendered = render_scene(ron(r#"Scene(version: 2, layers: [Display(display: "Dmd", layer: (fill: (base: Solid(Fixed(0, 0, 0, 0)))))])"#), SIZE, no_lights(), Arc::default(), 0.0, None, None, 0).unwrap();
+    let rendered = render_scene(ron(r#"Scene(version: 2, layers: [Display(display: "Dmd", layer: (fill: (base: Solid(Fixed(0, 0, 0, 0)))))])"#), SIZE, no_lights(), Arc::default(), 0.0, None, None, 0, None).unwrap();
     assert_eq!((only(&rendered).width, only(&rendered).height), (4, 2));
     let area = &only(&rendered).area;
     assert_eq!(
@@ -1214,6 +1323,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     assert!(rendered.canvases.is_empty());
@@ -1245,6 +1355,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     let canvases: Vec<_> = rendered
@@ -1288,6 +1399,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     let [red, blue] = [[255, 0, 0, 255], [0, 0, 255, 255]];
@@ -1311,6 +1423,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     assert_eq!(
@@ -1330,6 +1443,7 @@ mod tests {
       0,
       None,
       0,
+      None,
     )
     .unwrap();
     let (header, points) = read_clip(&clip);
@@ -1361,6 +1475,7 @@ mod tests {
       None,
       Some(reference),
       0,
+      None,
     )
     .unwrap();
     let dmd = &rendered.canvases[1];
@@ -1391,6 +1506,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     assert_eq!(only(&rendered).height, 1);
@@ -1441,6 +1557,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     assert_eq!(rendered.light_colors["light0"], Rgb::new(255, 0, 0));
@@ -1469,6 +1586,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap()
     .outlines;
@@ -1495,6 +1613,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap()
     .outlines;
@@ -1521,6 +1640,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap()
     .outlines;
@@ -1538,6 +1658,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap()
     .outlines;
@@ -1567,6 +1688,7 @@ mod tests {
       Some(0),
       None,
       0,
+      None,
     )
     .unwrap()
     .shapes;
@@ -1587,6 +1709,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap()
     .canvases
@@ -1619,6 +1742,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     let pixel = |x: usize, y: usize| &only(&rendered).colors[(y * 5 + x) * 4..][..4];
@@ -1637,6 +1761,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     );
     assert!(error.err().unwrap().contains("1:"));
   }
@@ -1657,7 +1782,7 @@ mod tests {
         None,
         None,
         0
-      )
+      , None)
       .is_err()
     );
   }
@@ -1673,6 +1798,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     let from_definition = render_scene(
@@ -1684,6 +1810,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     assert_eq!(only(&from_definition).colors, only(&from_ron).colors);
@@ -1703,6 +1830,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap()
     .scene
@@ -1720,6 +1848,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     let preview = render_scene(
@@ -1731,6 +1860,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     assert_eq!(only(&preview).colors[0..3], [0, 0, 255]);
@@ -1744,7 +1874,7 @@ mod tests {
       scene: solid("255, 0, 0, 255", timing),
       shown: solid("0, 0, 255, 255", timing),
     };
-    let clip = render_clip(0, source, SIZE, no_lights(), Arc::default(), 0, None, 0).unwrap();
+    let clip = render_clip(0, source, SIZE, no_lights(), Arc::default(), 0, None, 0, None).unwrap();
     let header = u32::from_le_bytes(clip[0..4].try_into().unwrap()) as usize;
     assert_eq!(clip[4 + header..7 + header], [0, 0, 255]);
   }
@@ -1763,6 +1893,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap()
     .scene;
@@ -1778,6 +1909,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     );
     let back = back.unwrap();
     assert!(!back.ron.contains("hidden"), "{}", back.ron);
@@ -1797,6 +1929,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap()
     .scene;
@@ -1810,6 +1943,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .err()
     .unwrap();
@@ -1848,6 +1982,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     assert_eq!(only(&rendered).colors[..4], [100, 0, 0, 255]);
@@ -1864,6 +1999,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     assert_eq!(only(&rendered).colors[..4], [200, 0, 0, 255]);
@@ -1892,6 +2028,7 @@ mod tests {
         None,
         None,
         0,
+        None,
       )
       .unwrap()
       .canvases
@@ -1992,6 +2129,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     let pixel = |x: usize, y: usize| &only(&rendered).colors[(y * 10 + x) * 4..][..4];
@@ -2014,6 +2152,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     assert_eq!(only(&rendered).colors, [255, 0, 0, 255, 0, 0, 255, 255]);
@@ -2033,6 +2172,7 @@ mod tests {
       0,
       None,
       0,
+      None,
     )
     .unwrap();
     let header = u32::from_le_bytes(clip[..4].try_into().unwrap()) as usize;
@@ -2073,6 +2213,7 @@ mod tests {
       0,
       None,
       0,
+      None,
     )
     .unwrap();
     let header = u32::from_le_bytes(clip[..4].try_into().unwrap()) as usize;
@@ -2095,6 +2236,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .err()
     .unwrap();
@@ -2113,6 +2255,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .err()
     .unwrap();
@@ -2127,7 +2270,7 @@ mod tests {
         None,
         None,
         0
-      )
+      , None)
       .is_ok()
     );
   }
@@ -2144,6 +2287,7 @@ mod tests {
         cycle,
         None,
         0,
+        None,
       )
       .unwrap()
     };
@@ -2165,6 +2309,7 @@ mod tests {
         0,
         None,
         seed,
+        None,
       )
       .unwrap()
     };
@@ -2181,6 +2326,7 @@ mod tests {
           Some(0),
           None,
           seed,
+          None,
         )
         .unwrap(),
       )
@@ -2201,6 +2347,7 @@ mod tests {
       0,
       None,
       0,
+      None,
     )
     .unwrap();
     let (header, colors) = read_clip(&clip);
@@ -2219,6 +2366,7 @@ mod tests {
       4,
       None,
       0,
+      None,
     )
     .unwrap();
     let (header, colors) = read_clip(&clip);
@@ -2233,6 +2381,7 @@ mod tests {
       Some(4),
       None,
       0,
+      None,
     )
     .unwrap();
     assert_eq!(only(&moment).colors, colors[middle * 12..][..12]);
@@ -2246,7 +2395,7 @@ mod tests {
         Sound(sound: "sounds/b.wav", volume: Fixed(0.5), start: 0.6, skip: 0.5, end: 0.85),
         Sound(sound: "sounds/a.wav", volume: Fixed(0.5), start: 0.1),
       ],)"#;
-    let clip = render_clip(0, ron(source), SIZE, three(), Arc::default(), 2, None, 0).unwrap();
+    let clip = render_clip(0, ron(source), SIZE, three(), Arc::default(), 2, None, 0, None).unwrap();
     let (header, _) = read_clip(&clip);
     let sounds = header["sounds"].as_array().unwrap();
     let starts: Vec<_> = sounds
@@ -2283,6 +2432,7 @@ mod tests {
       Some(0),
       None,
       0,
+      None,
     )
     .unwrap();
     assert_eq!(
@@ -2298,7 +2448,7 @@ mod tests {
         Sound(sound: "sounds/a.wav", volume: Keyframes(keys: [(at: 0.0, value: 0.0), (at: 1.0, value: 1.0)])),
         Sound(sound: "sounds/b.wav", volume: Fixed(0.5)),
       ],)"#;
-    let clip = render_clip(0, ron(source), SIZE, three(), Arc::default(), 0, None, 0).unwrap();
+    let clip = render_clip(0, ron(source), SIZE, three(), Arc::default(), 0, None, 0, None).unwrap();
     let (header, _) = read_clip(&clip);
     let frames = header["frames"].as_u64().unwrap() as usize;
     let sounds = header["sounds"].as_array().unwrap();
@@ -2328,6 +2478,7 @@ mod tests {
       0,
       None,
       0,
+      None,
     )
     .unwrap();
     let (header, colors) = read_clip(&clip);
@@ -2352,7 +2503,7 @@ mod tests {
       lights: lights(&[None, None]),
       ..no_lights()
     };
-    let clip = render_clip(0, ron(source), SIZE, target, Arc::default(), 0, None, 0).unwrap();
+    let clip = render_clip(0, ron(source), SIZE, target, Arc::default(), 0, None, 0, None).unwrap();
     let (header, colors) = read_clip(&clip);
     assert_eq!(header["lights"], serde_json::json!(["light0", "light1"]));
 
@@ -2378,6 +2529,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     assert_eq!((only(&rendered).width, only(&rendered).height), (4, 2));
@@ -2412,7 +2564,7 @@ mod tests {
         0,
         None,
         0
-      )
+      , None)
       .is_err()
     );
   }
@@ -2433,6 +2585,7 @@ mod tests {
       0,
       None,
       0,
+      None,
     )
     .unwrap_err();
     assert!(error.contains("more than"), "{error}");
@@ -2460,6 +2613,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     let json = serde_json::to_string(&rendered.scene).unwrap();
@@ -2472,6 +2626,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     assert_eq!(back.ron, rendered.ron);
@@ -2502,6 +2657,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     let json = serde_json::to_string(&rendered.scene).unwrap();
@@ -2514,6 +2670,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     assert_eq!(back.ron, rendered.ron);
@@ -2565,6 +2722,7 @@ mod tests {
       None,
       Some(reference),
       0,
+      None,
     )
     .unwrap()
     .canvases
@@ -2654,6 +2812,7 @@ mod tests {
       0,
       Some(reference),
       0,
+      None,
     )
     .unwrap();
     let (header, points) = read_clip(&clip);
@@ -2682,6 +2841,7 @@ mod tests {
       None,
       None,
       0,
+      None,
     )
     .unwrap();
     let rendered = render_scene(
@@ -2693,6 +2853,7 @@ mod tests {
       None,
       Some(reference),
       0,
+      None,
     )
     .unwrap();
     assert_eq!(only(&rendered).colors, only(&alone).colors);

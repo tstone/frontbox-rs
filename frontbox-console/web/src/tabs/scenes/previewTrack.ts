@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createResource, createSignal, on, onCleanup, untrack, type Accessor } from 'solid-js'
 import { musicUrl, readTrack } from '../../state/resources'
+import type { PreviewMusic } from '../../types/generated/PreviewMusic'
 import type { Track } from '../../types/generated/Track'
 import type { Playback } from './playback'
 
@@ -80,6 +81,15 @@ export function createPreviewTrack(scene: Accessor<string>, playback: Playback, 
   return {
     /** The track chosen, by its name as music */
     name,
+    /**
+     * The music the scene is rendered with, so what follows the music in it follows this track: from its first beat, as
+     * it plays here. `null` without one, while the scene doesn't keep time with the music, or while it's being read.
+     */
+    music: (): PreviewMusic | null => {
+      const track = name()
+      if (track === null || !keepsTime() || details.loading) return null
+      return { track, from: details()?.first_beat ?? 0 }
+    },
     /** The tempo in the chosen track's file, once it's been read. `undefined` without one, and while another is being read. */
     bpm: () => (details.loading ? undefined : (details()?.bpm ?? undefined)),
     /**

@@ -638,9 +638,25 @@ function changesWave(modulator: Modulator | undefined, duration: number) {
   return modulator.beats !== undefined || !Number.isInteger(wavesPerCycle(modulator, duration))
 }
 
-/** Scene with a timing, which it needs before it can have keyframes. A new one is `duration` long and repeats. */
+/**
+ * The timing the scene being edited had before its last track went, which took the timing with it. It isn't the file's,
+ * and only comes back as the scene needs a timing again, so a track taken away and put back keeps its length, repeats,
+ * and tempo.
+ */
+let droppedTiming: Timing | null = null
+
+/** Starts editing a scene with no timing kept from another */
+export function forgetDroppedTiming() {
+  droppedTiming = null
+}
+
+/**
+ * Scene with a timing, which it needs before it can have keyframes: the one it had before its last track went, or else a
+ * new one `duration` long that repeats
+ */
 export function withTiming(scene: Scene, duration = 1): Scene {
-  return scene.timing ? scene : { ...scene, timing: { duration, cycle: 'Forever' } }
+  if (scene.timing) return scene
+  return { ...scene, timing: droppedTiming ?? { duration, cycle: 'Forever' } }
 }
 
 /** How long an image takes to play on the timeline, if its file says */
@@ -1195,7 +1211,8 @@ export function withTimesScaled(scene: Scene, by: number): Scene {
 export function withoutDroppedTiming(current: Scene, next: Scene): Scene {
   const tracks = (scene: Scene) => sceneTracks(reading(scene)).length
   if (!next.timing || tracks(current) === 0 || tracks(next) > 0 || traverses(next) || next.sounds.length > 0) return next
-  const { timing: _, ...rest } = next
+  const { timing, ...rest } = next
+  droppedTiming = timing
   return rest
 }
 

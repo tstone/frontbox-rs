@@ -23,7 +23,7 @@ import { CurveField, Dropdown, EyeButton, FieldRow, LayerSurfacesContext, Number
 import { curveHeight } from './curves'
 import { contentSoundLength } from '../../state/contentSounds'
 import type { SoundLayer } from '../../types/generated/SoundLayer'
-import { field, isHidden, item, moveMoment, removed, repeats, sceneTracks, soundEnd, soundNaturalEnd, sceneTraversals, snap as snapStep, snapIn, barAndBeat, beatSeconds, spanLabel, timeLabel, BEATS_PER_BAR, DEFAULT_TEMPO, startingValue, TIME_STEP, trackTimes, traversalLength, UNIT, variant, waveformHeight, wavePosition, wavesPerCycle, withKey, withKeyCopy, withLayerRenamed, withSoundRenamed, withPick, withHidden, withTimesInLength, withTimesScaled, type Lens, type Ranges, type Scene, type SceneLayer, type SceneValue } from './sceneModel'
+import { field, isHidden, item, moveMoment, removed, repeats, sceneTracks, soundEnd, soundNaturalEnd, sceneTraversals, snap as snapStep, snapIn, barAndBeat, beatSeconds, spanLabel, timeLabel, BEATS_PER_BAR, DEFAULT_TEMPO, startingValue, TIME_STEP, trackTimes, traversalLength, UNIT, variant, waveformHeight, wavePosition, wavesPerCycle, withKey, withKeyCopy, withLayerRenamed, withSoundRenamed, withPick, withHidden, withTimesInLength, withTimesScaled, withTiming, type Lens, type Ranges, type Scene, type SceneLayer, type SceneValue } from './sceneModel'
 
 /** How close in pixels a click can be to a key before it's taken to mean that key */
 const KEY_REACH = 12
@@ -150,7 +150,12 @@ export default function Timeline(props: { playback: Playback; previewTrack: Prev
   /** Plays a track under the preview, and keeps time with it: at its tempo, or the scene's own without one */
   const pickTrack = async (track: string) => {
     const bpm = await props.previewTrack.choose(track)
-    retime(scene, props.playback, bpm ?? timing()?.tempo ?? DEFAULT_TEMPO)
+    const tempo = bpm ?? timing()?.tempo ?? DEFAULT_TEMPO
+    // one without a timing, such as one that only follows the music, gets back the one it had, or else plays a bar at a
+    // time, over and over, to be played against it. On the machine it looks the same, as one that repeats forever is
+    // never done.
+    if (!timing()) scene.set(withTiming(scene.get(), (60 / tempo) * BEATS_PER_BAR))
+    retime(scene, props.playback, tempo)
   }
 
   // while a track with a tempo is chosen, a scene that keeps time with the music is at that tempo: as it's opened with
@@ -309,16 +314,14 @@ export default function Timeline(props: { playback: Playback; previewTrack: Prev
           >
             <icons.Clapperboard aria-hidden="true" />
           </AddMenu>
-          <Show when={timing()}>
-            <AddMenu
-              label="Play a music track under the preview, and keep time with it"
-              class="scene-icon-button"
-              groups={[resources().music.map(({ name }) => ({ value: name, label: name.replace(/^music\//, '') }))]}
-              onPick={pickTrack}
-            >
-              <icons.Disc aria-hidden="true" />
-            </AddMenu>
-          </Show>
+          <AddMenu
+            label="Play a music track under the preview, and keep time with it"
+            class="scene-icon-button"
+            groups={[resources().music.map(({ name }) => ({ value: name, label: name.replace(/^music\//, '') }))]}
+            onPick={pickTrack}
+          >
+            <icons.Disc aria-hidden="true" />
+          </AddMenu>
           <button type="button" class="scene-icon-button" aria-label="Expand all" title="Expand all" disabled={tree.allExpanded()} onClick={tree.expandAll}>
             <icons.ChevronsUpDown aria-hidden="true" />
           </button>

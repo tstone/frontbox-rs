@@ -183,6 +183,13 @@ impl Music {
     Ok(Some((analysis, current)))
   }
 
+  /// The analysis kept beside the music track named `music`, without reading the track to check it's of the track as it
+  /// is now, for something that asks often and can live with one out of date, such as an editor's preview. `None` for
+  /// a track that hasn't been analyzed, or whose analysis can't be read.
+  pub fn kept_analysis(music: &str, resources: &Resources) -> Option<Arc<SoundAnalysis>> {
+    resources.get::<Analyses>(&beside(music, "analysis")?).ok()
+  }
+
   /// The analysis of the music track named `music`, whose contents are `bytes`, when it's of the track as it is now. One
   /// that's out of date, or can't be read, is logged and left out, as following it would be following another track.
   /// For whatever has read the track already, as what plays it has.

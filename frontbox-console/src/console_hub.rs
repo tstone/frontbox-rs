@@ -237,12 +237,13 @@ impl ConsoleHub {
     cycle: Option<u32>,
     reference: Option<ReferenceScene>,
     seed: u32,
+    music: Option<PreviewMusic>,
   ) -> Option<Utf8Bytes> {
     let machine = self.preview_machine();
     let resources = self.resources();
     let message = match tokio::task::spawn_blocking(move || {
       render_scene(
-        source, size, machine, resources, time, cycle, reference, seed,
+        source, size, machine, resources, time, cycle, reference, seed, music,
       )
     })
     .await
@@ -266,13 +267,14 @@ impl ConsoleHub {
     cycle: u32,
     reference: Option<ReferenceScene>,
     seed: u32,
+    music: Option<PreviewMusic>,
   ) -> Option<Message> {
     let machine = self.preview_machine();
     let failed =
       |error: String| serialize(&ServerMessage::SceneClipFailed { id, error }).map(Message::Text);
     let resources = self.resources();
     match tokio::task::spawn_blocking(move || {
-      render_clip(id, source, size, machine, resources, cycle, reference, seed)
+      render_clip(id, source, size, machine, resources, cycle, reference, seed, music)
     })
     .await
     {

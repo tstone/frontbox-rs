@@ -593,6 +593,9 @@ pub enum ClientMessage {
     /// same choices, so the moments of one play of the scene agree.
     #[serde(default)]
     seed: u32,
+    /// The music it's rendered with, as its preview plays one under it
+    #[serde(default)]
+    music: Option<PreviewMusic>,
   },
   /// Render a whole cycle of a scene for the client to play. Answered with a clip, or `SceneClipFailed`.
   RenderClip {
@@ -606,6 +609,9 @@ pub enum ClientMessage {
     /// As for `RenderScene`
     #[serde(default)]
     seed: u32,
+    /// As for `RenderScene`
+    #[serde(default)]
+    music: Option<PreviewMusic>,
   },
   /// Show a moment of a scene on the machine itself, while its editor preview is running (`EditorPreviewSystem`).
   /// Nothing happens otherwise, or for a scene that can't be drawn, which leaves the last one showing.
@@ -665,6 +671,16 @@ pub enum SceneSource {
 #[derive(Clone, PartialEq, serde::Deserialize, TS)]
 pub struct ReferenceScene {
   pub name: String,
+}
+
+/// A music track a scene is rendered with, as an editor's preview plays it under the scene: what follows the music,
+/// such as an envelope on it or a modulator on its beats, follows this track. `from` is the seconds into the track the
+/// scene starts at, and it plays on from there alongside the scene, across its cycles.
+#[derive(Clone, PartialEq, serde::Deserialize, TS)]
+pub struct PreviewMusic {
+  /// Its name as music, such as `music/district.mp3`
+  pub track: String,
+  pub from: f64,
 }
 
 /// How many points to sample a scene at where the machine doesn't say. A display is drawn at its own size, and only one

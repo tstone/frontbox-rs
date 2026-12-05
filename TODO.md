@@ -29,7 +29,7 @@
   - Resource panel file tools: upload (analyzed as it's added), move, new folder.
   - Jukebox scenes that keep time with the music.
   - A repeating scene with a tempo locked to the beats: its cycle position taken from the `MusicClock`'s beat count, so its first bar lands on a downbeat however late it started. A toggle on repeating scenes only; one that plays once (a hit's flash) starts straight away.
-  - The console's scene preview keeps beats at 120 BPM, and has envelopes on the music stay at the low end; it could follow its preview track for both, once the track's analysis reaches the browser's render on the machine.
+  - "Show on machine" doesn't have the preview track: the machine's own preview keeps beats at 120 BPM and envelopes on the music at the low end, where the console's follows the track. `ShowOnMachine` could carry `PreviewMusic` as the renders do.
 - Sound: multi-stem music support. A track's stems play on one clock under the music track, each with its own volume; a request names the stems it wants, so a change of stems fades them rather than restarting the track. Builds on `MusicSystem` and the volume changes above.
 - Motor and servo support: new MotorDefinition w/ FAST protocol + Machine support for motor commands
 - Low-voltage drivers over the EXP bus, on a FAST FP-LUM-0709: one LED channel as a PWM output for things that aren't lights (motors, relays, etc.), owned by a system and kept out of light management so scenes can't turn them on. Core's boot check should count these as using a channel too, so a light and an output can't share one.

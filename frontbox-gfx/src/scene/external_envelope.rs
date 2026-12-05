@@ -735,7 +735,13 @@ mod tests {
       },
       Spread::Float(0.0, 1.0),
     );
-    for envelope in [kick, custom] {
+    let loudness = ExternalEnvelope::new(
+      EnvelopeSource::Music {
+        analysis: Analysis::Rms,
+      },
+      Spread::Float(0.0, 1.0),
+    );
+    for envelope in [loudness, kick, custom] {
       let prop = Prop::<f32>::ExternalEnvelope(envelope.clone());
       let written = file::save(&prop).unwrap();
       let Prop::ExternalEnvelope(read) = file::load::<Prop<f32>>(&written).unwrap() else {
@@ -764,3 +770,4 @@ mod tests {
     assert_eq!(envelope.resolve::<f32>(&env), 10.0);
   }
 }
+
