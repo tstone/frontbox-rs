@@ -94,6 +94,7 @@ mod shape_adjust;
 mod shape_generator;
 mod sound;
 mod sound_analysis;
+mod sound_bands;
 mod surface;
 mod sweep;
 #[cfg(test)]
@@ -142,6 +143,7 @@ pub use shape_adjust::*;
 pub use shape_generator::*;
 pub use sound::SOUND_EXTENSIONS;
 pub use sound_analysis::*;
+pub use sound_bands::*;
 pub use surface::*;
 pub use sweep::*;
 pub use text_layout::*;

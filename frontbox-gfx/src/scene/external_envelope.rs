@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::animation::Cycle;
 use crate::scene::sound;
-use crate::scene::{Animatable, Env, SceneError, Spread, Timing};
+use crate::scene::{Animatable, Env, SceneError, SoundBands, Spread, Timing};
 
 /// A value that follows the rise and fall of something outside the scene's graphics, as an envelope follower does
 ///
@@ -107,47 +107,73 @@ impl EnvelopeSource {
   Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
 pub enum Analysis {
-  /// Loudness: the root mean square of the sound over windows of 20 ms, every 5 ms, scaled so its loudest is 1
+  /// Loudness: the root mean square of the whole sound over windows of 20 ms, every 5 ms, scaled so its loudest is 1
   #[default]
   Rms,
-  /// The loudness of what's below 150 Hz, such as kick drums and bass lines, as [`Self::Rms`] takes it and scaled so
-  /// its own loudest is 1
-  Bass,
-  /// The loudness of what's from 150 Hz to 2 kHz, such as voices, snares, and most instruments
-  Mid,
-  /// The loudness of what's above 2 kHz, such as hi-hats and cymbals
-  High,
+  /// The loudness of a range of the sound's frequencies, as [`Self::Rms`] takes it and scaled so its own loudest is 1:
+  /// a preset named for what's heard in it, or a range of its own
+  Band(Band),
 }
 
 impl Analysis {
-  /// Every analysis, in the order they're kept in a [`SoundAnalysis`](crate::scene::SoundAnalysis)
-  pub const ALL: [Self; 4] = [Self::Rms, Self::Bass, Self::Mid, Self::High];
-
   fn is_rms(&self) -> bool {
     *self == Self::Rms
   }
-
-  /// The filters its band is taken through, as the kind of each and its cutoff in Hz. Loudness takes the whole sound.
-  fn band(&self) -> &'static [(BandEdge, f32)] {
-    match self {
-      Self::Rms => &[],
-      Self::Bass => &[(BandEdge::Below, BASS_TOP)],
-      Self::Mid => &[(BandEdge::Above, BASS_TOP), (BandEdge::Below, MID_TOP)],
-      Self::High => &[(BandEdge::Above, MID_TOP)],
-    }
-  }
 }
 
-/// Where [`Analysis::Bass`] ends and [`Analysis::Mid`] begins, in Hz
-const BASS_TOP: f32 = 150.0;
-/// Where [`Analysis::Mid`] ends and [`Analysis::High`] begins, in Hz
-const MID_TOP: f32 = 2000.0;
+/// A range of a sound's frequencies that an [`Analysis`] follows the loudness of
+///
+/// It's taken from the sound's octaves ([`OCTAVES`](crate::scene::OCTAVES)): those whose middle is in its range, so its
+/// edges are an octave's rather than exactly where it says. That's plenty for following a sound, and any range comes
+/// from the one analysis of a sound.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Band {
+  /// Kick drums, without the bass line: about 40 to 100 Hz
+  Kick,
+  /// Kick drums and bass lines together: about 40 to 250 Hz
+  Bass,
+  /// Body and warmth: about 100 to 400 Hz
+  LowMid,
+  /// Snares, voices, and most instruments: about 150 Hz to 2 kHz
+  Snare,
+  /// Attack, and the edge of voices: about 2 to 6 kHz
+  Presence,
+  /// Hi-hats, cymbals, and air: 6 kHz and up
+  Hats,
+  /// Any range, from `from` to `to` Hz
+  Custom { from: u32, to: u32 },
+}
 
-/// Which side of its cutoff a band's filter keeps
-#[derive(Clone, Copy)]
-enum BandEdge {
-  Below,
-  Above,
+impl Band {
+  /// Every preset, in the order they're offered
+  pub const PRESETS: [Self; 6] = [
+    Self::Kick,
+    Self::Bass,
+    Self::LowMid,
+    Self::Snare,
+    Self::Presence,
+    Self::Hats,
+  ];
+
+  /// Its range, from and to, in Hz
+  pub fn range(&self) -> (f32, f32) {
+    match *self {
+      Self::Kick => (40.0, 100.0),
+      Self::Bass => (40.0, 250.0),
+      Self::LowMid => (100.0, 400.0),
+      Self::Snare => (150.0, 2000.0),
+      Self::Presence => (2000.0, 6000.0),
+      Self::Hats => (6000.0, 22000.0),
+      Self::Custom { from, to } => (from as f32, to as f32),
+    }
+  }
+
+  /// Whether it's a range from somewhere above 0 to somewhere higher
+  pub fn is_range(&self) -> bool {
+    let (from, to) = self.range();
+    from > 0.0 && to > from
+  }
 }
 
 /// An [`ExternalEnvelope`]'s source and slew: what a scene's assets prepare it by, and what
@@ -169,13 +195,20 @@ impl EnvelopeKey {
     f32::from_bits(self.release)
   }
 
-  /// Errors for an attack or release that isn't 0 or more seconds
+  /// Errors for an attack or release that isn't 0 or more seconds, or a band that isn't a range of frequencies
   pub fn check(&self) -> Result<(), SceneError> {
+    let EnvelopeSource::Sound { layer, analysis } = &self.source;
+    if let Analysis::Band(band) = analysis
+      && !band.is_range()
+    {
+      return Err(SceneError::NoBand {
+        sound: layer.clone(),
+      });
+    }
     let seconds = |slew: f32| slew.is_finite() && slew >= 0.0;
     if seconds(self.attack()) && seconds(self.release()) {
       return Ok(());
     }
-    let EnvelopeSource::Sound { layer, .. } = &self.source;
     Err(SceneError::NegativeSlew {
       sound: layer.clone(),
     })
@@ -206,50 +239,20 @@ impl EnvelopeContent {
   /// extension hints at its format. The error says why it couldn't be decoded. Decodes the whole sound, so don't call
   /// this mid-frame.
   pub fn analyze(name: &str, bytes: Vec<u8>, analysis: Analysis) -> Result<Self, String> {
-    let mut each = Self::analyze_each(name, bytes, &[analysis])?;
-    Ok(each.remove(0))
-  }
-
-  /// [`Self::analyze`] by each of `analyses`, in order, decoding the sound once for them all
-  pub fn analyze_each(name: &str, bytes: Vec<u8>, analyses: &[Analysis]) -> Result<Vec<Self>, String> {
-    let bands = analyses.iter().any(|analysis| !analysis.band().is_empty());
-    let decoded = Decoded::new(name, bytes, bands)?;
-    Ok(analyses.iter().map(|analysis| Self::of(&decoded, *analysis)).collect())
-  }
-
-  /// A decoded sound analyzed by `analysis`. A band needs the sound decoded with its samples.
-  pub(crate) fn of(decoded: &Decoded, analysis: Analysis) -> Self {
-    match analysis.band() {
-      [] => Self::rms(&decoded.power, decoded.rate),
-      band => Self::rms(&band_power(&decoded.mono, decoded.rate, band), decoded.rate),
+    match analysis {
+      // without the octaves, which take a while longer
+      Analysis::Rms => {
+        let decoded = Decoded::new(name, bytes, false)?;
+        Ok(Self::rms(&decoded.power, decoded.rate))
+      }
+      Analysis::Band(band) => Ok(SoundBands::analyze(name, bytes)?.band(band)),
     }
   }
 
   /// [`Analysis::Rms`] of a sound, given the mean square of its channels at each frame, `sample_rate` frames a second
   pub(crate) fn rms(power: &[f32], sample_rate: u32) -> Self {
-    let frames_per_value = (sample_rate as f32 * RMS_HOP).round().max(1.0) as usize;
-    let half_window = (sample_rate as f32 * RMS_WINDOW / 2.0).round().max(1.0) as usize;
-    // running sums, so each window's mean is a subtraction
-    let mut sums = Vec::with_capacity(power.len() + 1);
-    sums.push(0.0f64);
-    for frame in power {
-      sums.push(sums.last().unwrap() + *frame as f64);
-    }
-    let mut values: Vec<f32> = (0..power.len().div_ceil(frames_per_value))
-      .map(|index| {
-        let center = index * frames_per_value;
-        let (from, to) = (
-          center.saturating_sub(half_window),
-          (center + half_window).min(power.len()),
-        );
-        ((sums[to] - sums[from]) / (to - from) as f64).sqrt() as f32
-      })
-      .collect();
-    let peak = values.iter().copied().fold(0.0, f32::max);
-    if peak > 0.0 {
-      values.iter_mut().for_each(|value| *value /= peak);
-    }
-    Self::new(sample_rate as f32 / frames_per_value as f32, values)
+    let (rate, values) = rms_values(power, sample_rate);
+    Self::new(rate, scaled_to_peak(values))
   }
 
   /// Values a second
@@ -300,33 +303,37 @@ impl Decoded {
   }
 }
 
-/// The power of each of `samples`, `sample_rate` a second, once it's been through each of `band`'s filters: two
-/// Butterworth biquads at each cutoff, which roll off at 24 dB an octave. A cutoff the sample rate can't hold, at or
-/// above half of it, keeps everything below it and nothing above.
-fn band_power(samples: &[f32], sample_rate: u32, band: &[(BandEdge, f32)]) -> Vec<f32> {
-  use biquad::{Biquad, Coefficients, DirectForm2Transposed, Q_BUTTERWORTH_F32, ToHertz, Type};
-
-  let mut filtered = samples.to_vec();
-  for (edge, cutoff) in band {
-    let kind = match edge {
-      BandEdge::Below => Type::LowPass,
-      BandEdge::Above => Type::HighPass,
-    };
-    match Coefficients::<f32>::from_params(kind, (sample_rate as f32).hz(), cutoff.hz(), Q_BUTTERWORTH_F32) {
-      Ok(coefficients) => {
-        for _ in 0..2 {
-          let mut filter = DirectForm2Transposed::<f32>::new(coefficients);
-          filtered.iter_mut().for_each(|sample| *sample = filter.run(*sample));
-        }
-      }
-      Err(_) => {
-        if let BandEdge::Above = edge {
-          filtered.fill(0.0);
-        }
-      }
-    }
+/// The root mean square of a sound over windows of [`RMS_WINDOW`], every [`RMS_HOP`], given the power of each of its
+/// frames, `sample_rate` a second: how many values a second, and each value, unscaled
+pub(crate) fn rms_values(power: &[f32], sample_rate: u32) -> (f32, Vec<f32>) {
+  let frames_per_value = (sample_rate as f32 * RMS_HOP).round().max(1.0) as usize;
+  let half_window = (sample_rate as f32 * RMS_WINDOW / 2.0).round().max(1.0) as usize;
+  // running sums, so each window's mean is a subtraction
+  let mut sums = Vec::with_capacity(power.len() + 1);
+  sums.push(0.0f64);
+  for frame in power {
+    sums.push(sums.last().unwrap() + *frame as f64);
   }
-  filtered.iter().map(|sample| sample * sample).collect()
+  let values = (0..power.len().div_ceil(frames_per_value))
+    .map(|index| {
+      let center = index * frames_per_value;
+      let (from, to) = (
+        center.saturating_sub(half_window),
+        (center + half_window).min(power.len()),
+      );
+      ((sums[to] - sums[from]) / (to - from) as f64).sqrt() as f32
+    })
+    .collect();
+  (sample_rate as f32 / frames_per_value as f32, values)
+}
+
+/// `values` scaled so the highest is 1. All 0 stays so.
+pub(crate) fn scaled_to_peak(mut values: Vec<f32>) -> Vec<f32> {
+  let peak = values.iter().copied().fold(0.0, f32::max);
+  if peak > 0.0 {
+    values.iter_mut().for_each(|value| *value /= peak);
+  }
+  values
 }
 
 /// Seconds between [`Analysis::Rms`] values

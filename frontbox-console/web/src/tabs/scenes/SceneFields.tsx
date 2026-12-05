@@ -12,6 +12,8 @@ import type { Color } from '../../types/generated/Color'
 import { gamePalette, PALETTE_ORDERS, paletteOrder, pickerSwatches, setPaletteOrder, toHex, type Rgb } from '../../state/palettes'
 import type { Prop } from '../../types/generated/Prop'
 import type { RenderedShape } from '../../types/generated/RenderedShape'
+import { bandRange, hertz, OCTAVES, octavesIn, PRESET_BANDS, type PresetBand } from '../../lib/bands'
+import type { Analysis } from '../../types/generated/Analysis'
 import type { Layer } from '../../types/generated/Layer'
 import type { Curve } from '../../types/generated/Curve'
 import type { ExternalEnvelope } from '../../types/generated/ExternalEnvelope'
@@ -1080,11 +1082,62 @@ function ExternalEnvelopeField(props: { label: string; lens: Lens<ExternalEnvelo
     field(props.lens, 'source').set({ Sound: { ...props.lens.get().source.Sound, layer } })
   }
 
+  const analysis = (): Analysis => props.lens.get().source.Sound.analysis ?? 'Rms'
+  const setAnalysis = (next: Analysis) =>
+    field(props.lens, 'source').set({ Sound: { ...props.lens.get().source.Sound, analysis: next === 'Rms' ? undefined : next } })
+  /** What it follows, as the dropdown has it: loudness, a preset band, or a custom one */
+  const followed = () => {
+    const chosen = analysis()
+    if (chosen === 'Rms') return 'Rms'
+    return typeof chosen.Band === 'string' ? chosen.Band : 'Custom'
+  }
+  const chooseFollowed = (choice: string) => {
+    if (choice === followed()) return
+    if (choice === 'Rms') return setAnalysis('Rms')
+    if (choice !== 'Custom') return setAnalysis({ Band: choice as PresetBand })
+    // a custom band starts as the one it was following, to sculpt from there
+    const chosen = analysis()
+    const [from, to] = chosen === 'Rms' ? [60, 120] : bandRange(chosen.Band)
+    setAnalysis({ Band: { Custom: { from, to } } })
+  }
+  const custom = () => {
+    const chosen = analysis()
+    return chosen !== 'Rms' && typeof chosen.Band !== 'string' ? chosen.Band.Custom : null
+  }
+  const setCustom = (change: Partial<{ from: number; to: number }>) => {
+    const current = custom()
+    if (current) setAnalysis({ Band: { Custom: { ...current, ...change } } })
+  }
+
   return (
     <>
       <Dropdown label={`${props.label} sound`} options={options()} value={index() < 0 ? 'missing' : String(index())} onChange={follow} />
       <Show when={index() < 0}>
         <p class="scene-note scene-note-warn">The scene has no sound by that name, so this stays at the low end of its range.</p>
+      </Show>
+      <FieldRow label="Follows">
+        <Dropdown label={`${props.label} follows`} options={FOLLOWED_OPTIONS} value={followed()} onChange={chooseFollowed} />
+      </FieldRow>
+      <Show when={custom()}>
+        {(range) => (
+          <>
+            <FieldRow label="From Hz" inline>
+              <NumberBox aria-label={`${props.label} band from, in Hz`} min="1" step="1" value={range().from} onNumber={(from) => from > 0 && setCustom({ from: Math.round(from) })} />
+            </FieldRow>
+            <FieldRow label="To Hz" inline>
+              <NumberBox aria-label={`${props.label} band to, in Hz`} min="1" step="1" value={range().to} onNumber={(to) => to > 0 && setCustom({ to: Math.round(to) })} />
+            </FieldRow>
+            <Show
+              when={range().to > range().from}
+              fallback={<p class="scene-note scene-note-warn">A band runs from a lower frequency to a higher one.</p>}
+            >
+              <p class="scene-note">
+                Made of the octaves around {octavesIn(range().from, range().to).map((octave) => hertz(OCTAVES[octave])).join(', ')}, each an octave wide, so its edges
+                are soft rather than exactly where it says.
+              </p>
+            </Show>
+          </>
+        )}
       </Show>
       <SpreadField label={props.label} ranges={props.ranges} like={props.fallback} lens={field(props.lens, 'spread')} />
       <FieldRow label="Attack">
@@ -1097,6 +1150,13 @@ function ExternalEnvelopeField(props: { label: string; lens: Lens<ExternalEnvelo
     </>
   )
 }
+
+/** What an envelope can follow of its sound: the whole of it, a preset band, or a band of one's own */
+const FOLLOWED_OPTIONS = [
+  { value: 'Rms', label: 'Loudness' },
+  ...PRESET_BANDS.map(({ band, label }) => ({ value: band as string, label })),
+  { value: 'Custom', label: 'Custom' },
+]
 
 /** One of the scene's modulators: its attack and decay, and how many times its wave goes by each cycle */
 export function ModulatorFields(props: { label: string; lens: Lens<Modulator> }) {

@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
 import type { TrackAnalysis } from '../../state/resources'
-import type { Analysis } from '../../types/generated/Analysis'
+import { bandCurve, PRESET_BANDS, type PresetBand } from '../../lib/bands'
 import type { Track } from '../../types/generated/Track'
 
 /** The markers that can be dragged along the waveform, by the setting each is */
@@ -22,12 +22,24 @@ const MIN_BAR_GAP = 6
 /** The shortest stretch of the track the view zooms in to, in seconds */
 const MIN_SPAN = 0.05
 
-/** How each analysis is drawn over the waveform */
-const CURVES: { analysis: Analysis; label: string; color: string }[] = [
-  { analysis: 'Rms', label: 'Loudness', color: '#d8d8d8' },
-  { analysis: 'Bass', label: 'Bass', color: '#ff6369' },
-  { analysis: 'Mid', label: 'Mid', color: '#5bd66f' },
-  { analysis: 'High', label: 'High', color: '#ffd23f' },
+/** What of an analysis can be drawn over the waveform: its loudness, or one of the preset bands */
+type CurveName = 'Loudness' | PresetBand
+
+/** The color each is drawn in */
+const CURVE_COLORS: Record<CurveName, string> = {
+  Loudness: '#d8d8d8',
+  Kick: '#ff6369',
+  Bass: '#ff9f43',
+  LowMid: '#c792ff',
+  Snare: '#5bd66f',
+  Presence: '#4fd8f0',
+  Hats: '#ffd23f',
+}
+
+/** How each is drawn over the waveform, in the order of their buttons */
+const CURVES: { name: CurveName; label: string; color: string }[] = [
+  { name: 'Loudness', label: 'Loudness', color: CURVE_COLORS.Loudness },
+  ...PRESET_BANDS.map(({ band, label }) => ({ name: band, label, color: CURVE_COLORS[band] })),
 ]
 
 /** How strongly the waveform is drawn while a curve is over it, so the curve stands out */
@@ -59,8 +71,17 @@ export default function TrackWaveform(props: {
   const [width, setWidth] = createSignal(0)
   const [start, setStart] = createSignal(0)
   const [span, setSpan] = createSignal(0)
-  const [shown, setShown] = createSignal<ReadonlySet<Analysis>>(new Set(['Bass']))
+  const [shown, setShown] = createSignal<ReadonlySet<CurveName>>(new Set(['Kick']))
   const duration = () => props.buffer?.duration ?? 0
+
+  /** The values of each curve shown, worked out from the octaves once for each band that's turned on */
+  const curveValues = createMemo(() => {
+    const values = new Map<CurveName, Float32Array>()
+    const analysis = props.analysis
+    if (!analysis) return values
+    for (const name of shown()) values.set(name, name === 'Loudness' ? analysis.loudness : bandCurve(analysis.octaves, name))
+    return values
+  })
 
   // the whole track, once it's there
   createEffect(() => {
@@ -128,7 +149,7 @@ export default function TrackWaveform(props: {
     const data = peaks()
     const [w, h] = [width(), canvas?.clientHeight ?? 0]
     // read whatever's drawn, so a change to any of it draws again
-    const [from, length, track, analysis, curves] = [start(), span(), { ...props.track }, props.analysis, shown()]
+    const [from, length, track, analysis] = [start(), span(), { ...props.track }, props.analysis]
     if (!canvas || w === 0 || h === 0) return
     const ratio = window.devicePixelRatio || 1
     canvas.width = Math.round(w * ratio)
@@ -163,7 +184,8 @@ export default function TrackWaveform(props: {
     }
 
     // the waveform, each column from its lowest to its highest. Faded under any curve drawn over it, so the curve reads.
-    const curvesShown = analysis !== null && CURVES.some(({ analysis: each }) => curves.has(each) && analysis.curves[each])
+    const drawn = curveValues()
+    const curvesShown = drawn.size > 0
     context.fillStyle = color('--waveform', '#6f8fbf')
     context.globalAlpha = curvesShown ? WAVEFORM_UNDER_CURVES : 1
     const middle = h / 2
@@ -192,9 +214,9 @@ export default function TrackWaveform(props: {
     // waveform wherever it crosses it
     if (analysis) {
       context.lineJoin = 'round'
-      for (const { analysis: each, color: stroke } of CURVES) {
-        const values = analysis.curves[each]
-        if (!values || !curves.has(each)) continue
+      for (const { name, color: stroke } of CURVES) {
+        const values = drawn.get(name)
+        if (!values) continue
         context.beginPath()
         for (let x = 0; x <= w; x++) {
           const value = values[Math.min(Math.max(Math.round(timeAt(x) * analysis.rate), 0), values.length - 1)] ?? 0
@@ -295,7 +317,7 @@ export default function TrackWaveform(props: {
     canvas.releasePointerCapture(e.pointerId)
   }
 
-  const toggle = (analysis: Analysis) => {
+  const toggle = (analysis: CurveName) => {
     const next = new Set(shown())
     if (!next.delete(analysis)) next.add(analysis)
     setShown(next)
@@ -330,10 +352,10 @@ export default function TrackWaveform(props: {
                 <button
                   type="button"
                   class="resource-button track-waveform-curve"
-                  classList={{ active: shown().has(curve.analysis) }}
+                  classList={{ active: shown().has(curve.name) }}
                   style={{ '--curve': curve.color }}
-                  aria-pressed={shown().has(curve.analysis)}
-                  onClick={() => toggle(curve.analysis)}
+                  aria-pressed={shown().has(curve.name)}
+                  onClick={() => toggle(curve.name)}
                 >
                   {curve.label}
                 </button>

@@ -7,7 +7,7 @@ use frontbox_core::prelude::*;
 use frontbox_gfx::scene::{
   Analysis, Assets, EnvelopeContent, FONT_EXTENSIONS, Font, GeneratorError, IMAGE_EXTENSIONS,
   ImageGenerator, Layer, LayerGeneratorError, LoadedGenerator, LoadedImageGenerator, LoadedScene,
-  Picture, SOUND_EXTENSIONS, ShapeGenerator, file,
+  Picture, SOUND_EXTENSIONS, ShapeGenerator, SoundBands, file,
 };
 
 use crate::{OpenError, Scene};
@@ -229,38 +229,35 @@ pub(crate) fn envelope(
   }
   match analysis {
     Analysis::Rms => resources.get::<RmsEnvelopes>(name),
-    Analysis::Bass => resources.get::<BassEnvelopes>(name),
-    Analysis::Mid => resources.get::<MidEnvelopes>(name),
-    Analysis::High => resources.get::<HighEnvelopes>(name),
+    Analysis::Band(band) => Ok(Arc::new(resources.get::<BandedSounds>(name)?.band(band))),
   }
 }
 
-/// A resource of sounds, each analyzed by one [`Analysis`], so each analysis of a sound is kept on its own
-macro_rules! analyzed_sounds {
-  ($($resource:ident: $analysis:ident),* $(,)?) => {
-    $(
-      #[doc = concat!("Sounds, each analyzed by [`Analysis::", stringify!($analysis), "`]")]
-      struct $resource;
+/// Sounds, each analyzed by [`Analysis::Rms`], which is quicker than taking all its octaves
+struct RmsEnvelopes;
 
-      impl Resource for $resource {
-        type Item = Arc<EnvelopeContent>;
-        const NAME: &'static str = "sound";
-        const EXTENSIONS: &'static [&'static str] = &SOUND_EXTENSIONS;
+impl Resource for RmsEnvelopes {
+  type Item = Arc<EnvelopeContent>;
+  const NAME: &'static str = "sound";
+  const EXTENSIONS: &'static [&'static str] = &SOUND_EXTENSIONS;
 
-        fn load(name: &str, bytes: Vec<u8>) -> Result<Arc<EnvelopeContent>, String> {
-          EnvelopeContent::analyze(name, bytes, Analysis::$analysis).map(Arc::new)
-        }
-      }
-    )*
-  };
+  fn load(name: &str, bytes: Vec<u8>) -> Result<Arc<EnvelopeContent>, String> {
+    EnvelopeContent::analyze(name, bytes, Analysis::Rms).map(Arc::new)
+  }
 }
 
-analyzed_sounds!(
-  RmsEnvelopes: Rms,
-  BassEnvelopes: Bass,
-  MidEnvelopes: Mid,
-  HighEnvelopes: High,
-);
+/// Sounds, each analyzed into its octaves, which any band of it comes from
+struct BandedSounds;
+
+impl Resource for BandedSounds {
+  type Item = Arc<SoundBands>;
+  const NAME: &'static str = "sound";
+  const EXTENSIONS: &'static [&'static str] = &SOUND_EXTENSIONS;
+
+  fn load(name: &str, bytes: Vec<u8>) -> Result<Arc<SoundBands>, String> {
+    SoundBands::analyze(name, bytes).map(Arc::new)
+  }
+}
 
 /// Why a scene can't have something it draws with
 #[derive(Debug)]

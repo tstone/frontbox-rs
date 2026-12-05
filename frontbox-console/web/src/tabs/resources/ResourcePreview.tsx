@@ -700,7 +700,7 @@ function TrackEditor(props: { name: string }) {
                 reading: 'Reading its analysis…',
                 unreadable: `Its analysis file can't be read: ${String(analysis.error)}. Analyzing it again replaces the file.`,
                 none: "Not analyzed yet. Scenes can only follow this track's loudness and bands once it has been.",
-                current: 'Analyzed: its loudness, and its bass, mid, and high bands, which scenes can follow, each drawn over the waveform. Its tempo is detected too.',
+                current: 'Analyzed: its loudness, and the loudness of each octave, which any band scenes follow comes from. Turn bands on below the waveform to see them. Its tempo is detected too.',
                 stale: 'The track has changed since it was analyzed, so its analysis is out of date.',
               }[analysisState()]}
         </p>

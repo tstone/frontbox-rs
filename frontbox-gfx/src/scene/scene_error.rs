@@ -27,6 +27,8 @@ pub enum SceneError {
   NoSoundToFollow { sound: String },
   /// An external envelope's attack or release isn't 0 or more seconds
   NegativeSlew { sound: String },
+  /// An external envelope follows a custom band that isn't a range of frequencies above 0
+  NoBand { sound: String },
   /// Part of a layer goes behind a layer that isn't under it on the same thing at the same z
   NoLayerBehind { layer: String, behind: String },
   /// Part of a layer goes down to a z that isn't lower than the layer's own
@@ -79,6 +81,10 @@ impl fmt::Display for SceneError {
       Self::NegativeSlew { sound } => write!(
         f,
         "the envelope following \"{sound}\" needs an attack and release of 0 or more seconds"
+      ),
+      Self::NoBand { sound } => write!(
+        f,
+        "the envelope following \"{sound}\" needs a band from above 0 Hz to somewhere higher"
       ),
       Self::NoLayerBehind { layer, behind } => write!(
         f,

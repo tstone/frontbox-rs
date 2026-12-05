@@ -345,7 +345,7 @@ mod tests {
     assert!(folder.join("music/a.analysis").is_file());
     let (analysis, current) = Music::analysis("music/a.wav", &resources).unwrap().unwrap();
     assert!(current);
-    assert!(analysis.curve(frontbox_gfx::scene::Analysis::Bass).is_some());
+    assert_eq!(analysis.bands().octaves().len(), frontbox_gfx::scene::OCTAVES.len());
 
     std::fs::write(folder.join("music/a.wav"), tone_wav(6000)).unwrap();
     let (_, current) = Music::analysis("music/a.wav", &resources).unwrap().unwrap();
