@@ -849,3 +849,25 @@ a.resource-button {
   border: none;
   background: var(--border);
 }
+
+/* turns while the machine works on something, such as analyzing a track */
+.resource-spinner {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: resource-spin 0.8s linear infinite;
+}
+
+@keyframes resource-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .resource-spinner {
+    animation-duration: 2.4s;
+  }
+}

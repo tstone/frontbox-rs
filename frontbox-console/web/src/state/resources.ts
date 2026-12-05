@@ -129,5 +129,5 @@ const DECIBEL_FLOOR = 96
 /** An octave's value as a file keeps it, from 0 to 1 */
 function fromDecibels(kept: number): number {
   if (kept === 0) return 0
-  return 10 ** (((kept - 1) / 65534) * DECIBEL_FLOOR - DECIBEL_FLOOR) / 20
+  return 10 ** ((((kept - 1) / 65534) * DECIBEL_FLOOR - DECIBEL_FLOOR) / 20)
 }

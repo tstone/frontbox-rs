@@ -693,6 +693,9 @@ function TrackEditor(props: { name: string }) {
         <div class="resource-card-bar">
           <h3 class="pane-title">Analysis</h3>
           <button type="button" class="resource-button" disabled={analyzing() || analysisState() === 'reading'} onClick={analyze}>
+            <Show when={analyzing()}>
+              <span class="resource-spinner" aria-hidden="true" />
+            </Show>
             {analyzing() ? 'Analyzing…' : analysisState() === 'none' ? 'Analyze' : 'Analyze again'}
           </button>
         </div>
