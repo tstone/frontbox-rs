@@ -24,7 +24,6 @@
 - Scene editor: objects. A library of scenes to place inside the open one, double-click to edit one in place, and a clip picker on each one placed.
 - Scene transitions (cut, cross-fade, wipe, push) between two playbacks. A `Scene` fill draws one scene inside another, so a transition is a scene with two of them.
 - Menu: ease left/right between sections (a scene transition, see above)
-- Jukebox scenes that keep time with the music, including bundled default ones that are tempo synced (beat-timed modulators, envelopes on the music's bands, aligned to beats). Builds on `MusicClock` and `configs::SOUND_DELAY`.
 - Motor and servo support: new MotorDefinition w/ FAST protocol + Machine support for motor commands
 - Low-voltage drivers over the EXP bus, on a FAST FP-LUM-0709: one LED channel as a PWM output for things that aren't lights (motors, relays, etc.), owned by a system and kept out of light management so scenes can't turn them on. Core's boot check should count these as using a channel too, so a light and an output can't share one.
 - Alphanumeric/NeoSeg support

@@ -1,0 +1,301 @@
+Scene(
+  version: 2,
+  variables: {
+    "title": Text("Wonder"),
+    "artist": Text("INZO"),
+  },
+  modulators: {
+    "Bounce": (
+      waveform: (
+        attack: Reverse(EaseOut),
+      ),
+      rate: 1.0,
+      beats: 1.0,
+    ),
+  },
+  timing: (
+    duration: 2.0,
+    cycle: Forever,
+    tempo: 120.0,
+    aligned_to_beats: true,
+  ),
+  layers: [
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Background",
+        fill: (
+          base: Solid(Fixed(0, 0, 0, 255)),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Downbeat",
+        fill: (
+          base: Gradient(
+            stops: [
+              (
+                at: Fixed(0.0),
+                color: Fixed(60, 40, 140, 255),
+              ),
+              (
+                at: Fixed(1.0),
+                color: Fixed(0, 0, 0, 255),
+              ),
+            ],
+            style: Radial,
+          ),
+          adjust: [
+            Opacity(Keyframes(
+              keys: [
+                (
+                  at: 0.0,
+                  value: 1.0,
+                  curve: Linear,
+                ),
+                (
+                  at: 0.45,
+                  value: 0.0,
+                  curve: EaseOut,
+                ),
+              ],
+              cycle: Once,
+            )),
+          ],
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Beat 1",
+        fill: (
+          base: Solid(Fixed(252, 200, 0, 255)),
+          adjust: [
+            Opacity(Keyframes(
+              keys: [
+                (
+                  at: 0.0,
+                  value: 1.0,
+                  curve: Linear,
+                ),
+                (
+                  at: 0.45,
+                  value: 0.2,
+                  curve: EaseOut,
+                ),
+              ],
+              cycle: Once,
+            )),
+          ],
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(46.0, 28.0)),
+          ],
+          base: Diamond(
+            width: Fixed(6.0),
+            height: Fixed(6.0),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Beat 2",
+        fill: (
+          base: Solid(Fixed(252, 200, 0, 255)),
+          adjust: [
+            Opacity(Keyframes(
+              keys: [
+                (
+                  at: 0.0,
+                  value: 0.2,
+                  curve: Linear,
+                ),
+                (
+                  at: 0.49,
+                  value: 0.2,
+                  curve: Linear,
+                ),
+                (
+                  at: 0.5,
+                  value: 1.0,
+                  curve: Linear,
+                ),
+                (
+                  at: 0.95,
+                  value: 0.2,
+                  curve: EaseOut,
+                ),
+              ],
+              cycle: Once,
+            )),
+          ],
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(58.0, 28.0)),
+          ],
+          base: Diamond(
+            width: Fixed(6.0),
+            height: Fixed(6.0),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Beat 3",
+        fill: (
+          base: Solid(Fixed(252, 200, 0, 255)),
+          adjust: [
+            Opacity(Keyframes(
+              keys: [
+                (
+                  at: 0.0,
+                  value: 0.2,
+                  curve: Linear,
+                ),
+                (
+                  at: 0.99,
+                  value: 0.2,
+                  curve: Linear,
+                ),
+                (
+                  at: 1.0,
+                  value: 1.0,
+                  curve: Linear,
+                ),
+                (
+                  at: 1.45,
+                  value: 0.2,
+                  curve: EaseOut,
+                ),
+              ],
+              cycle: Once,
+            )),
+          ],
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(70.0, 28.0)),
+          ],
+          base: Diamond(
+            width: Fixed(6.0),
+            height: Fixed(6.0),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Beat 4",
+        fill: (
+          base: Solid(Fixed(252, 200, 0, 255)),
+          adjust: [
+            Opacity(Keyframes(
+              keys: [
+                (
+                  at: 0.0,
+                  value: 0.2,
+                  curve: Linear,
+                ),
+                (
+                  at: 1.49,
+                  value: 0.2,
+                  curve: Linear,
+                ),
+                (
+                  at: 1.5,
+                  value: 1.0,
+                  curve: Linear,
+                ),
+                (
+                  at: 1.95,
+                  value: 0.2,
+                  curve: EaseOut,
+                ),
+              ],
+              cycle: Once,
+            )),
+          ],
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(82.0, 28.0)),
+          ],
+          base: Diamond(
+            width: Fixed(6.0),
+            height: Fixed(6.0),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Title",
+        fill: (
+          base: Solid(Fixed(255, 255, 255, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 9.5)),
+            Scale(
+              amount: Modulated(
+                modulator: "Bounce",
+                spread: Float(1.0, 1.12),
+                phase: Fixed(0.0),
+              ),
+              anchor: Fixed(0.0, 0.0),
+            ),
+          ],
+          base: Text(
+            text: Variable("title"),
+            font: "frontbox/fonts/TenFatGuys.ttf",
+            size: Fixed(16.0),
+            width: Fixed(112.0),
+            height: Fixed(16.0),
+            align: Center,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Artist",
+        fill: (
+          base: Solid(Fixed(157, 205, 220, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 20.5)),
+          ],
+          base: Text(
+            text: Variable("artist"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(112.0),
+            height: Fixed(7.0),
+            align: Center,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+            overflow: Ellipsis,
+          ),
+        ),
+      ),
+    ),
+  ],
+)
