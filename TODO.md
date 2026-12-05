@@ -3,6 +3,7 @@
 - Some kind of process (+dependency?) view for run loop
 - Also improve state view or have a dedicated state view (maybe "Systems" + "Events" becomes a "Status" menu/drop down that has Systems, Events, States, Slots)
 - Events should have a timeline at the top
+- Should planes become a resource? (Under "Setup")
 - Implement proper downsampling of larger images for rendering on the DMD or at lower resolution displays (this is maybe some kind of "Adjust" (should be renamed "Filter"?) that applies a proper processing pipeline)
 - MCP that works off the Tracer interface (or Tracer evolves)
 - Can the console know the current scenes playing and have a single click to jump into editing them
