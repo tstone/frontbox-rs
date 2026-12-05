@@ -95,6 +95,7 @@ pub(crate) fn render_scene(
     time,
     playback_seed: seed,
     variables: &variables,
+    music: None,
   };
   let mut views = Views::of(&shown, size, &machine);
   views.placement.update_visits(&shown, &moment);
@@ -233,6 +234,7 @@ pub(crate) fn render_clip(
       time: timing.cycle_time(cycle, timing.duration * index as f32 / (frames - 1) as f32),
       playback_seed: seed,
       variables: &variables,
+      music: None,
     };
     for (layer, volume) in scene.sound_volumes(&moment) {
       layer_volumes.entry(layer).or_default().push(volume);
@@ -278,6 +280,7 @@ pub(crate) fn render_clip(
       time,
       playback_seed: seed,
       variables: &variables,
+      music: None,
     };
     // a clip is one cycle, so its traversals are the same in every frame
     if index == 0 {

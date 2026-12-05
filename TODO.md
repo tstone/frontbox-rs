@@ -23,8 +23,13 @@
 - Scene editor: objects. A library of scenes to place inside the open one, double-click to edit one in place, and a clip picker on each one placed.
 - Scene transitions (cut, cross-fade, wipe, push) between two playbacks. A `Scene` fill draws one scene inside another, so a transition is a scene with two of them.
 - Menu: ease left/right between sections (a scene transition, see above)
-- Proper BPM sync between music+scenes: a playback clock that follows music. A track's `bpm` and `first_beat` are in its `Track` file. Jukebox updated to have tempo-matched scenes
-- Revisit if `Synchronize` event still makes sense or not 
+- Music sync, after beats (`MusicClock`, a modulator's `beats`, `configs::SOUND_DELAY`):
+  - Analysis: a file next to each sound (`song.ogg.analysis`) with its loudness (the RMS `ExternalEnvelope` uses) and bands (a biquad band-pass before the RMS), and a peak curve for drawing its waveform, which the track editor's waveform above can use. An Analyze button in the resource panel for a file without one.
+  - `EnvelopeSource::Music { analysis }`: the analysis at the `MusicClock`'s position. Through a crossfade, each track's curve times its fade volume, added together.
+  - BPM and first beat detected as suggestions in the track editor, filling an empty field and never replacing a typed one. Try stratum-dsp and trailmix on lotko's tracks first.
+  - Resource panel file tools: upload (analyzed as it's added), move, new folder.
+  - Jukebox scenes that keep time with the music.
+  - The console's scene preview keeps beats at 120 BPM; it could follow a track picked to preview with.
 - Sound: multi-stem music support. A track's stems play on one clock under the music track, each with its own volume; a request names the stems it wants, so a change of stems fades them rather than restarting the track. Builds on `MusicSystem` and the volume changes above.
 - Motor and servo support: new MotorDefinition w/ FAST protocol + Machine support for motor commands
 - Low-voltage drivers over the EXP bus, on a FAST FP-LUM-0709: one LED channel as a PWM output for things that aren't lights (motors, relays, etc.), owned by a system and kept out of light management so scenes can't turn them on. Core's boot check should count these as using a channel too, so a light and an output can't share one.

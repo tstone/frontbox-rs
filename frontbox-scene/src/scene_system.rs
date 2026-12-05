@@ -1,6 +1,8 @@
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 use frontbox_core::prelude::*;
+use frontbox_gfx::scene::MusicTime;
 use serde::Serialize;
 
 use crate::*;
@@ -28,6 +30,8 @@ pub struct SceneSystem {
   playbacks: Vec<HeldPlayback>,
   /// Playbacks removed before they completed, to say so on the next tick
   stopped: Vec<PlaybackId>,
+  /// Where the music being heard was at the last tick, which a playback started since starts with
+  music: Option<MusicTime>,
 }
 
 impl SceneSystem {
@@ -35,7 +39,15 @@ impl SceneSystem {
     Self {
       playbacks: Vec::new(),
       stopped: Vec::new(),
+      music: None,
     }
+  }
+
+  /// A playback of `scene` from its start, keeping time with the music
+  fn new_playback<C>(&self, scene: &PlayableScene<C>) -> Playback {
+    let mut playback = Playback::new(scene);
+    playback.set_music(self.music.clone());
+    playback
   }
 
   /// Plays a scene to its end, owned by no system
@@ -46,7 +58,7 @@ impl SceneSystem {
       id,
       owner: None,
       owner_active: true,
-      playback: Playback::new(scene),
+      playback: self.new_playback(scene),
     });
     id
   }
@@ -59,7 +71,7 @@ impl SceneSystem {
       id,
       owner: Some(owner),
       owner_active: true,
-      playback: Playback::new(scene),
+      playback: self.new_playback(scene),
     });
     id
   }
@@ -126,6 +138,10 @@ impl System for SceneSystem {
   fn on_tick(&mut self, delta: Duration, ctx: &SystemContext) {
     for playback in self.stopped.drain(..) {
       ctx.emit(ScenePlaybackStopped { playback });
+    }
+    self.music = ctx.states.get::<MusicClock>().time(Instant::now());
+    for held in &mut self.playbacks {
+      held.playback.set_music(self.music.clone());
     }
     for held in self.playbacks.iter_mut().filter(|held| held.owner_active) {
       let was_complete = held.playback.is_complete();

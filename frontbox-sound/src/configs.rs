@@ -2,7 +2,7 @@
 //! To let the operator change them, add them to a menu:
 //!
 //! ```rust,ignore
-//! MenuSection::new("Sound").configs(frontbox_sound::configs::volumes())
+//! MenuSection::new("Sound").configs(frontbox_sound::configs::sound())
 //! ```
 //!
 //! `frontbox-pinball` re-exports these from its own `configs`, so a pinball game writes `configs::VOLUME`.
@@ -62,6 +62,19 @@ pub static SFX_VOLUME: LazyLock<Config<u8>> = LazyLock::new(|| {
   )
 });
 
+/// How long the speakers take to play a sound after it's sent to them, so lights and displays that keep time with the
+/// music's beats ([`MusicClock`](frontbox_scene::MusicClock)) do so with what's heard. Tuned by eye, with something
+/// flashing on every beat of a track with a clear one: raise it while the flashes come before the beats.
+pub static SOUND_DELAY: LazyLock<Config<Duration>> = LazyLock::new(|| {
+  Config::new(
+    "Sound Delay",
+    "How long the speakers take to play a sound, so lights keep time with the music. Raise it while flashes come before the beat.",
+    Duration::ZERO,
+    Ranges::duration(0, 500).step(Duration::from_millis(5)),
+  )
+  .key("sound_delay")
+});
+
 /// Every volume, for a menu section
 pub fn volumes() -> Vec<&'static ConfigDefinition> {
   vec![
@@ -70,6 +83,13 @@ pub fn volumes() -> Vec<&'static ConfigDefinition> {
     CALLOUT_VOLUME.display(),
     SFX_VOLUME.display(),
   ]
+}
+
+/// Every sound setting, for a menu section: the volumes, then [`SOUND_DELAY`]
+pub fn sound() -> Vec<&'static ConfigDefinition> {
+  let mut sound = volumes();
+  sound.push(SOUND_DELAY.display());
+  sound
 }
 
 /// A volume in decibels, where 0 is as recorded. `None` is silent.

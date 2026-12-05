@@ -312,6 +312,7 @@ impl Scene {
       time: 0.0,
       playback_seed: 0,
       variables: scene::no_variables(),
+      music: None,
     };
     self.sound_starts(starts, &moment)
   }
@@ -435,6 +436,7 @@ impl Scene {
       size,
       surface,
       visits,
+      music: moment.music,
     }
   }
 }
@@ -1036,6 +1038,7 @@ mod tests {
         time: 0.1,
         playback_seed: 0,
         variables: &variables,
+        music: None,
       },
       None,
     );
@@ -1069,6 +1072,7 @@ mod tests {
         time: 1.6,
         playback_seed: 0,
         variables: &variables,
+        music: None,
       },
       Some(1.0),
     );
@@ -1104,6 +1108,7 @@ mod tests {
       time: 0.1,
       playback_seed: 0,
       variables: &variables,
+      music: None,
     };
     let volumes: Vec<_> = scene
       .sounds_started(&moment, None)
@@ -1131,6 +1136,7 @@ mod tests {
       time: 0.75,
       playback_seed: 0,
       variables: &variables,
+      music: None,
     };
     let started = scene.sounds_started(&moment, Some(0.1));
     assert_eq!(started.len(), 1);
@@ -1160,6 +1166,7 @@ mod tests {
       time: 0.25,
       playback_seed: 0,
       variables: &variables,
+      music: None,
     };
     assert_eq!(scene.sound_volumes(&moment), [(1, 0.75), (2, 0.75)]);
   }
@@ -1314,6 +1321,7 @@ mod tests {
         time,
         playback_seed: 0,
         variables: &variables,
+        music: None,
       };
       let frame = scene.frame(&moment, Surface::Sequence, Vec2::ONE, None);
       (glow.at(&frame) * 100.0).round() / 100.0

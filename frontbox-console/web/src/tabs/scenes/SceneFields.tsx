@@ -26,7 +26,7 @@ import type { VisitResponse } from '../../types/generated/VisitResponse'
 import CurvePicker, { CurveGraph } from './CurvePicker'
 import { curveHeight, curveText, PLAIN_CURVES } from './curves'
 import NumberBox from './NumberBox'
-import { field, followedRegion, freshVariableName, fullSpread, HUE, isOpen, item, layerLabel, newPick, newSweep, newVisit, sweepPaths, withLayerNamed, withNewPath, poolOf, removed, SLEW, soundLabel, unwrapValue, variableReads, spreadFits, startingValue, STEPS, variant, WAVE_RATE, withNewModulator, withSoundNamed, withVariable, withTiming, wrapValue, type Lens, type PropValue,type Range, type Ranges, type LayerSurfaces, type Scene, type SceneValue, type Selection, type Surface, type Vec2 } from './sceneModel'
+import { field, followedRegion, freshVariableName, fullSpread, HUE, isOpen, item, layerLabel, newPick, newSweep, newVisit, sweepPaths, withLayerNamed, withNewPath, poolOf, removed, SLEW, soundLabel, unwrapValue, variableReads, spreadFits, startingValue, STEPS, variant, WAVE_BEATS, WAVE_RATE, withNewModulator, withSoundNamed, withVariable, withTiming, wrapValue, type Lens, type PropValue,type Range, type Ranges, type LayerSurfaces, type Scene, type SceneValue, type Selection, type Surface, type Vec2 } from './sceneModel'
 
 /** The scene being edited, for fields whose edits reach past their own place in it */
 export const SceneContext = createContext<Lens<Scene>>()
@@ -1107,12 +1107,40 @@ export function ModulatorFields(props: { label: string; lens: Lens<Modulator> })
         <WaveformCurveField label={`${props.label} attack`} name="Attack" value={waveform.get().attack} onChange={field(waveform, 'attack').set} />
         <WaveformCurveField optional label={`${props.label} decay`} name="Decay" value={waveform.get().decay} onChange={field(waveform, 'decay').set} />
       </div>
-      <FieldRow label="Rate">
-        <NumberField label={`${props.label} rate`} range={WAVE_RATE} value={props.lens.get().rate} onChange={(rate) => field(props.lens, 'rate').set(Math.max(WAVE_RATE.min, rate))} />
+      <FieldRow label="Time">
+        <Dropdown
+          label={`${props.label} keeps time with`}
+          options={MODULATOR_TIMES}
+          value={props.lens.get().beats === undefined ? 'cycle' : 'beats'}
+          onChange={(time) => field(props.lens, 'beats').set(time === 'beats' ? WAVE_BEATS.rest : undefined)}
+        />
       </FieldRow>
+      <Show
+        when={props.lens.get().beats}
+        fallback={
+          <FieldRow label="Rate">
+            <NumberField label={`${props.label} rate`} range={WAVE_RATE} value={props.lens.get().rate} onChange={(rate) => field(props.lens, 'rate').set(Math.max(WAVE_RATE.min, rate))} />
+          </FieldRow>
+        }
+      >
+        {(beats) => (
+          <>
+            <FieldRow label="Beats">
+              <NumberField label={`${props.label} beats`} range={WAVE_BEATS} value={beats()} onChange={(beats) => field(props.lens, 'beats').set(Math.max(WAVE_BEATS.min, beats))} />
+            </FieldRow>
+            <p class="scene-note">A wave every {beats() === 1 ? 'beat' : `${beats()} beats`} of the music playing, at the tempo in its track file. Without music, and in this preview, it keeps time at 120 beats a minute.</p>
+          </>
+        )}
+      </Show>
     </>
   )
 }
+
+/** What a modulator's waves keep time with */
+const MODULATOR_TIMES: { value: 'cycle' | 'beats'; label: string }[] = [
+  { value: 'cycle', label: 'Scene cycle' },
+  { value: 'beats', label: 'Music beats' },
+]
 
 /**
  * One curve of a wave drawn out, which opens the curves to pick from. Only a decay can be left out, which is what

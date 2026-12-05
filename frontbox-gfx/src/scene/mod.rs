@@ -79,6 +79,7 @@ mod layer;
 #[cfg(test)]
 mod layer_tests;
 mod modulated;
+mod music_time;
 mod named_value;
 mod nested_scene;
 mod node;
@@ -124,6 +125,7 @@ pub use inputs::*;
 pub use keyframes::*;
 pub use layer::*;
 pub use modulated::*;
+pub use music_time::*;
 pub use named_value::*;
 pub use nested_scene::*;
 pub use node::*;

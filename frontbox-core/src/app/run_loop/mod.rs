@@ -18,9 +18,8 @@ mod timing;
 use fast_protocol::SwitchState;
 use std::any::TypeId;
 use std::ops::ControlFlow;
-use std::sync::Arc;
 
-use tokio::sync::{Notify, mpsc, watch};
+use tokio::sync::{mpsc, watch};
 use tokio::time::{Duration, Instant};
 
 use crate::app::GroupsExt;
@@ -51,8 +50,6 @@ pub(crate) struct RunLoop {
   groups: Groups,
   app_sender: mpsc::UnboundedSender<AppMessage>,
   tracers: TracerSenders,
-  /// Notified on [`Synchronize`] to restart the tick timer
-  resync: Arc<Notify>,
   routines: Routines,
   machine_system_id: u64,
 }
@@ -73,7 +70,6 @@ impl RunLoop {
       groups,
       app_sender,
       tracers,
-      resync: Arc::new(Notify::new()),
       routines,
       machine_system_id,
     }
@@ -107,11 +103,7 @@ impl RunLoop {
     run_loop.base.config.set(&COLOR_CORRECTION, true);
 
     let (tick_tx, mut tick_rx) = watch::channel(());
-    spawn_system_ticker(
-      run_loop.base.system_interval,
-      tick_tx,
-      run_loop.resync.clone(),
-    );
+    spawn_system_ticker(run_loop.base.system_interval, tick_tx);
     run_loop.trace_configs();
 
     // listen for ctrl-c to trigger shutdown
@@ -443,12 +435,6 @@ impl RunLoop {
     });
   }
 }
-
-/// `Synchronize` is a special event recognized by Frontbox to re-start the internal loop in cadence with receiving this event.
-#[derive(serde::Serialize, Event, PartialEq, Eq)]
-pub struct Synchronize;
-
-static SYNCHRONIZE_TYPE_ID: TypeId = TypeId::of::<Synchronize>();
 
 #[cfg(test)]
 mod tests {

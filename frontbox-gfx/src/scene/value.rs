@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::animation::Lerp;
 use crate::scene::{
-  Assets, Bounds, Modulators, NamedValue, NodeVisits, Regions, Shape, Timing, Values,
+  Assets, Bounds, Modulators, MusicTime, NamedValue, NodeVisits, Regions, Shape, Timing, Values,
 };
 
 /// Variable values by name
@@ -200,6 +200,8 @@ pub(crate) struct Env<'a> {
   pub visits: Option<NodeVisits<'a>>,
   /// Scene units to the unit box of the fill being drawn, for `Transform::Fit`. Identity outside a fill.
   pub fill_frame: Affine2,
+  /// Where the music playing is, for modulators synced to its beats. `None` while none plays.
+  pub music: Option<&'a MusicTime>,
 }
 
 impl<'a> Env<'a> {
@@ -286,6 +288,7 @@ pub(crate) mod tests {
       viewport: Bounds::sized(Vec2::new(100.0, 50.0)),
       lap: None,
       visits: None,
+      music: None,
       fill_frame: Affine2::IDENTITY,
     }
   }

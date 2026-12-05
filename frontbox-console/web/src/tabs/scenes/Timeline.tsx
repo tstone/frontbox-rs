@@ -21,7 +21,7 @@ import { CurveField, Dropdown, EyeButton, FieldRow, LayerSurfacesContext, Number
 import { curveHeight } from './curves'
 import { contentSoundLength } from '../../state/contentSounds'
 import type { SoundLayer } from '../../types/generated/SoundLayer'
-import { field, isHidden, item, moveMoment, removed, repeats, sceneTracks, soundEnd, soundNaturalEnd, sceneTraversals, snap, startingValue, TIME_STEP, trackTimes, traversalLength, UNIT, variant, waveformHeight, wavePosition, withKey, withKeyCopy, withLayerRenamed, withSoundRenamed, withPick, withHidden, withTimesInLength, withTimesScaled, type Lens, type Ranges, type Scene, type SceneLayer, type SceneValue } from './sceneModel'
+import { field, isHidden, item, moveMoment, removed, repeats, sceneTracks, soundEnd, soundNaturalEnd, sceneTraversals, snap, startingValue, TIME_STEP, trackTimes, traversalLength, UNIT, variant, waveformHeight, wavePosition, wavesPerCycle, withKey, withKeyCopy, withLayerRenamed, withSoundRenamed, withPick, withHidden, withTimesInLength, withTimesScaled, type Lens, type Ranges, type Scene, type SceneLayer, type SceneValue } from './sceneModel'
 
 /** How close in pixels a click can be to a key before it's taken to mean that key */
 const KEY_REACH = 12
@@ -1003,11 +1003,11 @@ const WAVE_SAMPLES = 2048
 /** A modulated prop's wave by `modulator` over the scene's first cycle, from its low end at the bottom to its high end at the top */
 function WaveLine(props: { modulated: Modulated; modulator: Modulator; scene: Scene; duration: number; percent: (seconds: number) => string }) {
   const points = () => {
-    const samples = Math.min(Math.ceil(96 * Math.max(props.modulator.rate, 1)), WAVE_SAMPLES)
+    const samples = Math.min(Math.ceil(96 * Math.max(wavesPerCycle(props.modulator, props.duration), 1)), WAVE_SAMPLES)
     return Array.from({ length: samples + 1 }, (_, index) => {
       const at = index / samples
       const phase = phaseAt(props.modulated.phase, props.scene, at * props.duration)
-      return `${at},${1 - waveformHeight(props.modulator.waveform, wavePosition(props.modulator, phase, at))}`
+      return `${at},${1 - waveformHeight(props.modulator.waveform, wavePosition(props.modulator, phase, at, props.duration))}`
     }).join(' ')
   }
   return (

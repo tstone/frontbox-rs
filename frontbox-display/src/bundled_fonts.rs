@@ -210,6 +210,7 @@ mod tests {
         time: 0.0,
         playback_seed: 0,
         variables: &variables,
+        music: None,
         defaults: no_variables(),
         values: no_values(),
         modulators: no_modulators(),

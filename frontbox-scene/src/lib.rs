@@ -15,6 +15,8 @@
 //! - [`SceneSystem`] -- Plays scenes. Systems that draw a kind of layer, like `LightManager`, read each [`Playback`] from
 //!   it each frame.
 //! - [`ScenePlayer`] -- A scene a system turns on and off
+//! - [`MusicClock`] -- Where the music being heard is, which the `SceneSystem` gives each playback for modulators that
+//!   keep time with its beats
 //! - [`Sends`] -- The variables a system sends the scenes it plays, to check a scene someone wrote for it
 //!
 //! A system that uses scenes either hands one off to play to its end, or owns one with a [`ScenePlayer`]:
@@ -37,6 +39,7 @@
 mod behind;
 mod forced_palette;
 mod moment;
+mod music_clock;
 mod nested;
 mod palette;
 mod playable_scene;
@@ -54,6 +57,7 @@ mod test_folder;
 pub use behind::*;
 pub use forced_palette::*;
 pub use moment::*;
+pub use music_clock::*;
 pub use palette::*;
 pub use playable_scene::*;
 pub use playback::*;

@@ -150,6 +150,25 @@ impl Music {
     }
   }
 
+  /// Where the track is, in seconds into it, and how many seconds from now on the clock it's there: the start of the
+  /// latest pass while that's still to come, or else where it is now
+  pub fn place(&self, clock: &ClockHandle) -> (f64, f64) {
+    let now = clock_seconds(clock);
+    let pass = match &self.next {
+      Some(next) if now >= next.start => next,
+      _ => &self.playing,
+    };
+    match pass.start > now {
+      true => (pass.from, pass.start - now),
+      false => (self.position(clock), 0.0),
+    }
+  }
+
+  /// Seconds into the track where its loop goes back to, and where it goes back from
+  pub fn loop_region(&self) -> (f64, f64) {
+    (self.loop_start, self.loop_end)
+  }
+
   /// Schedule the pass after the one playing to start as its last `crossfade` up to the loop end begins, and the
   /// playing one to fade out as it does
   fn schedule_next(&mut self, track: &mut TrackHandle, clock: &ClockHandle) {
@@ -444,6 +463,20 @@ mod tests {
     };
     let mut music = output.start_sound(&[1.0, 1.0], &past, Duration::ZERO, None);
     assert!(output.quietest(&mut music, 5.0) > 0.95, "heard all the way round");
+  }
+
+  #[test]
+  fn music_is_placed_where_it_starts_until_it_has_then_where_it_is() {
+    let mut output = Output::new();
+    let mut music = output.start_sound(&[1.0, 1.0, 1.0], &looped(), Duration::ZERO, None);
+    let (position, ahead) = music.place(&output.clock);
+    assert_eq!(position, 0.0);
+    assert!(ahead > 0.0 && ahead <= START_LEAD, "starts {ahead}s from now");
+    output.render(Some(&mut music), 0.5);
+    let (position, ahead) = music.place(&output.clock);
+    assert_eq!(ahead, 0.0);
+    assert!((0.3..0.6).contains(&position), "{position} is about half a second in");
+    assert_eq!(music.loop_region(), (1.0, 2.0));
   }
 
   #[test]

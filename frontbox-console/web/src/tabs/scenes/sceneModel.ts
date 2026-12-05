@@ -348,9 +348,20 @@ export function waveformHeight({ attack, decay }: Waveform, position: number): n
 }
 
 /** Where in its modulator's wave a modulated prop is, 0 to 1, at `cycles` into the scene (counting the ones already played), with its phase at `phase` then */
-export function wavePosition({ rate }: Modulator, phase: number, cycles: number) {
-  const position = (cycles * rate + phase) % 1
+export function wavePosition(modulator: Modulator, phase: number, cycles: number, duration: number) {
+  const position = (cycles * wavesPerCycle(modulator, duration) + phase) % 1
   return position < 0 ? position + 1 : position
+}
+
+/** The tempo a modulator synced to beats keeps without music, as `UNSYNCED_BPM` in frontbox-gfx has it */
+const UNSYNCED_BPM = 120
+
+/**
+ * How many of a modulator's waves go by in a cycle `duration` seconds long. One synced to beats keeps time with the
+ * music on the machine, so here it's shown at the tempo it keeps without any.
+ */
+export function wavesPerCycle({ rate, beats }: Modulator, duration: number) {
+  return beats === undefined ? rate : (duration * UNSYNCED_BPM) / 60 / beats
 }
 
 /** The widest spread for a prop holding values like `like`: for a color, every hue */
@@ -372,7 +383,7 @@ export function startingValue<T extends SceneValue>(prop: Prop<T>, scene: Scene,
     const { spread, modulator: name, phase } = prop.Modulated
     const modulator = scene.modulators?.[name]
     if (!modulator || !spreadFits(spread, fallback)) return fallback
-    const position = wavePosition(modulator, startingValue(phase, scene, 0), 0)
+    const position = wavePosition(modulator, startingValue(phase, scene, 0), 0, 0)
     return asLike(spreadAt(spread, waveformHeight(modulator.waveform, position)), fallback)
   }
   // an envelope rests at the low end of its spread, where its sound is silent
@@ -559,9 +570,18 @@ export function changesEachCycle(scene: Scene) {
     repeats(scene) &&
     propUses(reading(scene)).some(({ lens }) => {
       const prop = lens.get()
-      return 'Random' in prop || ('Modulated' in prop && !Number.isInteger(scene.modulators?.[prop.Modulated.modulator]?.rate ?? 0))
+      return 'Random' in prop || ('Modulated' in prop && changesWave(scene.modulators?.[prop.Modulated.modulator], scene.timing?.duration ?? 0))
     })
   )
+}
+
+/**
+ * Whether a modulator's wave is somewhere else at the start of each cycle: one that doesn't go by a whole number of times
+ * a cycle, or one synced to the music's beats, which are nothing to do with the scene's cycle
+ */
+function changesWave(modulator: Modulator | undefined, duration: number) {
+  if (!modulator) return false
+  return modulator.beats !== undefined || !Number.isInteger(wavesPerCycle(modulator, duration))
 }
 
 /** Scene with a timing, which it needs before it can have keyframes. A new one is `duration` long and repeats. */
@@ -935,7 +955,7 @@ function held(prop: Prop<SceneValue>, scene: Scene): Prop<SceneValue> {
     const { modulator: name, spread, phase } = prop.Modulated
     const modulator = scene.modulators?.[name]
     if (!modulator) return prop
-    const height = waveformHeight(modulator.waveform, wavePosition(modulator, startingValue(phase, scene, 0), 0))
+    const height = waveformHeight(modulator.waveform, wavePosition(modulator, startingValue(phase, scene, 0), 0, 0))
     return { Random: { picks: [newPick(0)], spread: pointOf(spread, height), seed: 0 } }
   }
   if ('Random' in prop) return { Random: { ...prop.Random, spread: pointOf(prop.Random.spread, 0.5) } }
@@ -1286,6 +1306,8 @@ export const STEPS: Range = { min: 0, max: 10, step: 0.1, rest: 0 }
 export const SLEW: Range = { min: 0, max: 2, step: 0.005, rest: 0 }
 /** Waves per scene cycle, at least one, as `MIN_RATE` in frontbox-gfx has it. Fractions carry a wave on across cycles. */
 export const WAVE_RATE: Range = { min: 1, max: 16, step: 0.25, rest: 1 }
+/** Beats of the music per wave, for a modulator synced to them: from a sixteenth note up to four bars of four */
+export const WAVE_BEATS: Range = { min: 0.25, max: 16, step: 0.25, rest: 1 }
 /** A fraction of a star's leg is dropped, so a spread goes one past the last, as it does for `frameRanges` */
 /** A number written out as text, such as a bonus counted up */
 export const NUMBER: Range = { min: 0, max: 100_000, step: 1, rest: 0 }

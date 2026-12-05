@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use frontbox_core::prelude::*;
 use frontbox_gfx::animation::{Curve, Lerp};
-use frontbox_gfx::scene::{EndBehavior, Value, Variables};
+use frontbox_gfx::scene::{EndBehavior, MusicTime, Value, Variables};
 
 use crate::*;
 
@@ -24,6 +24,8 @@ pub struct Playback {
   paused: bool,
   /// The scene time the clock last started moving from
   played_from: f32,
+  /// Where the music being heard is
+  music: Option<MusicTime>,
 }
 
 impl Playback {
@@ -38,6 +40,7 @@ impl Playback {
       playback_seed: rand::random(),
       paused: false,
       played_from: 0.0,
+      music: None,
     }
   }
 
@@ -168,7 +171,14 @@ impl Playback {
       time: self.elapsed.as_secs_f32(),
       playback_seed: self.playback_seed,
       variables: &self.variables,
+      music: self.music.as_ref(),
     }
+  }
+
+  /// Where the music being heard is, which [`Self::moment`] gives its layers. The [`SceneSystem`] sets it each tick
+  /// from the [`MusicClock`].
+  pub fn set_music(&mut self, music: Option<MusicTime>) {
+    self.music = music;
   }
 }
 

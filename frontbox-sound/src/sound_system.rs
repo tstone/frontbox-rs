@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use frontbox_core::prelude::app_tracer::SoundPreviewRequested;
 use frontbox_core::prelude::*;
-use frontbox_scene::{Moment, PlaybackId, Scene, ScenePlaybackStopped, SceneSystem, Sounds};
+use frontbox_scene::{
+  Moment, MusicClock, PlaybackId, Scene, ScenePlaybackStopped, SceneSystem, Sounds,
+};
 use tokio::sync::mpsc;
 
 use crate::callout::CalloutRequest;
@@ -18,11 +20,11 @@ pub struct SoundSystem {
   device_name: &'static str,
   tx: mpsc::UnboundedSender<SoundManagerMessage>,
   completed_rx: mpsc::UnboundedReceiver<CalloutCompleted>,
+  clock_rx: mpsc::UnboundedReceiver<MusicClock>,
   /// The manager's ends of the channels, until the system spawns and knows which device to play on
-  manager_channels: Option<(
-    mpsc::UnboundedReceiver<SoundManagerMessage>,
-    mpsc::UnboundedSender<CalloutCompleted>,
-  )>,
+  manager_channels: Option<ManagerChannels>,
+  /// Where the music being heard is, as the manager last said, before the speakers' delay
+  music_clock: MusicClock,
   /// Lines asked for that haven't been reported done with
   callouts_pending: usize,
   /// The app's, where sounds are found by name. Until the system spawns, it's an empty one.
@@ -51,11 +53,18 @@ impl SoundSystem {
   pub fn new(device_name: &'static str) -> Self {
     let (tx, rx) = mpsc::unbounded_channel();
     let (completed_tx, completed_rx) = mpsc::unbounded_channel();
+    let (clock_tx, clock_rx) = mpsc::unbounded_channel();
     Self {
       device_name,
       tx,
       completed_rx,
-      manager_channels: Some((rx, completed_tx)),
+      clock_rx,
+      manager_channels: Some(ManagerChannels {
+        rx,
+        completed_tx,
+        clock_tx,
+      }),
+      music_clock: MusicClock::default(),
       callouts_pending: 0,
       resources: Arc::default(),
       content_loaded: HashSet::new(),
@@ -72,7 +81,7 @@ impl SoundSystem {
     resources: Arc<Resources>,
   ) -> (Self, mpsc::UnboundedReceiver<SoundManagerMessage>) {
     let mut sound = Self::new("test");
-    let (rx, _) = sound.manager_channels.take().unwrap();
+    let rx = sound.manager_channels.take().unwrap().rx;
     sound.resources = resources;
     (sound, rx)
   }
@@ -335,6 +344,17 @@ impl SoundSystem {
     }
   }
 
+  /// Sets the [`MusicClock`] to where the manager says the music is, as heard after the speakers' delay
+  /// ([`configs::SOUND_DELAY`])
+  fn publish_music_clock(&self, ctx: &SystemContext) {
+    let clock = self
+      .music_clock
+      .delayed(ctx.config.get(&configs::SOUND_DELAY));
+    if ctx.states.get::<MusicClock>() != clock {
+      ctx.states.set(clock);
+    }
+  }
+
   /// Has the manager play at the operator's volumes ([`configs::volumes`])
   fn send_volumes(&self, ctx: &SystemContext) {
     let db = |config: &Config<u8>| configs::volume_db(ctx.config.get(config));
@@ -355,7 +375,7 @@ impl System for SoundSystem {
   fn on_spawn(&mut self, ctx: &SystemContext) {
     self.resources = ctx.resources.clone();
     self.send_volumes(ctx);
-    let Some((rx, completed_tx)) = self.manager_channels.take() else {
+    let Some(channels) = self.manager_channels.take() else {
       return;
     };
     // what code added is known now and small, so none of it is late the first time it plays
@@ -379,7 +399,7 @@ impl System for SoundSystem {
     };
     // On a thread of its own, as decoding a sound blocks for a while, a long track for seconds. On the app's runtime
     // that would hold up other tasks on the same worker, such as the machine's, which keeps the watchdog fed.
-    let manager = SoundManager::new(device, rx, completed_tx);
+    let manager = SoundManager::new(device, channels.rx, channels.completed_tx, channels.clock_tx);
     let started = std::thread::Builder::new()
       .name("sound".into())
       .spawn(move || {
@@ -403,6 +423,14 @@ impl System for SoundSystem {
       self.callouts_pending = self.callouts_pending.saturating_sub(1);
       ctx.emit(completed);
     }
+    let mut clock_changed = false;
+    while let Ok(clock) = self.clock_rx.try_recv() {
+      self.music_clock = clock;
+      clock_changed = true;
+    }
+    if clock_changed {
+      self.publish_music_clock(ctx);
+    }
     self.play_scenes(delta, ctx);
   }
 
@@ -411,6 +439,10 @@ impl System for SoundSystem {
       && configs::volumes().iter().any(|volume| volume.key == *key)
     {
       self.send_volumes(ctx);
+    } else if let Some(ConfigChanged(key)) = event.downcast_ref()
+      && *key == configs::SOUND_DELAY.display().key
+    {
+      self.publish_music_clock(ctx);
     } else if let Some(preview) = event.downcast_ref::<SoundPreviewRequested>() {
       self.play_from_content(Sfx {
         volume: preview.volume,
@@ -427,6 +459,13 @@ impl System for SoundSystem {
       let _ = self.tx.send(StopPlaybackSfx(*playback));
     }
   }
+}
+
+/// The [`SoundManager`]'s ends of the channels to and from it
+struct ManagerChannels {
+  rx: mpsc::UnboundedReceiver<SoundManagerMessage>,
+  completed_tx: mpsc::UnboundedSender<CalloutCompleted>,
+  clock_tx: mpsc::UnboundedSender<MusicClock>,
 }
 
 /// `seconds` as a duration, none for a negative one
@@ -485,7 +524,7 @@ mod tests {
   /// A system as if spawned, with the manager's end of its channel to see what it asks for
   fn context() -> (TestContext, mpsc::UnboundedReceiver<SoundManagerMessage>) {
     let mut sound = SoundSystem::new("test");
-    let (rx, _) = sound.manager_channels.take().unwrap();
+    let rx = sound.manager_channels.take().unwrap().rx;
     let mut resources = Resources::new(content());
     resources.add::<Sounds>("frontbox/sounds/added.mp3", Arc::from(&b"added"[..]));
     resources.add::<Sounds>("sounds/b.wav", Arc::from(&b"replaced"[..]));
@@ -564,6 +603,68 @@ mod tests {
     ctx.systems.with::<SoundSystem, _>(|sound| {
       sound.on_event(&ConfigChanged(config.display().key), &ctx)
     });
+  }
+
+  #[test]
+  fn where_the_music_is_reaches_scenes_after_the_speakers_delay() {
+    // the state is the sound system's, so it's set from its own handle
+    let mut sound = SoundSystem::new("test");
+    let (clock_tx, clock_rx) = mpsc::unbounded_channel();
+    sound.clock_rx = clock_rx;
+    let mut context = TestContext::default();
+    context.insert_system(SceneSystem::new());
+    let handle = context.insert_system(sound);
+    let tick = |context: &TestContext, delta: Duration| {
+      let ctx = context.svc_ctx().for_system(handle);
+      ctx
+        .systems
+        .with::<SceneSystem, _>(|scenes| scenes.on_tick(delta, &ctx));
+      ctx
+        .systems
+        .with::<SoundSystem, _>(|sound| sound.on_tick(delta, &ctx));
+    };
+    let start = std::time::Instant::now();
+    let track = frontbox_scene::ClockedTrack {
+      track: "music/theme.mp3".into(),
+      position: 0.0,
+      at: start,
+      loop_start: 0.0,
+      loop_end: 600.0,
+      bpm: Some(120.0),
+      first_beat: 0.0,
+      followed_from: start,
+      followed_until: None,
+    };
+    clock_tx
+      .send(MusicClock {
+        tracks: vec![track],
+      })
+      .unwrap();
+    let mut player = ScenePlayer::new(scene(Cycle::Forever));
+    player.start(&context.sys_ctx());
+    tick(&context, Duration::ZERO);
+    context.apply_states();
+    let at = |context: &TestContext| context.sys_ctx().states.get::<MusicClock>().tracks[0].at;
+    assert_eq!(at(&context), start);
+
+    // each playback is given where it is
+    tick(&context, Duration::ZERO);
+    let music = context.sys_ctx().systems.with::<SceneSystem, _>(|scenes| {
+      let (_, playback) = scenes.shown().next().unwrap();
+      playback.moment().music.cloned()
+    });
+    assert_eq!(music.unwrap().unwrap().track, "music/theme.mp3");
+
+    let delay = Duration::from_millis(100);
+    {
+      let ctx = context.svc_ctx().for_system(handle);
+      ctx.config.set(&configs::SOUND_DELAY, delay);
+      ctx.systems.with::<SoundSystem, _>(|sound| {
+        sound.on_event(&ConfigChanged(configs::SOUND_DELAY.display().key), &ctx)
+      });
+    }
+    context.apply_states();
+    assert_eq!(at(&context), start + delay);
   }
 
   #[test]

@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use frontbox_core::connection_retry_wait;
 use frontbox_core::prelude::*;
+use frontbox_scene::MusicClock;
 use kira::sound::PlaybackState;
 use kira::sound::static_sound::StaticSoundData;
 use tokio::sync::oneshot::error::TryRecvError;
@@ -29,6 +30,9 @@ pub(crate) struct SoundManager {
   device: OutputDevice,
   rx: mpsc::UnboundedReceiver<SoundManagerMessage>,
   completed_tx: mpsc::UnboundedSender<CalloutCompleted>,
+  /// Where the music being heard is, sent to the game each time it changes
+  clock_tx: mpsc::UnboundedSender<MusicClock>,
+  clock_sent: MusicClock,
   sounds: HashMap<SoundKey, StaticSoundData>,
   /// The operator's
   volumes: Volumes,
@@ -46,11 +50,14 @@ impl SoundManager {
     device: OutputDevice,
     rx: mpsc::UnboundedReceiver<SoundManagerMessage>,
     completed_tx: mpsc::UnboundedSender<CalloutCompleted>,
+    clock_tx: mpsc::UnboundedSender<MusicClock>,
   ) -> Self {
     Self {
       device,
       rx,
       completed_tx,
+      clock_tx,
+      clock_sent: MusicClock::default(),
       sounds: HashMap::new(),
       volumes: Volumes::default(),
       music: None,
@@ -84,6 +91,19 @@ impl SoundManager {
         _ = tick.tick() => self.on_tick(),
         _ = sleep_until(volume_moves) => {}
       }
+      self.send_clock();
+    }
+  }
+
+  /// Sends the game where the music being heard is, if that's changed. With no output, there's none.
+  fn send_clock(&mut self) {
+    let clock = match &self.connection {
+      Connection::Connected(output) => output.music_clock().clone(),
+      _ => MusicClock::default(),
+    };
+    if clock != self.clock_sent {
+      self.clock_sent = clock.clone();
+      let _ = self.clock_tx.send(clock);
     }
   }
 
@@ -122,6 +142,7 @@ impl SoundManager {
     self.update_connection(now);
     if let Connection::Connected(output) = &mut self.connection {
       output.update_music();
+      output.correct_music_clock(now);
       output.forget_ended_sfx();
     }
 

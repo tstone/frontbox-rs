@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::animation::Curve;
-use crate::scene::{Animatable, Env, Prop, SceneError, Spread};
+use crate::scene::{Animatable, Env, MusicTime, Prop, SceneError, Spread};
 
 /// A value that moves through its spread by one of the scene's [`Modulator`]s
 ///
@@ -46,12 +46,13 @@ pub fn no_modulators() -> &'static Modulators {
   &NO_MODULATORS
 }
 
-/// A repeating wave timed to the scene cycle, which [`Modulated`] props move by
+/// A repeating wave timed to the scene cycle, or to the beats of the music playing, which [`Modulated`] props move by
 ///
 /// [`Keyframes`](crate::scene::Keyframes) are in seconds, so a wave made of keys drifts when the scene's duration
 /// changes. This keeps the same number of waves per cycle at any duration.
 ///
-/// In RON: `(waveform: (attack: (curve: Linear)), rate: 2.0)`
+/// In RON: `(waveform: (attack: (curve: Linear)), rate: 2.0)`, or `(waveform: ..., rate: 1.0, beats: 4.0)` for a wave
+/// every four beats
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Modulator {
@@ -59,23 +60,49 @@ pub struct Modulator {
   /// Waves per scene cycle, at least 1. A whole number starts each cycle at the same point in the wave. A fraction
   /// carries on across cycles, so 1.5 starts every other cycle halfway through a wave.
   pub rate: f32,
+  /// Beats of the music per wave, in place of `rate`: each wave starts on a beat, counted from the track's first beat,
+  /// so 4 starts one on every bar of four. Takes the tempo from the playing track's file. While no music with a tempo
+  /// plays, it keeps time with the scene at 120 beats a minute.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[cfg_attr(feature = "ts", ts(optional))]
+  pub beats: Option<f32>,
 }
 
 /// The fewest waves a modulator can have per cycle, so that each cycle shows a whole one
 pub const MIN_RATE: f32 = 1.0;
 
+/// The tempo a modulator synced to beats keeps while no music with one plays
+pub const UNSYNCED_BPM: f64 = 120.0;
+
 impl Modulator {
   pub fn new(waveform: Waveform, rate: f32) -> Self {
-    Self { waveform, rate }
+    Self {
+      waveform,
+      rate,
+      beats: None,
+    }
   }
 
-  /// Checks that its wave goes by at least once a cycle, so every cycle shows the whole of it
+  /// One wave every `beats` beats of the music, in place of its rate
+  pub fn every_beats(mut self, beats: f32) -> Self {
+    self.beats = Some(beats);
+    self
+  }
+
+  /// Checks that its wave goes by at least once a cycle, so every cycle shows the whole of it, or for one synced to
+  /// beats, that it lasts some beats
   pub fn check(&self, name: &str) -> Result<(), SceneError> {
-    if self.rate >= MIN_RATE {
+    let fine = match self.beats {
+      Some(beats) => beats.is_finite() && beats > 0.0,
+      None => self.rate >= MIN_RATE,
+    };
+    if fine {
       return Ok(());
     }
-    Err(SceneError::ModulatorTooSlow {
-      modulator: name.into(),
+    let modulator = name.into();
+    Err(match self.beats {
+      Some(_) => SceneError::NoBeats { modulator },
+      None => SceneError::ModulatorTooSlow { modulator },
     })
   }
 
@@ -85,12 +112,25 @@ impl Modulator {
   }
 
   /// Where in the current wave `env` is, 0 to 1. Counts the cycles already played, so a fractional rate carries on.
-  /// Without a timing, the scene never moves past its start.
+  /// Without a timing, the scene never moves past its start. One synced to beats counts them instead.
   fn position(&self, env: &Env, phase: f32) -> f32 {
-    let cycles = env
-      .timing
-      .map_or(0.0, |timing| env.cycle as f32 + env.time / timing.duration);
-    (cycles * self.rate + phase).rem_euclid(1.0)
+    let waves = match self.beats {
+      Some(beats) => {
+        let counted = env
+          .music
+          .and_then(MusicTime::beats)
+          .unwrap_or_else(|| f64::from(env.elapsed()) * UNSYNCED_BPM / 60.0);
+        // in f64 until it's a fraction of a wave, as beats into a long track lose their fraction in f32
+        (counted / f64::from(beats)).rem_euclid(1.0) as f32
+      }
+      None => {
+        let cycles = env
+          .timing
+          .map_or(0.0, |timing| env.cycle as f32 + env.time / timing.duration);
+        cycles * self.rate
+      }
+    };
+    (waves + phase).rem_euclid(1.0)
   }
 }
 
@@ -179,6 +219,93 @@ mod tests {
       ..env(timing.local_time(scene_time), &variables)
     };
     modulated.resolve(&env)
+  }
+
+  /// Its value with `music` playing, at a moment of a scene 4 seconds long that loops forever
+  fn with_music(
+    modulated: &Modulated,
+    modulators: &Modulators,
+    scene_time: f32,
+    music: Option<&MusicTime>,
+  ) -> f32 {
+    let variables = Variables::new();
+    let timing = Timing::new(4.0, Cycle::Forever);
+    let env = Env {
+      cycle: timing.cycle_index(scene_time),
+      timing: Some(timing),
+      modulators,
+      music,
+      ..env(timing.local_time(scene_time), &variables)
+    };
+    modulated.resolve(&env)
+  }
+
+  /// A rising wave every 2 beats
+  fn every_two_beats() -> Modulators {
+    Modulators::from([(WAVE.into(), Modulator::new(rising(), 1.0).every_beats(2.0))])
+  }
+
+  /// `position` seconds into a track at 120 beats a minute whose first beat is a second in
+  fn music_at(position: f64) -> MusicTime {
+    MusicTime {
+      track: "music/test.mp3".into(),
+      position,
+      bpm: Some(120.0),
+      first_beat: 1.0,
+    }
+  }
+
+  #[test]
+  fn a_modulator_synced_to_beats_keeps_time_with_the_music_not_the_scene() {
+    let every_two = every_two_beats();
+    // a beat every half second from a second in, so a wave every second from there
+    for scene_time in [0.0, 3.3] {
+      let value = |position| with_music(&modulated(), &every_two, scene_time, Some(&music_at(position)));
+      assert_eq!(value(1.0), 10.0);
+      assert_eq!(value(1.5), 15.0);
+      assert_eq!(value(2.25), 12.5);
+      // before the first beat, the waves count back from it
+      assert_eq!(value(0.75), 17.5);
+    }
+  }
+
+  #[test]
+  fn a_modulator_synced_to_beats_follows_the_scene_at_120_without_music_to_follow() {
+    let every_two = every_two_beats();
+    assert_eq!(with_music(&modulated(), &every_two, 0.0, None), 10.0);
+    assert_eq!(with_music(&modulated(), &every_two, 0.5, None), 15.0);
+    // a scene cycle of 4 seconds holds four waves, and the next carries on
+    assert_eq!(with_music(&modulated(), &every_two, 4.25, None), 12.5);
+    let no_tempo = MusicTime {
+      bpm: None,
+      ..music_at(3.0)
+    };
+    assert_eq!(with_music(&modulated(), &every_two, 0.5, Some(&no_tempo)), 15.0);
+  }
+
+  #[test]
+  fn a_modulator_synced_to_beats_needs_some_beats() {
+    assert!(Modulator::new(rising(), 1.0).every_beats(0.25).check(WAVE).is_ok());
+    // its rate isn't used, so isn't checked
+    assert!(Modulator::new(rising(), 0.0).every_beats(4.0).check(WAVE).is_ok());
+    for beats in [0.0, -1.0, f32::NAN] {
+      assert_eq!(
+        Modulator::new(rising(), 1.0).every_beats(beats).check(WAVE),
+        Err(SceneError::NoBeats {
+          modulator: WAVE.into()
+        })
+      );
+    }
+  }
+
+  #[test]
+  fn a_modulator_synced_to_beats_reads_and_writes_as_ron() {
+    let modulator = Modulator::new(rising(), 1.0).every_beats(4.0);
+    let written = ron::to_string(&modulator).unwrap();
+    assert_eq!(ron::from_str::<Modulator>(&written).unwrap(), modulator);
+    // one written before beats were added reads as following the scene
+    let old: Modulator = ron::from_str("(waveform: (attack: Linear), rate: 2.0)").unwrap();
+    assert_eq!(old, Modulator::new(rising(), 2.0));
   }
 
   fn samples(waveform: Waveform) -> [f32; 4] {

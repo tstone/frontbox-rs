@@ -492,7 +492,7 @@ mod tests {
       .systems
       .with::<SceneSystem, _>(|scenes| scenes.playback(id).unwrap().scene().clone())
       .unwrap();
-    scene.draw(128, 32, time, 0, &Variables::new())
+    scene.draw(128, 32, time, 0, &Variables::new(), None)
   }
 
   fn pixel(image: &RgbaImage, x: u32, y: u32) -> [u8; 3] {

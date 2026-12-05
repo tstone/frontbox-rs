@@ -9,6 +9,8 @@ pub enum SceneError {
   NoDuration,
   /// A modulator's wave goes by less than once a cycle
   ModulatorTooSlow { modulator: String },
+  /// A modulator synced to beats has no positive number of beats per wave
+  NoBeats { modulator: String },
   /// Two traversals in a layer's graph have the same name
   SameTraversalName { layer: String, traversal: String },
   /// A traversal's fixed rate isn't a positive number
@@ -49,6 +51,10 @@ impl fmt::Display for SceneError {
       Self::ModulatorTooSlow { modulator } => write!(
         f,
         "modulator \"{modulator}\" needs a rate of at least 1 wave per cycle"
+      ),
+      Self::NoBeats { modulator } => write!(
+        f,
+        "modulator \"{modulator}\" needs more than zero beats per wave"
       ),
       Self::SameTraversalName { layer, traversal } => write!(
         f,

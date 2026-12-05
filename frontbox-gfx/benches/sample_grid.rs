@@ -167,6 +167,7 @@ fn draw(c: &mut Criterion) {
     timing: Some(Timing::new(1.0, Cycle::Forever)),
     playback_seed: 0,
     variables: &variables,
+    music: None,
     defaults: no_variables(),
     values: no_values(),
     modulators: no_modulators(),
