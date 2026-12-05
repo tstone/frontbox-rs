@@ -14,6 +14,9 @@ pub struct SwitchDefinition {
   /// machine starts the switch in this state, and on hardware a switch found otherwise at boot is reported in
   /// `BootSwitchMisalignmentFound`. `None` for a switch with no expected state, such as one a ball may rest on.
   pub initial_state: Option<SwitchState>,
+  /// It isn't hit in most games (tilt, slam, the coin door, a feature that's hard to reach), so games going by without
+  /// it isn't a sign it's broken
+  pub infrequently_hit: bool,
 }
 
 impl SwitchDefinition {
@@ -60,6 +63,7 @@ pub struct SwitchDefinitionBuilder {
   location: Option<Vec3>,
   config: Option<SwitchConfig>,
   initial_state: Option<SwitchState>,
+  infrequently_hit: bool,
 }
 
 impl SwitchDefinitionBuilder {
@@ -70,6 +74,7 @@ impl SwitchDefinitionBuilder {
       location: None,
       config: None,
       initial_state: None,
+      infrequently_hit: false,
     }
   }
 
@@ -130,6 +135,13 @@ impl SwitchDefinitionBuilder {
     self
   }
 
+  /// It isn't hit in most games, such as the tilt bob, the slam tilt, the coin door, or a switch on a feature that's
+  /// hard to reach. It's left out of the switches the operator menu lists as dead switches.
+  pub fn infrequently_hit(mut self) -> Self {
+    self.infrequently_hit = true;
+    self
+  }
+
   fn config_mut(&mut self) -> &mut SwitchConfig {
     self.config.get_or_insert_with(SwitchConfig::default)
   }
@@ -141,6 +153,7 @@ impl SwitchDefinitionBuilder {
       location: self.location,
       config: self.config,
       initial_state: self.initial_state,
+      infrequently_hit: self.infrequently_hit,
     }
   }
 }

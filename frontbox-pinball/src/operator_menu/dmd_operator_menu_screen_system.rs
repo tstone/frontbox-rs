@@ -1,16 +1,14 @@
 use frontbox_core::prelude::*;
-use frontbox_gfx::scene::{Prop, Transform};
 use frontbox_scene::OpenError;
 use frontbox_scene::prelude::*;
 
+use crate::operator_menu::dmd_parts::{
+  self, CONFIRM_SENDS, HEADING_SENDS, HIGHLIGHT_SENDS, ROW_HEIGHT, ROW_SENDS, ROWS_SHOWN,
+  ShownParts, first_row_shown,
+};
 use crate::operator_menu::{OperatorMenu, OperatorMenuLine, OperatorMenuPage, OperatorMenuView};
 
-/// Rows shown at once
-const ROWS_SHOWN: usize = 4;
-/// How far apart rows are, in pixels. A row's fragment draws the first row, and each one below it is moved down by this.
-const ROW_HEIGHT: f32 = 7.0;
-/// How long the highlight takes to slide to another row
-const SLIDE_DURATION: Duration = Duration::from_millis(120);
+type Part = dmd_parts::Part<Fragment>;
 
 /// Shows the operator menu on the DMD while it's open, as a list of rows that scrolls to keep the highlight in view.
 /// It only draws: [`OperatorMenuSystem`](crate::operator_menu::OperatorMenuSystem) takes the buttons and moves through
@@ -35,7 +33,8 @@ const SLIDE_DURATION: Duration = Duration::from_millis(120);
 ///   default), and `default`
 /// - `about`: `version`
 /// - `door_open`: shown when the door opens, before select opens the menu. `volume_shown` while inc or dec has just
-///   changed the volume, with `bars`, a `|` for each step of it, and `buttons_shown` otherwise.
+///   changed the volume, with `bars`, a `|` for each step of it, and `buttons_shown` otherwise. `time` is the
+///   machine's date and time to the minute, so a clock that's wrong is noticed.
 /// - `confirm`: `label`, the action that runs if the operator presses select
 ///
 /// ```rust,ignore
@@ -50,7 +49,7 @@ pub struct DmdOperatorMenuScreenSystem {
   /// Opened when the system spawns. `None` if any of them couldn't be, and then nothing is drawn.
   fragments: Option<Fragments>,
   /// What's on the display, in the order it's drawn
-  shown: Vec<ShownPart>,
+  shown: ShownParts<Fragment>,
   /// The view last shown, and the parts it was shown as. `None` while the menu is closed.
   last: Option<(OperatorMenuView, Vec<Part>)>,
 }
@@ -61,7 +60,7 @@ impl DmdOperatorMenuScreenSystem {
       folder: "frontbox/128x32/menu".into(),
       z: i8::MAX,
       fragments: None,
-      shown: Vec::new(),
+      shown: ShownParts::new(),
       last: None,
     }
   }
@@ -85,45 +84,13 @@ impl DmdOperatorMenuScreenSystem {
     let Some(fragments) = &self.fragments else {
       return;
     };
-    for (index, part) in parts.iter().enumerate() {
-      let same_place = self
-        .shown
-        .get(index)
-        .is_some_and(|shown| shown.fragment == part.fragment && shown.row == part.row);
-      if !same_place {
-        let scene = placed(fragments.scene(part.fragment), part.row, self.z);
-        let player = ScenePlayer::started(PlayableScene::new(scene), ctx);
-        let shown = ShownPart {
-          fragment: part.fragment,
-          row: part.row,
-          player,
-        };
-        match self.shown.get_mut(index) {
-          Some(old) => std::mem::replace(old, shown).player.stop(ctx),
-          None => self.shown.push(shown),
-        }
-      }
-      let player = &mut self.shown[index].player;
-      for (name, value) in &part.variables {
-        player.set_variable(name.clone(), value.clone(), ctx);
-      }
-      for (name, value) in &part.eased {
-        if same_place && slide {
-          player.ease_variable(
-            name.clone(),
-            value.clone(),
-            SLIDE_DURATION,
-            Curve::EaseOut,
-            ctx,
-          );
-        } else {
-          player.set_variable(name.clone(), value.clone(), ctx);
-        }
-      }
-    }
-    for mut gone in self.shown.drain(parts.len()..) {
-      gone.player.stop(ctx);
-    }
+    self.shown.show(
+      parts,
+      slide,
+      self.z,
+      |fragment| fragments.scene(fragment),
+      ctx,
+    );
   }
 
   /// What `view` shows, in the order it's drawn
@@ -148,7 +115,8 @@ impl DmdOperatorMenuScreenSystem {
           Part::new(Fragment::DoorOpen, 0)
             .variable("volume_shown", view.volume.is_some())
             .variable("buttons_shown", view.volume.is_none())
-            .variable("bars", "|".repeat(view.volume.unwrap_or(0).into()).as_str()),
+            .variable("bars", "|".repeat(view.volume.unwrap_or(0).into()).as_str())
+            .variable("time", machine_time().as_str()),
         ];
       }
       (OperatorMenuPage::About, _) => {
@@ -158,10 +126,7 @@ impl DmdOperatorMenuScreenSystem {
     }
 
     let lines = view.lines();
-    let first = view
-      .highlighted
-      .saturating_sub(2)
-      .min(lines.len().saturating_sub(ROWS_SHOWN));
+    let first = first_row_shown(view.highlighted, lines.len());
     let rows = lines.iter().enumerate().skip(first).take(ROWS_SHOWN);
     let highlight = Vec2::new(0.0, (view.highlighted - first) as f32 * ROW_HEIGHT);
     let mut parts = vec![
@@ -208,9 +173,7 @@ impl DmdOperatorMenuScreenSystem {
   fn draw(&mut self, view: Option<OperatorMenuView>, ctx: &SystemContext) {
     let Some(view) = view else {
       if self.last.take().is_some() {
-        for mut gone in self.shown.drain(..) {
-          gone.player.stop(ctx);
-        }
+        self.shown.clear(ctx);
       }
       return;
     };
@@ -260,6 +223,16 @@ impl System for DmdOperatorMenuScreenSystem {
     self.draw(ctx.states.get::<OperatorMenu>().0, ctx);
   }
 
+  /// The door warning shows the time, which changes while the menu stays the same
+  fn on_tick(&mut self, _delta: Duration, ctx: &SystemContext) {
+    if let Some((view, _)) = &self.last
+      && view.page == OperatorMenuPage::DoorOpen
+    {
+      let view = *view;
+      self.draw(Some(view), ctx);
+    }
+  }
+
   fn on_event(&mut self, event: &dyn Event, ctx: &SystemContext) {
     if let Some(changed) = event.downcast_ref::<StateChanged<OperatorMenu>>() {
       self.draw(changed.to.0, ctx);
@@ -269,26 +242,9 @@ impl System for DmdOperatorMenuScreenSystem {
   }
 }
 
-/// A copy of `scene` moved down to `row`, with every display layer at `z`. A layer without a region covers the whole
-/// display, so it stays where it is.
-fn placed(scene: &Scene, row: usize, z: i8) -> Scene {
-  let mut scene = scene.clone();
-  let offset = Vec2::new(0.0, row as f32 * ROW_HEIGHT);
-  for layer in scene
-    .layers
-    .iter_mut()
-    .filter_map(SceneLayer::as_display_mut)
-  {
-    layer.z = z;
-    if let Some(region) = &mut layer.layer.region
-      && row > 0
-    {
-      region
-        .transform
-        .push(Transform::Translate(Prop::Fixed(offset)));
-    }
-  }
-  scene
+/// The machine's local date and time to the minute, as "Dec 4 2026 14:32"
+fn machine_time() -> String {
+  chrono::Local::now().format("%b %-d %Y %H:%M").to_string()
 }
 
 /// The menu's fragments, opened from the content folder or the bundled scenes
@@ -357,58 +313,11 @@ const DOOR_OPEN_SENDS: Sends = Sends {
       values: &[],
       about: "A `|` for each step of the volume",
     },
-  ],
-};
-
-const HIGHLIGHT_SENDS: Sends = Sends {
-  variables: &[SentVariable {
-    name: "offset",
-    sent_as: VariableType::Vec2,
-    values: &[],
-    about: "How far it's moved from the first row to the highlighted one",
-  }],
-};
-
-const HEADING_SENDS: Sends = Sends {
-  variables: &[SentVariable {
-    name: "text",
-    sent_as: VariableType::Text,
-    values: &[],
-    about: "The heading",
-  }],
-};
-
-const ROW_SENDS: Sends = Sends {
-  variables: &[
     SentVariable {
-      name: "label",
+      name: "time",
       sent_as: VariableType::Text,
       values: &[],
-      about: "What the row is",
-    },
-    SentVariable {
-      name: "value",
-      sent_as: VariableType::Text,
-      values: &[],
-      about: "A setting's value, or no text",
-    },
-    SentVariable {
-      name: "opens",
-      sent_as: VariableType::Bool,
-      values: &[],
-      about: "Whether it opens a section, screen, or action",
-    },
-    SentVariable {
-      name: "has_value",
-      sent_as: VariableType::Bool,
-      values: &[],
-      about: "Whether it's a setting",
-    },
-    SentVariable {
-      name: "changed",
-      sent_as: VariableType::Bool,
-      values: &[],
-      about: "Whether it's a setting that isn't at its default",
+      about: "The machine's date and time to the minute, as \"Dec 4 2026 14:32\"",
     },
   ],
 };
@@ -457,15 +366,6 @@ const ABOUT_SENDS: Sends = Sends {
   }],
 };
 
-const CONFIRM_SENDS: Sends = Sends {
-  variables: &[SentVariable {
-    name: "label",
-    sent_as: VariableType::Text,
-    values: &[],
-    about: "The action to confirm",
-  }],
-};
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Fragment {
   DoorOpen,
@@ -478,80 +378,12 @@ enum Fragment {
   Confirm,
 }
 
-/// One part of what the menu shows: a fragment on a row, and the variables to set on it
-#[derive(Debug, Clone, PartialEq)]
-struct Part {
-  fragment: Fragment,
-  row: usize,
-  variables: Vec<(String, Value)>,
-  /// Eased to their values when the part is already shown, rather than set
-  eased: Vec<(String, Value)>,
-}
-
-impl Part {
-  fn new(fragment: Fragment, row: usize) -> Self {
-    Self {
-      fragment,
-      row,
-      variables: Vec::new(),
-      eased: Vec::new(),
-    }
-  }
-
-  fn variable(mut self, name: &str, value: impl Into<Value>) -> Self {
-    self.variables.push((name.into(), value.into()));
-    self
-  }
-
-  fn eased(mut self, name: &str, value: impl Into<Value>) -> Self {
-    self.eased.push((name.into(), value.into()));
-    self
-  }
-
-  /// The variables of a `row` fragment
-  fn row(self, label: &str, value: &str, opens: bool, changed: bool) -> Self {
-    self
-      .variable("label", label)
-      .variable("value", value)
-      .variable("opens", opens)
-      .variable("has_value", !opens)
-      .variable("changed", changed)
-  }
-
-  /// Points each of `scene`'s variables whose default is a `highlighted_…` or `normal_…` value at the one for `highlighted`
-  fn highlighted(mut self, scene: &Scene, highlighted: bool) -> Self {
-    let state = if highlighted {
-      "highlighted_"
-    } else {
-      "normal_"
-    };
-    for (name, default) in &scene.variables {
-      let Value::Named(value) = default else {
-        continue;
-      };
-      if let Some(rest) = value
-        .strip_prefix("highlighted_")
-        .or_else(|| value.strip_prefix("normal_"))
-      {
-        self
-          .variables
-          .push((name.clone(), Value::named(format!("{state}{rest}"))));
-      }
-    }
-    self
-  }
-}
-
-/// A part on the display
-struct ShownPart {
-  fragment: Fragment,
-  row: usize,
-  player: ScenePlayer,
-}
-
 #[cfg(test)]
 mod tests {
+  use frontbox_gfx::scene::{Prop, Transform};
   use frontbox_scene::{PlaybackId, SceneSystem};
+
+  use crate::operator_menu::dmd_parts::placed;
 
   use super::*;
   use crate::coin_door::{MenuButton, MenuButtonPressed};

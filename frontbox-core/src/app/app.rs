@@ -14,6 +14,7 @@ use std::any::{TypeId, type_name};
 use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 
 /// Main runnable of Frontbox
@@ -213,6 +214,8 @@ impl App {
 
     app_state.traced = !self.tracers.is_empty();
     if let Some(db) = metrics_db {
+      warn_if_clock_is_behind(&db);
+      app_state.metrics.read_from(db.clone());
       app_state.metrics.begin_store_task(db);
     }
 
@@ -289,6 +292,30 @@ pub fn shut_down_os() {
     Err(e) => {
       log::error!(target: "frontbox::app", "Failed to run `{program}` to shut down the computer: {e}")
     }
+  }
+}
+
+/// Logs a warning when the clock is earlier than the metrics were last written: it has gone back, as a computer with no
+/// clock that keeps time while it's off does when it boots without a network. Metrics recorded now land on the wrong
+/// days until the clock is set with the operating system's own tools.
+fn warn_if_clock_is_behind(db: &MetricsDb) {
+  let last_written = match db.last_written() {
+    Ok(Some(last_written)) => UNIX_EPOCH + Duration::from_millis(last_written),
+    Ok(None) => return,
+    Err(e) => {
+      log::error!(target: "frontbox::metrics", "Unable to read when the metrics were last written: {e}");
+      return;
+    }
+  };
+  if let Ok(behind) = last_written.duration_since(SystemTime::now()) {
+    let behind = Duration::from_secs(behind.as_secs());
+    log::warn!(
+      target: "frontbox::metrics",
+      "The clock is behind: metrics were last written at {}, {} from now. Set the clock with the operating system, or \
+      metrics land on the wrong days",
+      humantime::format_rfc3339_seconds(last_written),
+      humantime::format_duration(behind),
+    );
   }
 }
 

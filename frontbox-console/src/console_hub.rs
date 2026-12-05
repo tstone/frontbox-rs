@@ -7,8 +7,8 @@ use frontbox_core::prelude::{
   AppPlane, ConfigDomainValue, DEFAULT_LIGHT_RADIUS, Hardware, Resources, Rgb, RoutineCompleted,
   RoutineStarted, SwitchState, SystemDespawned, SystemSpawned,
 };
-use frontbox_metrics::MetricsDb;
-use frontbox_pinball::{GameEnding, GameStarting, TurnStarting};
+use frontbox_metrics::{BarRange, MetricsCollection, MetricsDb, StoreResult};
+use frontbox_pinball::{GameEnding, GameStarting, TurnStarting, configs, dead_switches};
 use frontbox_scene::Scene;
 use std::any::type_name;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -386,18 +386,62 @@ impl ConsoleHub {
     }
   }
 
-  /// Every counter's total, read from the metrics database off the async runtime, as a message for one client
+  /// Every counter's total and the dead switches, read from the metrics database off the async runtime, as a message
+  /// for one client
   pub async fn metric_totals(&self) -> Option<Utf8Bytes> {
-    let db = self.state.lock().unwrap().metrics.clone();
+    let (db, switches, needed_games) = {
+      let state = self.state.lock().unwrap();
+      let switches = state
+        .snapshot
+        .hardware
+        .as_ref()
+        .map(|hardware| hardware.switches.clone());
+      // the operator's setting once the app has used it, and the default until then
+      let key = configs::DEAD_SWITCH_GAMES.display().key;
+      let needed_games = match state.snapshot.configs.get(key).map(|config| &config.value) {
+        Some(ConfigDomainValue::Int(games)) => *games as u32,
+        _ => configs::DEAD_SWITCH_GAMES.default() as u32,
+      };
+      (state.metrics.clone(), switches, needed_games)
+    };
     let totals = match db {
       None => MetricTotals {
         stored: false,
         counters: Vec::new(),
+        dead_switches: None,
+        machine_time: now_millis(),
+        last_written: None,
       },
-      Some(db) => match tokio::task::spawn_blocking(move || db.totals()).await {
-        Ok(Ok(counters)) => MetricTotals {
+      Some(db) => match tokio::task::spawn_blocking(move || -> StoreResult<_> {
+        let counters = db.totals()?;
+        let last_written = db.last_written()?;
+        let dead = switches.and_then(|switches| {
+          let metrics = MetricsCollection::default();
+          metrics.read_from(db);
+          let dead = dead_switches(&switches, needed_games, &metrics).ok()?;
+          Some(DeadSwitchList {
+            needed_games: dead.needed_games,
+            games: dead.games,
+            switches: dead
+              .switches
+              .iter()
+              .map(|switch| DeadSwitchRow {
+                name: switch.name.clone(),
+                since_hit: dead.games_since_hit_text(switch),
+              })
+              .collect(),
+          })
+        });
+        Ok((counters, dead, last_written))
+      })
+      .await
+      {
+        Ok(Ok((counters, dead_switches, last_written))) => MetricTotals {
           stored: true,
           counters,
+          dead_switches,
+          machine_time: now_millis(),
+          last_written,
         },
         Ok(Err(err)) => {
           log::error!(target: "frontbox::console", "Unable to read metric totals: {err}");
@@ -410,6 +454,47 @@ impl ConsoleHub {
       },
     };
     serialize(&ServerMessage::MetricTotals(totals))
+  }
+
+  /// Counters' counts summed into bars, read from the metrics database off the async runtime, as a message for one
+  /// client
+  pub async fn metric_bars(
+    &self,
+    request: u32,
+    metrics: Vec<String>,
+    range: BarRange,
+    fine: bool,
+    previous: bool,
+  ) -> Option<Utf8Bytes> {
+    let db = self.state.lock().unwrap().metrics.clone();
+    let bars = match db {
+      None => None,
+      Some(db) => {
+        let read = tokio::task::spawn_blocking(move || {
+          let metrics: Vec<&str> = metrics.iter().map(String::as_str).collect();
+          match previous {
+            true => db.previous_bars(&metrics, range, fine),
+            false => db.bars(&metrics, range, fine),
+          }
+        })
+        .await;
+        match read {
+          Ok(Ok(bars)) => Some(bars),
+          Ok(Err(err)) => {
+            log::error!(target: "frontbox::console", "Unable to read metric bars: {err}");
+            None
+          }
+          Err(err) => {
+            log::error!(target: "frontbox::console", "Reading metric bars panicked: {err}");
+            None
+          }
+        }
+      }
+    };
+    serialize(&ServerMessage::MetricBars(MetricBarsReply {
+      request,
+      bars,
+    }))
   }
 
   pub fn plane_image(&self, index: usize) -> Option<PathBuf> {
@@ -657,6 +742,13 @@ fn is_redundant(event: &TraceEvent) -> bool {
     } => *name == type_name::<SystemSpawned>() || *name == type_name::<SystemDespawned>(),
     _ => false,
   }
+}
+
+/// The machine's clock, in milliseconds since the Unix epoch
+fn now_millis() -> u64 {
+  std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .map_or(0, |since| since.as_millis() as u64)
 }
 
 /// What a macro's wait can be for in a trace: an event, or a driver the app fired or turned on

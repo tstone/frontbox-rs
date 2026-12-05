@@ -73,10 +73,10 @@
 //!
 //! ### Storage
 //!
-//! Recordings are held in memory and flushed to a [`MetricsDb`], an embedded database in the directory set by
-//! Frontbox's `BootConfig::metrics_path` (`metrics.db` in the working directory by default). Nothing on the run loop
-//! touches disk; a background task writes each flush as one transaction. Counters are written as how much they went up
-//! since the previous flush, so a total is the sum of its rows.
+//! Recordings are held in memory and flushed to a [`MetricsDb`], a database file set by Frontbox's
+//! `BootConfig::metrics_path` (`metrics.redb` in the working directory by default). Nothing on the run loop touches
+//! disk; a background task writes each flush as one transaction. A counter is kept as its total, by the hour, and by
+//! the game it counted in.
 //!
 //! A flush happens when a game ends, every 30 seconds, and at shutdown. Call [`flush`](MetricsCollection::flush) at
 //! other natural pauses; `frontbox-pinball` flushes at the end of each turn. Without a `metrics_path`, flushed
@@ -84,16 +84,44 @@
 //!
 //! ### Reading History
 //!
-//! [`MetricsDb`] also answers queries, such as [`totals`](MetricsDb::totals). In the running machine, readers share the
-//! database the app writes to, and see each flush once it's written. Recordings since the last flush aren't in it yet.
+//! [`MetricsDb`] also answers queries: [`totals`](MetricsDb::totals),
+//! [`counts_by_hour`](MetricsDb::counts_by_hour), [`samples`](MetricsDb::samples), [`games`](MetricsDb::games),
+//! [`bars`](MetricsDb::bars) for counters' counts and the games played over a [`BarRange`] in the machine's local
+//! time, and [`games_since_counted`](MetricsDb::games_since_counted) for switches nothing hits any more. A system
+//! reads them
+//! through `ctx.metrics`, which answers straight away:
+//!
+//! ```rust,ignore
+//! match ctx.metrics.totals() {
+//!   Ok(totals) => { /* show them */ }
+//!   Err(MetricsReadError::NoHistory) => { /* the app keeps no database */ }
+//!   Err(MetricsReadError::Failed(_)) => { /* logged already */ }
+//! }
+//! ```
+//!
+//! Reads take well under a millisecond, but they do touch disk, so they're for an operator looking at history, not
+//! for anything during a game. They see what has been flushed: everything up to the end of the last turn or game, and
+//! never more than [`FLUSH_INTERVAL`] behind.
+//!
+//! Tools outside the run loop, such as the console, hold a clone of the app's [`MetricsDb`] and call it from a
+//! blocking thread.
+//!
+//! ### Resets
+//!
+//! [`reset_counter`](MetricsCollection::reset_counter) and [`reset_category`](MetricsCollection::reset_category)
+//! start counters over, for when a coil or switch is replaced. The total over all time is kept, and
+//! [`CounterTotal::since_reset`] counts from the reset.
 
+mod bars;
 mod counter;
+mod hues;
 mod metric_definition;
 mod metrics_collection;
 mod metrics_db;
 mod metrics_store;
 mod sample;
 
+pub use bars::{BarRange, BarWidth, Bars, CounterBars};
 pub use counter::*;
 pub use metric_definition::*;
 pub use metrics_collection::*;

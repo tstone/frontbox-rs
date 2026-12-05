@@ -7,7 +7,7 @@ use frontbox_core::prelude::SwitchState;
 use frontbox_core::prelude::app_tracer::{
   ActivityCause, ConfigView, DespawnCause, DriverState, StepEnding, TraceEvent,
 };
-use frontbox_metrics::CounterTotal;
+use frontbox_metrics::{BarRange, Bars, CounterTotal};
 use frontbox_scene::Scene;
 use std::collections::{BTreeMap, VecDeque};
 use ts_rs::TS;
@@ -24,6 +24,8 @@ pub enum ServerMessage {
   Configs(ConfigList),
   /// Sent only to the client that asked, in reply to `QueryMetrics`
   MetricTotals(MetricTotals),
+  /// Sent only to the client that asked, in reply to `QueryMetricBars`
+  MetricBars(MetricBarsReply),
   /// Sent only to the client that asked, in reply to `RenderScene`
   SceneRendered(RenderedScene),
   /// Sent only to the client that asked, when the scene in a `RenderScene` can't be rendered
@@ -479,6 +481,40 @@ pub struct MetricTotals {
   /// Whether the app keeps a metrics database. Without one there's no history.
   pub stored: bool,
   pub counters: Vec<CounterTotal>,
+  /// Switches not hit lately. None without a database, or when it couldn't be read.
+  pub dead_switches: Option<DeadSwitchList>,
+  /// The machine's clock when it replied, in milliseconds since the Unix epoch, to compare with the console's
+  #[ts(type = "number")]
+  pub machine_time: u64,
+  /// When the metrics were last written, by the machine's clock then (`MetricsDb::last_written`). A clock earlier
+  /// than this has gone back.
+  #[ts(type = "number | null")]
+  pub last_written: Option<u64>,
+}
+
+/// The switches not hit in the last `needed_games` games, worst first
+#[derive(Clone, serde::Serialize, TS)]
+pub struct DeadSwitchList {
+  pub needed_games: u32,
+  /// Every game played. No switches are listed until it reaches `needed_games`.
+  pub games: u32,
+  pub switches: Vec<DeadSwitchRow>,
+}
+
+#[derive(Clone, serde::Serialize, TS)]
+pub struct DeadSwitchRow {
+  pub name: String,
+  /// "35 games", "never", or "500+ games"
+  pub since_hit: String,
+}
+
+/// Counters' counts in bars, in reply to `QueryMetricBars`
+#[derive(Clone, serde::Serialize, TS)]
+pub struct MetricBarsReply {
+  /// As given in the query
+  pub request: u32,
+  /// None without a database, or when it couldn't be read
+  pub bars: Option<Bars>,
 }
 
 /// Messages from the web app to the console server
@@ -497,8 +533,20 @@ pub enum ClientMessage {
   ClearHistory,
   /// Have a game starting clear the history, or not
   SetClearOnGameStart { clear: bool },
-  /// Ask for every counter's total. Answered with `MetricTotals`.
+  /// Ask for every counter's total, and the dead switches. Answered with `MetricTotals`.
   QueryMetrics,
+  /// Ask for counters' counts summed into bars over a range. Answered with `MetricBars`.
+  QueryMetricBars {
+    /// Sent back with the reply, to match it to the query
+    request: u32,
+    metrics: Vec<String>,
+    range: BarRange,
+    /// More bars, each narrower, for a large chart
+    fine: bool,
+    /// The same length of time just before the range, to compare with, in place of the range itself
+    #[serde(default)]
+    previous: bool,
+  },
   /// Render a moment of a scene. Answered with `SceneRendered` or `SceneRenderFailed`.
   RenderScene {
     source: SceneSource,

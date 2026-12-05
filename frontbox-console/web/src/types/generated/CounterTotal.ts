@@ -3,4 +3,20 @@
 /**
  * A counter and everything it has counted
  */
-export type CounterTotal = { metric: string, label: string, desc: string, category: string | null, total: number, };
+export type CounterTotal = { metric: string, label: string, desc: string, category: string | null, 
+/**
+ * Over all time
+ */
+total: number, 
+/**
+ * Since it was last reset. The same as `total` if it never was.
+ */
+since_reset: number, 
+/**
+ * When it was last reset, in milliseconds since the Unix epoch
+ */
+reset_at: number | null, 
+/**
+ * Which of the admin palette's data hues its category is charted in, from 1 to 8 (`doc/admin-colors.md`)
+ */
+hue: number, };

@@ -12,11 +12,7 @@
 - MatchSystem that plays a scene, with a builder for its name (as `AttractSystem` has). Its bundled scene (`frontbox/128x32/match.scene`) reads `match`, and `player_1` to `player_4` (each score's last two digits); the numbers cycling before the match lands are keyframes in the scene.
 - RandSystem (interface) that manages seed per game.
 - Config overrides that last for the duration of a game (e.g. tournament mode)
-- Menu: metrics show on the DMD menu
-- Operator metrics can be reset (e.g. when a coil is replaced) lifetime vs current
-- Metrics view needs charts and other cool stuff in the web console
 - Revisit SwitchCombo system. Holding a button should be a thing, and why is there 'quit_game_combo"
-- Menu: implement remaining menu sounds
 - General purpose Jukebox that both handles music in-game and plays tracks as a program in the player's menu (or music tracks are resources)
 - Scene clips, for a character or object that animates on its own. A clip is a named range of a scene's timeline with its own cycle (loop or once) and an optional next clip. A scene drawn inside another (a `Scene` fill) has its clip chosen by one of the outer scene's variables, and the clip's clock starts when it's chosen; that start time is playback state, kept in `Playback`. A character is then a scene with clips (`idle`, `walk`, `cheer`), and the game sets one variable.
 - Scene clips: import an Aseprite export (sheet plus JSON tags) as a scene with a clip for each tag, using its frame durations.
@@ -25,6 +21,7 @@
 - Menu: ease left/right between sections (a scene transition, see above)
 - Sound: music loop point support
 - Proper BPM sync between music+scenes: a playback clock that follows music
+- Revisit if `Synchronize` event still makes sense or not 
 - Changing a sound's volume while it plays (fades, modulators). Scene sound volume is a fixed number for now, as sounds are fire-and-forget; kira's `set_volume` on a kept handle could do it, but it may not belong in the scene.
 - Sound: multi-stem music support
 - Motor and servo support: new MotorDefinition w/ FAST protocol + Machine support for motor commands
@@ -46,10 +43,8 @@
 - Editor: ability to compose LightQ (are Reverse, Take, etc. still needed?)
 - All the different scene features will probably need a library of demos/templates ("presets")
 - System::tagged as a "convention over configuration" alternative
-- Revisit if `Synchronize` event still makes sense or not
 - DMD speed: skip a layer for samples outside its region's transformed bounds; build DMD graphs from the pixel grid instead of O(n²) `Graph::build`.
 - Sound: schedule scene sound starts a tick ahead on the audio clock, for starts finer than a tick.
-- DMD: limited-palette `DisplayDevice` for classic mono DMDs (4 or 16 shades).
 - Sound: apply-able effects (warble, reverb, glitch)
 - Docs: there seems to be a layering emerging: setup hardware + verify that works; setup systems for hardware (Scoop) and shots (ShotSystem); build modes on top of that
 - Setup guide/script/tool

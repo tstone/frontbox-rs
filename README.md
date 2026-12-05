@@ -15,17 +15,18 @@ Frontbox is a homebrew arcade framework, with pinball inclinations, built for [F
   - Core framework (systems, events, routines, states, timers)
   - FAST protocol handshaking, boot sequence, and watchdog management
   - Hardware support: drivers (coils), switches, and lighting
+  - FAST premium flipper driver modes (both dual and single wound)
   - Ball management (trough, plunge lane, auto-plunger, ball search)
   - Game management (game lifecycle, player tracking, turn tracking, extra ball, etc.)
   - Co-op support (2v2, 3v1, 4v0, etc.)
   - Combined light + display + sound scenes with built-in editor
-  - Custom palettes, native [Lospec](https://lospec.com/palette-list) support, and palette forcing
+  - [Lospec](https://lospec.com/palette-list), palette forcing, and FAST color table support
   - High scores
   - Coin-based and free play game start
   - Music playback, sound effect playback, and callback playback with ducking
   - Operator config (adjustable game/hardware settings)
-  - Web-based management console
-  - Metrics
+  - Web-based management console (see below)
+  - Metrics and dead switch detection
   - Tilt, slam tilt, and cradled detection
 
 **Still Missing**: 
@@ -36,6 +37,8 @@ Frontbox is a homebrew arcade framework, with pinball inclinations, built for [F
   - Alphanumeric display/NeoSeg support
   - Free game on score threshold/high score
   - LCD display support
+  - Character, object, and parallax animations
+  - Jukebox
 
 ### Architectural Overview
 

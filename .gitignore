@@ -22,3 +22,4 @@ target
 # operator config and metrics saved by examples run from here
 operator_config.toml
 metrics.db/
+metrics.redb

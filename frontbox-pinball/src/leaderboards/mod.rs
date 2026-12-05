@@ -78,7 +78,7 @@
 //! are taken after a slam tilt. [`InitialsEntered`] is emitted for each player.
 //!
 //! Each press plays one of the menu sounds from `frontbox_display::bundled_sounds`: `MENU_UP` and `MENU_DOWN` as the
-//! letter changes, `MENU_FWD` as one is accepted, and `MENU_BACK` as `<` is accepted. A game's file at the same path
+//! letter changes, `MENU_SELECT` as one is accepted, and `MENU_BACK` as `<` is accepted. A game's file at the same path
 //! replaces it.
 //!
 //! What's being entered is published as the [`InitialsEntry`] state, which is the same whatever the machine shows it

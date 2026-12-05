@@ -4,6 +4,7 @@ Scene(
     "volume_shown": Bool(false),
     "buttons_shown": Bool(true),
     "bars": Text("||||||||||||"),
+    "time": Text("Dec 14 2026 14:32"),
   },
   layers: [
     Display(
@@ -70,12 +71,37 @@ Scene(
             Translate(Fixed(64.0, 17.5)),
           ],
           base: Text(
-            text: Fixed("48V disabled"),
+            text: Fixed("48V off"),
             font: "frontbox/fonts/DMDSmall.ttf",
             size: Fixed(16.0),
             width: Fixed(124.0),
             height: Fixed(7.0),
-            align: Center,
+            align: Left,
+            vertical_align: Middle,
+            kerning: Fixed(0.0),
+            leading: Fixed(0.0),
+          ),
+        ),
+      ),
+    ),
+    Display(
+      display: "Dmd",
+      layer: (
+        name: "Time",
+        fill: (
+          base: Solid(Fixed(157, 205, 220, 255)),
+        ),
+        region: (
+          transform: [
+            Translate(Fixed(64.0, 17.5)),
+          ],
+          base: Text(
+            text: Variable("time"),
+            font: "frontbox/fonts/DMDSmall.ttf",
+            size: Fixed(16.0),
+            width: Fixed(124.0),
+            height: Fixed(7.0),
+            align: Right,
             vertical_align: Middle,
             kerning: Fixed(0.0),
             leading: Fixed(0.0),

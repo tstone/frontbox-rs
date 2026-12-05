@@ -6,13 +6,16 @@ use std::time::{Duration, SystemTime};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::{Counter, MetricDefinition, MetricsStore, Sample, SampleType};
+use crate::{
+  BarRange, Bars, Counter, CounterTotal, GamesSinceCounted, HourCount, MetricDefinition, MetricsDb,
+  MetricsStore, Sample, SampleType, StoreResult, StoredGame, StoredSample,
+};
 
 /// A game recording more samples of one metric than this is probably recording a sample where a counter belongs
 const SAMPLES_PER_GAME_WARNING: u32 = 100;
 
 /// How often the app flushes recordings whatever the game is doing. Bounds what a power-off loses, and how far
-/// history read from the store trails what has been recorded.
+/// history read back trails what has been recorded.
 pub const FLUSH_INTERVAL: Duration = Duration::from_secs(30);
 
 /// How long shutdown waits for the last flush to be written
@@ -24,6 +27,8 @@ pub struct MetricsCollection {
   state: RefCell<State>,
   /// Hands flushed batches to the task writing them to the store, when there's a store
   writer: RefCell<Option<StoreWriter>>,
+  /// The database history is read from, when there's one
+  reader: RefCell<Option<MetricsDb>>,
 }
 
 impl MetricsCollection {
@@ -53,6 +58,71 @@ impl MetricsCollection {
       }
     });
     *self.writer.borrow_mut() = Some(StoreWriter { sender, task });
+  }
+
+  /// The database the read methods ([`totals`](Self::totals) and the rest) answer from. Frontbox gives it the one
+  /// flushes are written to.
+  pub fn read_from(&self, db: MetricsDb) {
+    *self.reader.borrow_mut() = Some(db);
+  }
+
+  /// Every counter's total over all time and since its last reset. See [`MetricsDb::totals`].
+  pub fn totals(&self) -> Result<Vec<CounterTotal>, MetricsReadError> {
+    self.read(|db| db.totals())
+  }
+
+  /// How much a counter counted in each hour from `since` until now. See [`MetricsDb::counts_by_hour`].
+  pub fn counts_by_hour(
+    &self,
+    metric: &str,
+    since: SystemTime,
+  ) -> Result<Vec<HourCount>, MetricsReadError> {
+    self.read(|db| db.counts_by_hour(metric, since))
+  }
+
+  /// Every value of a sample recorded from `since` until now. See [`MetricsDb::samples`].
+  pub fn samples(
+    &self,
+    metric: &str,
+    since: SystemTime,
+  ) -> Result<Vec<StoredSample>, MetricsReadError> {
+    self.read(|db| db.samples(metric, since))
+  }
+
+  /// Every game that started from `since` until now and has ended. See [`MetricsDb::games`].
+  pub fn games(&self, since: SystemTime) -> Result<Vec<StoredGame>, MetricsReadError> {
+    self.read(|db| db.games(since))
+  }
+
+  /// How many games have ended since each metric last counted in one. See [`MetricsDb::games_since_counted`].
+  pub fn games_since_counted(
+    &self,
+    metrics: &[&str],
+    within: u32,
+  ) -> Result<Vec<GamesSinceCounted>, MetricsReadError> {
+    self.read(|db| db.games_since_counted(metrics, within))
+  }
+
+  /// Each of `metrics` summed into bars over `range`, ending now. See [`MetricsDb::bars`].
+  pub fn bars(
+    &self,
+    metrics: &[&str],
+    range: BarRange,
+    fine: bool,
+  ) -> Result<Bars, MetricsReadError> {
+    self.read(|db| db.bars(metrics, range, fine))
+  }
+
+  fn read<T>(
+    &self,
+    query: impl FnOnce(&MetricsDb) -> StoreResult<T>,
+  ) -> Result<T, MetricsReadError> {
+    let reader = self.reader.borrow();
+    let db = reader.as_ref().ok_or(MetricsReadError::NoHistory)?;
+    query(db).map_err(|e| {
+      log::error!(target: "frontbox::metrics", "Failed to read metrics: {e}");
+      MetricsReadError::Failed(e.to_string())
+    })
   }
 
   /// Hand everything recorded since the last flush to the store. Without a store it's dropped.
@@ -142,6 +212,27 @@ impl MetricsCollection {
     });
   }
 
+  /// Start a counter over from zero, for when the part it counts was replaced. Its total over all time is kept.
+  /// Flushes, so what it counted before is counted before the reset.
+  pub fn reset_counter(&self, key: &str) {
+    self
+      .state
+      .borrow_mut()
+      .resets
+      .push(MetricsReset::Counter(key.to_string()));
+    self.flush();
+  }
+
+  /// [`reset_counter`](Self::reset_counter) for every counter in a category
+  pub fn reset_category(&self, category: &str) {
+    self
+      .state
+      .borrow_mut()
+      .resets
+      .push(MetricsReset::Category(category.to_string()));
+    self.flush();
+  }
+
   /// Start tagging recordings with a new game. A game still in progress is ended first.
   pub fn begin_game(&self) {
     let mut state = self.state.borrow_mut();
@@ -199,8 +290,18 @@ impl MetricsCollection {
         .collect(),
       samples: std::mem::take(&mut state.samples),
       games: std::mem::take(&mut state.games),
+      resets: std::mem::take(&mut state.resets),
     }
   }
+}
+
+/// Why history couldn't be read
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub enum MetricsReadError {
+  /// The app keeps no metrics database (no `metrics_path`, or it couldn't be opened)
+  NoHistory,
+  /// The database couldn't be read. It's logged too.
+  Failed(String),
 }
 
 /// A game's identity: its start time in milliseconds since the Unix epoch
@@ -217,6 +318,8 @@ pub struct MetricsBatch {
   pub samples: Vec<SampleRecord>,
   /// Games that ended
   pub games: Vec<GameRecord>,
+  /// Counters started over, after the counts above are added
+  pub resets: Vec<MetricsReset>,
 }
 
 impl MetricsBatch {
@@ -225,7 +328,17 @@ impl MetricsBatch {
       && self.counts.is_empty()
       && self.samples.is_empty()
       && self.games.is_empty()
+      && self.resets.is_empty()
   }
+}
+
+/// Counters to start over from zero
+#[derive(Clone, Debug, PartialEq)]
+pub enum MetricsReset {
+  /// One counter, by key
+  Counter(String),
+  /// Every counter in a category
+  Category(String),
 }
 
 /// How much a counter went up since the previous batch
@@ -262,6 +375,7 @@ struct State {
   counts: HashMap<CountKey, u64>,
   samples: Vec<SampleRecord>,
   games: Vec<GameRecord>,
+  resets: Vec<MetricsReset>,
   game: Option<GameInProgress>,
   last_game_id: GameId,
 }
@@ -558,6 +672,12 @@ mod tests {
 
     metrics.inc(&counter);
     metrics.record(&sample, 3);
+  }
+
+  #[test]
+  fn without_a_database_there_is_no_history() {
+    let metrics = MetricsCollection::default();
+    assert_eq!(metrics.totals(), Err(MetricsReadError::NoHistory));
   }
 
   fn with_store() -> (MetricsCollection, CapturingStore) {

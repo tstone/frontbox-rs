@@ -178,6 +178,13 @@ async fn client_session(mut socket: WebSocket, hub: ConsoleHub) {
                 return;
               }
             }
+            Ok(ClientMessage::QueryMetricBars { request, metrics, range, fine, previous }) => {
+              if let Some(reply) = hub.metric_bars(request, metrics, range, fine, previous).await
+                && socket.send(Message::Text(reply)).await.is_err()
+              {
+                return;
+              }
+            }
             Ok(ClientMessage::RenderScene { source, size, time, cycle, reference, seed }) => {
               if let Some(reply) = hub.render_scene(source, size, time, cycle, reference, seed).await
                 && socket.send(Message::Text(reply)).await.is_err()
@@ -795,6 +802,7 @@ impl HeldByClient {
       ClientMessage::StopMacros => self.hub.tell_macro_player(PlayerInput::Stop),
       // replied to by the session, which has the socket
       ClientMessage::QueryMetrics
+      | ClientMessage::QueryMetricBars { .. }
       | ClientMessage::ShowOnMachine { .. }
       | ClientMessage::RenderScene { .. }
       | ClientMessage::RenderClip { .. } => {}

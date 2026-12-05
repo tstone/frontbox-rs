@@ -77,9 +77,10 @@
   border-image: linear-gradient(transparent 25%, var(--border) 25%, var(--border) 75%, transparent 75%) 1;
 }
 
-/* making content is apart from looking at the machine */
+/* making content is apart from looking at the machine, so the space sets it apart and it needs no line */
 .app-header .tab-group[data-group='authoring'] {
   margin-left: auto;
+  border-left: none;
 }
 
 .app-header .history-controls {

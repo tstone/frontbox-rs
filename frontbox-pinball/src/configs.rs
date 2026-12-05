@@ -158,3 +158,13 @@ pub static INITIALS_ENTRY_TIMEOUT: LazyLock<Config<Duration>> = LazyLock::new(||
   )
   .key("initials_entry_timeout")
 });
+
+pub static DEAD_SWITCH_GAMES: LazyLock<Config<u8>> = LazyLock::new(|| {
+  Config::new(
+    "Dead Switch Games",
+    "How many games in a row a switch can go without being hit before the metrics report lists it as dead",
+    20,
+    Ranges::u8(5, 100).step(5),
+  )
+  .key("dead_switch_games")
+});

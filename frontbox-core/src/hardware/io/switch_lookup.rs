@@ -1,5 +1,5 @@
 use std::any::TypeId;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 
 use crate::prelude::*;
@@ -17,6 +17,10 @@ pub struct SwitchLookup {
   #[serde(skip)]
   #[cfg_attr(feature = "ts", ts(skip))]
   hit_counters: HashMap<usize, Counter>,
+  /// Switches not hit in most games. See `SwitchDefinition::infrequently_hit`.
+  #[serde(skip)]
+  #[cfg_attr(feature = "ts", ts(skip))]
+  infrequently_hit: HashSet<usize>,
 }
 
 impl SwitchLookup {
@@ -30,6 +34,7 @@ impl SwitchLookup {
     let mut configs = HashMap::new();
     let mut initial_states = HashMap::new();
     let mut hit_counters = HashMap::new();
+    let mut infrequently_hit = HashSet::new();
     for addressed in addressed {
       let switch = Switch {
         id: addressed.id,
@@ -51,6 +56,9 @@ impl SwitchLookup {
       }
 
       hit_counters.insert(addressed.id, addressed.definition.hits_counter());
+      if addressed.definition.infrequently_hit {
+        infrequently_hit.insert(addressed.id);
+      }
 
       // Actual state is populated below from initial report
       is_closed.insert(addressed.id, false);
@@ -63,6 +71,7 @@ impl SwitchLookup {
       configs,
       initial_states,
       hit_counters,
+      infrequently_hit,
     };
 
     // set initial states
@@ -99,6 +108,22 @@ impl SwitchLookup {
   /// Counts the switch's closings. Only switches wired at boot have one.
   pub(crate) fn hits_counter(&self, switch_id: usize) -> Option<&Counter> {
     self.hit_counters.get(&switch_id)
+  }
+
+  /// Each switch expected to be hit in most games (not `SwitchDefinition::infrequently_hit`), with the key of the
+  /// counter of its hits, by name
+  pub fn regularly_hit(&self) -> Vec<(&Switch, &'static str)> {
+    let mut switches: Vec<_> = self
+      .by_id
+      .values()
+      .filter(|switch| !self.infrequently_hit.contains(&switch.id))
+      .filter_map(|switch| {
+        let hits = self.hit_counters.get(&switch.id)?;
+        Some((switch, hits.definition().key))
+      })
+      .collect();
+    switches.sort_by_key(|(switch, _)| switch.name);
+    switches
   }
 
   pub fn by_id_mut(&mut self, switch_id: &usize) -> Option<&mut Switch> {
@@ -261,6 +286,7 @@ mod tests {
       location: None,
       config: None,
       initial_state: None,
+      infrequently_hit: false,
     });
 
     let lookup = SwitchLookup::new(
@@ -295,6 +321,37 @@ mod tests {
     assert_eq!(hits.key, "switch_hits.left_sling");
     assert_eq!(hits.label, "left_sling");
     assert!(lookup.hits_counter(2).is_none());
+  }
+
+  #[test]
+  fn infrequently_hit_switches_arent_regularly_hit() {
+    static SLING: LazyLock<SwitchDefinition> =
+      LazyLock::new(|| SwitchDefinition::new("sling").build());
+    static TILT: LazyLock<SwitchDefinition> =
+      LazyLock::new(|| SwitchDefinition::new("tilt").infrequently_hit().build());
+
+    let lookup = SwitchLookup::new(
+      vec![
+        IoAddressed {
+          definition: &SLING,
+          assignment: IoAddress::new(0, 1),
+          id: 1,
+        },
+        IoAddressed {
+          definition: &TILT,
+          assignment: IoAddress::new(0, 2),
+          id: 2,
+        },
+      ],
+      vec![],
+    );
+
+    let regular: Vec<_> = lookup
+      .regularly_hit()
+      .into_iter()
+      .map(|(switch, hits)| (switch.name, hits))
+      .collect();
+    assert_eq!(regular, [("sling", "switch_hits.sling")]);
   }
 
   #[test]

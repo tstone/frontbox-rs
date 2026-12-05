@@ -34,10 +34,10 @@ pub struct BootConfig {
   ///
   /// Defaults to `operator_config.toml` in the working directory. `None` keeps changes in memory only.
   pub config_path: Option<PathBuf>,
-  /// Directory for the metrics database. Recorded metrics are flushed here at the end of each game, every 30 seconds,
-  /// and at shutdown. Process must have read+write access.
+  /// File for the metrics database, created if missing. Recorded metrics are flushed here at the end of each game,
+  /// every 30 seconds, and at shutdown. Process must have read+write access to its folder.
   ///
-  /// Defaults to `metrics.db` in the working directory. `None` counts metrics in memory and drops them.
+  /// Defaults to `metrics.redb` in the working directory. `None` counts metrics in memory and drops them.
   pub metrics_path: Option<PathBuf>,
   /// Folder of the files in the app's [`Resources`](crate::app::Resources), such as scenes and the images they use. It's
   /// scanned whatever is inside it, so organize it any way you like. Files are named by their path from here, so the
@@ -77,7 +77,7 @@ impl Default for BootConfig {
       io_network: IoNetwork::empty(),
       exp_network: ExpNetwork::empty(),
       config_path: Some(PathBuf::from("operator_config.toml")),
-      metrics_path: Some(PathBuf::from("metrics.db")),
+      metrics_path: Some(PathBuf::from("metrics.redb")),
       content_path: Some(PathBuf::from("content")),
       system_interval: Duration::from_millis(83), // 12 fps
       light_radius: DEFAULT_LIGHT_RADIUS,

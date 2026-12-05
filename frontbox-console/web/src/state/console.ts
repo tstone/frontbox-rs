@@ -9,7 +9,7 @@ import type { System } from '../types/generated/System'
 import { shortName } from '../lib/format'
 import type { ClientMessage } from '../types/generated/ClientMessage'
 import type { DriverMode } from '../types/generated/DriverMode'
-import { receiveMetricTotals } from './metricsQuery'
+import { receiveMetricBars, receiveMetricTotals } from './metricsQuery'
 import { BINARY_CLIP, BINARY_DISPLAY_FRAME, receiveDisplayFrame } from './displays'
 import { receiveSceneClip, receiveSceneClipFailed, receiveSceneRender } from './sceneRender'
 import { type Connection, connect, type ConnectionStatus } from './socket'
@@ -127,6 +127,9 @@ function handleMessage(message: ServerMessage) {
       break
     case 'MetricTotals':
       receiveMetricTotals(message)
+      break
+    case 'MetricBars':
+      receiveMetricBars(message)
       break
     case 'SceneRendered':
       receiveSceneRender({ rendered: message })

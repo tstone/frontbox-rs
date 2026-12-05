@@ -6,7 +6,7 @@ Scene(
   ),
   layers: [
     Sound(
-      sound: "frontbox/sounds/menu-fwd.mp3",
+      sound: "frontbox/sounds/menu-select.mp3",
       start: 0.0,
     ),
   ],
