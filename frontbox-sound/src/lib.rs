@@ -35,6 +35,8 @@
 //!   loop
 //! - [`MusicSystem`] decides which: systems ask for a track with a [`MusicPriority`] and the highest one plays, so a
 //!   mode's music sits over a turn's and comes back when the mode releases it. What's playing is [`NowPlaying`].
+//! - Given a scene with `MusicSystem::track_started_scene`, it plays that each time a track starts, sent the track's
+//!   title and artist
 //!
 //! ```rust
 //! # use frontbox_core::prelude::*;

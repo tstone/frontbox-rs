@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
 use frontbox_core::prelude::*;
+use frontbox_gfx::scene::{Value, VariableType};
+use frontbox_scene::{Completes, PlayableScene, ScenePlayer, Sends, SentVariable};
 
 use crate::{Music, SoundSystem, Track};
 
@@ -14,6 +16,9 @@ use crate::{Music, SoundSystem, Track};
 ///
 /// What's playing is published as [`NowPlaying`]. [`SoundSystem`] plays it, and only this system should ask it to play
 /// music, or the two disagree about what's playing.
+///
+/// Given a [`track_started_scene`](Self::track_started_scene), it plays that each time a track starts, sent who the
+/// track is by, so a player sees what's playing.
 ///
 /// ```rust
 /// # use frontbox_core::prelude::*;
@@ -38,6 +43,10 @@ pub struct MusicSystem {
   /// Set when a request changes, so what to play is worked out once on the next tick, after every change that frame.
   /// A game coming back makes each of its systems active in turn, and none of them should start playing on their own.
   changed: bool,
+  /// Played each time a track starts
+  track_started: Option<ScenePlayer<Completes>>,
+  /// A track started since the last tick, to play `track_started` for
+  started: bool,
   /// The app's, where tracks are found by name. Until the system spawns, it's an empty one.
   resources: Arc<Resources>,
   spawned: bool,
@@ -53,6 +62,8 @@ impl MusicSystem {
       playing: None,
       paused: false,
       changed: false,
+      track_started: None,
+      started: false,
       resources: Arc::default(),
       spawned: false,
     }
@@ -62,6 +73,15 @@ impl MusicSystem {
   /// [`Track`] file is used instead when it starts.
   pub fn fade(mut self, fade: Duration) -> Self {
     self.fade = fade;
+    self
+  }
+
+  /// A scene to play each time a track starts, such as a band naming it along the bottom of the score. It's sent the
+  /// track's `title` (its file name without one), `artist` (empty when its track file doesn't say), and `credit`, the
+  /// two on one line (`INZO - Wonder`, or the title alone). A track starts when it takes over from another or from
+  /// silence, not when it's paused and picks up again.
+  pub fn track_started_scene(mut self, scene: PlayableScene<Completes>) -> Self {
+    self.track_started = Some(ScenePlayer::new(scene));
     self
   }
 
@@ -129,6 +149,7 @@ impl MusicSystem {
           // while paused, it waits to be resumed below, and starts from its beginning
           sound.play_music(&track, self.fade);
           self.playing = Some(track);
+          self.started = true;
         }
         if self.paused {
           sound.resume_music();
@@ -169,7 +190,64 @@ impl MusicSystem {
       ctx.states.set(now_playing);
     }
   }
+
+  /// Plays the track started scene for the track that just started
+  fn show_started(&mut self, ctx: &SystemContext) {
+    let (Some(name), Some(player)) = (&self.playing, &mut self.track_started) else {
+      return;
+    };
+    for (variable, value) in credit_variables(name, &Track::of(name, &self.resources)) {
+      player.set_variable(variable, value, ctx);
+    }
+    player.restart(ctx);
+  }
 }
+
+/// What the track started scene is sent for the track `name`
+fn credit_variables(name: &str, track: &Track) -> Vec<(&'static str, Value)> {
+  let title = track.title.clone().unwrap_or_else(|| file_title(name));
+  let artist = track.artist.clone().unwrap_or_default();
+  let credit = match artist.is_empty() {
+    true => title.clone(),
+    false => format!("{artist} - {title}"),
+  };
+  vec![
+    ("title", Value::from(title.as_str())),
+    ("artist", Value::from(artist.as_str())),
+    ("credit", Value::from(credit.as_str())),
+  ]
+}
+
+/// `music/district.mp3` as `district`
+pub(crate) fn file_title(name: &str) -> String {
+  std::path::Path::new(name)
+    .file_stem()
+    .map(|stem| stem.to_string_lossy().into_owned())
+    .unwrap_or_else(|| name.to_string())
+}
+
+const TRACK_STARTED_SENDS: Sends = Sends {
+  variables: &[
+    SentVariable {
+      name: "title",
+      sent_as: VariableType::Text,
+      values: &[],
+      about: "The track's title, or its file name without one",
+    },
+    SentVariable {
+      name: "artist",
+      sent_as: VariableType::Text,
+      values: &[],
+      about: "Who made the track. Empty when its track file doesn't say.",
+    },
+    SentVariable {
+      name: "credit",
+      sent_as: VariableType::Text,
+      values: &[],
+      about: "The artist and title on one line, e.g. INZO - Wonder, or the title alone without an artist",
+    },
+  ],
+};
 
 impl Default for MusicSystem {
   fn default() -> Self {
@@ -189,6 +267,10 @@ impl System for MusicSystem {
   fn on_spawn(&mut self, ctx: &SystemContext) {
     self.resources = ctx.resources.clone();
     self.spawned = true;
+    if let Some(player) = &self.track_started {
+      TRACK_STARTED_SENDS
+        .log_mismatches("MusicSystem's track started scene", player.scene().scene());
+    }
     // asked for before the app's resources were known
     let requests = std::mem::take(&mut self.requests);
     self.requests = requests
@@ -202,6 +284,9 @@ impl System for MusicSystem {
     if std::mem::take(&mut self.changed) {
       self.play_highest(ctx);
       self.publish(ctx);
+      if std::mem::take(&mut self.started) {
+        self.show_started(ctx);
+      }
     }
   }
 
@@ -473,5 +558,60 @@ mod tests {
         paused: false,
       }))
     );
+  }
+  /// Whether the track started scene has been started, stopping it so the next start can be seen
+  fn take_started(fixture: &Fixture) -> bool {
+    let mut started = false;
+    with_music(fixture, |music, ctx| {
+      let player = music.track_started.as_mut().unwrap();
+      started = player.is_started();
+      player.stop(ctx);
+    });
+    started
+  }
+
+  #[test]
+  fn the_track_started_scene_plays_when_a_track_takes_over_and_not_when_one_picks_up_again() {
+    let (mut context, _rx) = context();
+    let scene = frontbox_scene::Scene::load(
+      "Scene(version: 2, timing: (duration: 1.0, cycle: Once), layers: [])",
+    )
+    .unwrap();
+    with_music(&context, |music, _| {
+      music.track_started = Some(ScenePlayer::new(PlayableScene::completing(scene).unwrap()));
+      music.request(REQUESTER, "music/base.mp3", MusicPriority::BASE);
+    });
+    tick(&mut context);
+    assert!(take_started(&context));
+
+    event(&context, SystemDeactivated::new(REQUESTER));
+    tick(&mut context);
+    event(&context, SystemReactivated::new(REQUESTER));
+    tick(&mut context);
+    assert!(!take_started(&context), "paused and resumed");
+
+    with_music(&context, |music, _| music.request(OTHER, "music/mode.mp3", MusicPriority::MODE));
+    tick(&mut context);
+    assert!(take_started(&context));
+    with_music(&context, |music, _| music.release(OTHER));
+    tick(&mut context);
+    assert!(take_started(&context), "the base music coming back");
+  }
+
+  #[test]
+  fn the_track_started_scene_is_sent_who_the_track_is_by() {
+    let (context, _rx) = context();
+    let resources = context.context.sys_ctx().resources.clone();
+    let sent = |name: &str| credit_variables(name, &Track::of(name, &resources));
+
+    let mode = sent("music/mode.mp3");
+    assert_eq!(mode[0], ("title", Value::from("District")));
+    assert_eq!(mode[1], ("artist", Value::from("Someone")));
+    assert_eq!(mode[2], ("credit", Value::from("Someone - District")));
+
+    let base = sent("music/base.mp3");
+    assert_eq!(base[0], ("title", Value::from("base")));
+    assert_eq!(base[1], ("artist", Value::from("")));
+    assert_eq!(base[2], ("credit", Value::from("base")));
   }
 }

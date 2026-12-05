@@ -23,7 +23,7 @@
 - Scene editor: objects. A library of scenes to place inside the open one, double-click to edit one in place, and a clip picker on each one placed.
 - Scene transitions (cut, cross-fade, wipe, push) between two playbacks. A `Scene` fill draws one scene inside another, so a transition is a scene with two of them.
 - Menu: ease left/right between sections (a scene transition, see above)
-- Proper BPM sync between music+scenes: a playback clock that follows music. A track's `bpm` and `first_beat` are in its `Track` file.
+- Proper BPM sync between music+scenes: a playback clock that follows music. A track's `bpm` and `first_beat` are in its `Track` file. Jukebox updated to have tempo-matched scenes
 - Revisit if `Synchronize` event still makes sense or not 
 - Console: a clip's sounds follow their volume while they play. A `ClipSound` has one volume, read at its start, and the editor plays it on the machine with `PlaySound`, so a fade is only heard in the machine preview. The clip could carry each sound's volume at each of its frames.
 - Sound: a scene sound's volume changes once a tick, eased over it, so a fast modulator sounds stepped. Keyframes and modulators could be scheduled on the audio clock instead (with "a tick ahead" below).
@@ -36,7 +36,6 @@
 - Scenes support firing coils and moving motors/servos
 - Menu: fire a coil from its settings' edit screen
 - FAST has a built in "show" feature. Would it be possible to enable a simpler subset of Scenes to work with this?
-- With track names known from jukebox, could we scroll them on the display whenever it changes (probably game specific)
 - Menu: show the `MenuSection` tree in other places. The console's config view can list the whole tree at once, and an alphanumeric display needs its own drawing system reading the `OperatorMenu` state, as `DmdOperatorMenuScreenSystem` does.
 - DMD: snap eased positions to whole pixels (`Transform::Snap(step)` or a display setting); the menu selection slide shimmers.
 - DMD: anchoring or scaling so a single scene works on displays of different resolutions
