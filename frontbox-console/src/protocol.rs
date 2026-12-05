@@ -718,3 +718,12 @@ pub struct PaletteInfo {
   /// Why its file couldn't be read
   pub error: Option<String>,
 }
+
+/// A file in the content folder to move to another name, into another folder or renamed where it is, by its kind in the
+/// Resources tab's listing
+#[derive(serde::Deserialize, TS)]
+pub struct MoveRequest {
+  pub kind: String,
+  pub from: String,
+  pub to: String,
+}

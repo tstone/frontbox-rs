@@ -116,6 +116,17 @@ pub fn delete_credit(font: &str, resources: &Resources) -> Result<(), ResourceEr
   }
 }
 
+/// Moves the credit of the font `from` along with it to `to`. A font without one is fine.
+pub fn rename_credit(from: &str, to: &str, resources: &Resources) -> Result<(), ResourceError> {
+  let (Some(from), Some(to)) = (file_name(from), file_name(to)) else {
+    return Ok(());
+  };
+  match resources.rename::<FontCredits>(&from, &to) {
+    Err(ResourceError::Missing { .. }) => Ok(()),
+    moved => moved,
+  }
+}
+
 /// The `.credit` files beside fonts. Only ever named through the font.
 struct FontCredits;
 

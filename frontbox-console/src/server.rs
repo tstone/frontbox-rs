@@ -24,13 +24,15 @@ use crate::macro_player::PlayerInput;
 use crate::macros::{Macro, Macros};
 use crate::protocol::{
   ClientMessage, FontInfo, GeneratorHandleInfo, GeneratorSettingInfo, ImageGeneratorInfo,
-  ImageInfo, MacroInfo, PaletteInfo, PaletteList, ResourceEntry, ResourceListing, SceneSource,
+  ImageInfo, MacroInfo, MoveRequest, PaletteInfo, PaletteList, ResourceEntry, ResourceListing, SceneSource,
   ShapeGeneratorInfo,
 };
 use crate::scene_render::scene_file;
 
 /// The largest image a client can add
 const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
+/// The largest sound or music track that can be added: room for ten minutes of an uncompressed WAV
+const MAX_AUDIO_BYTES: usize = 256 * 1024 * 1024;
 
 /// The built SolidJS app
 #[derive(RustEmbed)]
@@ -77,8 +79,11 @@ pub(crate) async fn serve(hub: ConsoleHub, addr: SocketAddr) {
     .route("/content/resources", get(content_resources))
     .route(
       "/content/files/{kind}/{*name}",
-      axum::routing::delete(delete_content_file),
+      axum::routing::delete(delete_content_file)
+        .put(add_content_file)
+        .layer(DefaultBodyLimit::max(MAX_AUDIO_BYTES)),
     )
+    .route("/content/moves", axum::routing::post(move_content_file))
     .route("/content/music/{*name}", get(content_music))
     .route(
       "/content/tracks/{*name}",
@@ -490,6 +495,65 @@ fn bundle() -> &'static Resources {
     frontbox_display::add_bundle(&mut bundle);
     bundle
   })
+}
+
+/// Adds a sound or music track to the content folder, by the name it's to have there. One by that name is never
+/// replaced. A track isn't analyzed here, which takes a while, so the client asks for that once it's added. The reply to
+/// a failure is text for showing to whoever is adding it.
+async fn add_content_file(
+  Path((kind, name)): Path<(String, String)>,
+  State(hub): State<ConsoleHub>,
+  bytes: Bytes,
+) -> Response {
+  let resources = hub.resources();
+  let add: fn(&Resources, &str, &[u8]) -> Result<(), ResourceError> = match kind.as_str() {
+    "sounds" if !is_music(&name) => |resources, name, bytes| resources.create::<Sounds>(name, bytes),
+    "music" => |resources, name, bytes| resources.create::<Music>(name, bytes),
+    _ => return StatusCode::NOT_FOUND.into_response(),
+  };
+  match tokio::task::spawn_blocking(move || add(&resources, &name, &bytes)).await {
+    Ok(Ok(())) => StatusCode::CREATED.into_response(),
+    Ok(Err(err)) => resources_failure(err),
+    Err(err) => {
+      log::error!(target: "frontbox::console", "Adding a file stopped: {err}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
+/// Moves a file in the content folder to another name, into another folder or renamed where it is, of a kind in the
+/// Resources tab's listing: a scene, image, font (with its credit), sound, or music track (with its settings and
+/// analysis). It keeps its extension, as that says what's in it, and a sound stays out of the music folder and a track
+/// in it. The reply to a failure is text for showing to whoever is moving it.
+async fn move_content_file(State(hub): State<ConsoleHub>, Json(request): Json<MoveRequest>) -> Response {
+  let MoveRequest { kind, from, to } = request;
+  let extension = |name: &str| name.rsplit_once('.').map(|(_, extension)| extension.to_lowercase());
+  if extension(&from) != extension(&to) {
+    return (StatusCode::UNPROCESSABLE_ENTITY, "It has to keep its extension, which says what's in it").into_response();
+  }
+  let rename: fn(&Resources, &str, &str) -> Result<(), ResourceError> = match kind.as_str() {
+    "scenes" => |resources, from, to| resources.rename::<Scenes>(from, to),
+    "images" => |resources, from, to| resources.rename::<Images>(from, to),
+    "fonts" => |resources, from, to| {
+      resources.rename::<Fonts>(from, to)?;
+      font_credits::rename_credit(from, to, resources)
+    },
+    "sounds" if is_music(&to) => {
+      return (StatusCode::UNPROCESSABLE_ENTITY, "A sound in the music folder would be a music track; add it as music instead").into_response();
+    }
+    "sounds" if !is_music(&from) => |resources, from, to| resources.rename::<Sounds>(from, to),
+    "music" => |resources, from, to| Music::rename(from, to, resources),
+    _ => return StatusCode::NOT_FOUND.into_response(),
+  };
+  let resources = hub.resources();
+  match tokio::task::spawn_blocking(move || rename(&resources, &from, &to)).await {
+    Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+    Ok(Err(err)) => resources_failure(err),
+    Err(err) => {
+      log::error!(target: "frontbox::console", "Moving a file stopped: {err}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
 }
 
 /// Deletes a file from the content folder, of a kind in the Resources tab's listing: an image, font, sound, music track

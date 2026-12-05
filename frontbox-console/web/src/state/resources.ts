@@ -131,3 +131,19 @@ function fromDecibels(kept: number): number {
   if (kept === 0) return 0
   return 10 ** ((((kept - 1) / 65534) * DECIBEL_FLOOR - DECIBEL_FLOOR) / 20)
 }
+
+/** Adds a sound or music track to the content folder as `name`. Throws what to show if it can't, such as the name being taken. */
+export async function addResourceFile(kind: 'sounds' | 'music', name: string, file: Blob): Promise<void> {
+  const response = await fetch(`/content/files/${kind}/${encodePath(name)}`, { method: 'PUT', body: file })
+  if (!response.ok) throw new Error((await response.text()) || `${name} couldn't be added`)
+}
+
+/**
+ * Moves a file in the content folder to `to`, into another folder or renamed where it is, making any folder it needs.
+ * A track takes its settings and analysis with it. Throws what to show if it can't, such as the name being taken.
+ */
+export async function moveResourceFile(kind: 'scenes' | 'images' | 'fonts' | 'sounds' | 'music', from: string, to: string): Promise<void> {
+  const headers = { 'Content-Type': 'application/json' }
+  const response = await fetch('/content/moves', { method: 'POST', headers, body: JSON.stringify({ kind, from, to }) })
+  if (!response.ok) throw new Error((await response.text()) || `${from} couldn't be moved`)
+}

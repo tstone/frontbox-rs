@@ -229,6 +229,30 @@ impl Music {
     Ok(Arc::new(analysis))
   }
 
+  /// Moves the music track named `from` to the name `to`, into another folder or renamed where it is, with the files
+  /// beside it: its settings and its analysis. The analysis is of the track's contents, not its name, so it stays
+  /// current.
+  pub fn rename(from: &str, to: &str, resources: &Resources) -> Result<(), ResourceError> {
+    resources.rename::<Self>(from, to)?;
+    let beside_both = |extension| Some((beside(from, extension)?, beside(to, extension)?));
+    if let Some((from, to)) = beside_both("track") {
+      Self::rename_beside::<Tracks>(&from, &to, resources);
+    }
+    if let Some((from, to)) = beside_both("analysis") {
+      Self::rename_beside::<Analyses>(&from, &to, resources);
+    }
+    Ok(())
+  }
+
+  /// Moves a file kept beside a track along with it. One that isn't there is fine; one that can't be moved is logged,
+  /// as the track itself has moved.
+  fn rename_beside<R: Resource>(from: &str, to: &str, resources: &Resources) {
+    match resources.rename::<R>(from, to) {
+      Ok(()) | Err(ResourceError::Missing { .. }) => {}
+      Err(error) => log::warn!(target: "frontbox::sound", "🎵 Leaving '{from}' where it was: {error}"),
+    }
+  }
+
   /// Deletes the music track named `music` from the content folder, with the files beside it: its settings and its
   /// analysis
   pub fn delete(music: &str, resources: &Resources) -> Result<(), ResourceError> {
@@ -383,6 +407,21 @@ mod tests {
     let (_, current) = Music::analysis("music/a.wav", &resources).unwrap().unwrap();
     assert!(!current, "the track's been replaced since");
     assert!(Music::current_analysis("music/a.wav", &tone_wav(6000), &resources).is_none());
+
+    // moved, it takes its settings and analysis with it, which is still of it
+    std::fs::write(folder.join("music/a.wav"), tone_wav(4000)).unwrap();
+    Music::analyze("music/a.wav", &resources).unwrap();
+    let looped = Track {
+      loop_start: Some(0.1),
+      ..Default::default()
+    };
+    looped.write_for("music/a.wav", &resources).unwrap();
+    Music::rename("music/a.wav", "music/set/b.wav", &resources).unwrap();
+    assert!(folder.join("music/set/b.analysis").is_file() && folder.join("music/set/b.track").is_file());
+    assert!(!folder.join("music/a.analysis").exists() && !folder.join("music/a.track").exists());
+    assert_eq!(*Track::of("music/set/b.wav", &resources), looped);
+    let (_, current) = Music::analysis("music/set/b.wav", &resources).unwrap().unwrap();
+    assert!(current);
 
     std::fs::write(folder.join("music/b.wav"), b"not a sound").unwrap();
     assert!(matches!(

@@ -871,3 +871,29 @@ a.resource-button {
     animation-duration: 2.4s;
   }
 }
+
+/* adding sounds or music: the files, the folder they go in, and how it's going */
+.resource-add {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.resource-add select,
+.resource-add input[type='text'] {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.resource-add footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}
+
+.resource-working {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-right: auto;
+}

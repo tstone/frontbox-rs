@@ -258,6 +258,34 @@ impl Resources {
     })
   }
 
+  /// Moves a file in the content folder to another name, with any folders the new name needs: into another folder, or
+  /// renamed where it is. One by the new name is never replaced, since something may be using it. The folders it was in
+  /// are left, even if empty.
+  pub fn rename<R: Resource>(&self, from: &str, to: &str) -> Result<(), ResourceError> {
+    let (source, target) = (self.path::<R>(from)?, self.path::<R>(to)?);
+    if !source.is_file() {
+      return Err(ResourceError::Missing {
+        resource: R::NAME,
+        name: from.into(),
+      });
+    }
+    if target.exists() {
+      return Err(ResourceError::Taken {
+        resource: R::NAME,
+        name: to.into(),
+      });
+    }
+    let moved = target
+      .parent()
+      .map_or(Ok(()), fs::create_dir_all)
+      .and_then(|()| fs::rename(&source, &target));
+    moved.map_err(|error| ResourceError::Write {
+      resource: R::NAME,
+      name: to.into(),
+      error,
+    })
+  }
+
   fn added_items<R: Resource>(&self) -> Option<&BTreeMap<String, R::Item>> {
     let added = self.added.get(&TypeId::of::<R>())?;
     Some(
@@ -973,6 +1001,29 @@ mod tests {
     resources.save::<Notes>("a.txt", b"new").unwrap();
     assert_eq!(*resources.get::<Notes>("a.txt").unwrap(), "new");
     assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 1);
+  }
+
+  #[test]
+  fn a_file_moves_into_a_folder_it_makes_and_never_over_another() {
+    let folder = Folder::new();
+    folder.write("docs/a.txt", b"a");
+    folder.write("docs/b.txt", b"b");
+    let resources = Resources::new(&folder.0);
+
+    resources.rename::<Notes>("docs/a.txt", "docs/new/c.txt").unwrap();
+    assert_eq!(resources.names::<Notes>(), ["docs/b.txt", "docs/new/c.txt"]);
+    assert!(matches!(
+      resources.rename::<Notes>("docs/b.txt", "docs/new/c.txt"),
+      Err(ResourceError::Taken { .. })
+    ));
+    assert!(matches!(
+      resources.rename::<Notes>("docs/gone.txt", "docs/d.txt"),
+      Err(ResourceError::Missing { .. })
+    ));
+    assert!(matches!(
+      resources.rename::<Notes>("docs/b.txt", "docs/b.png"),
+      Err(ResourceError::BadName { .. })
+    ));
   }
 
   #[test]

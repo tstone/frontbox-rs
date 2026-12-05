@@ -6,12 +6,14 @@ import { refreshContentFonts } from '../../state/contentFonts'
 import { refreshContentImages } from '../../state/contentImages'
 import { addContentScene, deleteContentScene, readContentScene, refreshContentScenes } from '../../state/contentScenes'
 import { refreshContentSounds } from '../../state/contentSounds'
-import { deleteResourceFile, refreshResources, resources, resourcesFailed } from '../../state/resources'
+import { deleteResourceFile, moveResourceFile, refreshResources, resources, resourcesFailed } from '../../state/resources'
 import ConfirmDialog from '../scenes/ConfirmDialog'
 import SceneEditor from '../scenes/SceneEditor'
 import SceneNameDialog, { SceneNameButton } from '../scenes/SceneNameDialog'
 import '../scenes/ScenesTab.css'
-import { isFileKind, itemsOf, KINDS, kindInfo, sourceTag, sourceTitle, type Item, type Kind } from './kinds'
+import AddFilesDialog from './AddFilesDialog'
+import { isFile, isFileKind, itemsOf, KINDS, kindInfo, sourceTag, sourceTitle, type Item, type Kind } from './kinds'
+import MoveDialog from './MoveDialog'
 import PalettePanel from './PalettePanel'
 import ResourcePreview, { AddFontButton } from './ResourcePreview'
 import './ResourcesTab.css'
@@ -184,6 +186,9 @@ type OpenScene = { name: string; source: string }
 function ResourceList(props: { onOpen: (scene: OpenScene) => void }) {
   const [renaming, setRenaming] = createSignal<string | null>(null)
   const [deleting, setDeleting] = createSignal<{ kind: Kind; name: string } | null>(null)
+  // a file being moved or renamed, other than a scene, which has a dialog of its own
+  const [moving, setMoving] = createSignal<string | null>(null)
+  const [adding, setAdding] = createSignal(false)
 
   const about = () => kindInfo(kind())
   const items = createMemo(() => itemsOf(resources(), kind()))
@@ -271,6 +276,22 @@ function ResourceList(props: { onOpen: (scene: OpenScene) => void }) {
     await Promise.all([refreshResources(), REFRESH[target.kind]?.()])
   }
 
+  /** Moves the file being moved, and shows it where it went */
+  const move = async (to: string) => {
+    const from = moving()
+    const each = kind()
+    if (from === null || !isFileKind(each)) return
+    try {
+      await moveResourceFile(each, from, to)
+      choose(to)
+    } finally {
+      await Promise.all([refreshResources(), REFRESH[each]?.()])
+    }
+  }
+
+  /** The folders already holding files of the kind shown, for adding more to */
+  const fileFolders = () => [...new Set(items().filter(isFile).flatMap(({ name }) => (name.includes('/') ? [name.slice(0, name.lastIndexOf('/'))] : [])))]
+
   const added = async (name: string) => {
     await Promise.all([refreshResources(), REFRESH[kind()]?.()])
     choose(name)
@@ -285,6 +306,13 @@ function ResourceList(props: { onOpen: (scene: OpenScene) => void }) {
   const create = () => {
     if (kind() === 'scenes') return <NewScene onAdded={props.onOpen} />
     if (kind() === 'fonts') return <AddFontButton onAdded={added} />
+    if (kind() === 'sounds' || kind() === 'music') {
+      return (
+        <button type="button" class="resource-button" aria-haspopup="dialog" onClick={() => setAdding(true)}>
+          <icons.Plus aria-hidden="true" /> {kind() === 'music' ? 'Add music' : 'Add sounds'}
+        </button>
+      )
+    }
     return undefined
   }
 
@@ -417,7 +445,7 @@ function ResourceList(props: { onOpen: (scene: OpenScene) => void }) {
                       item={item}
                       create={create()}
                       onEdit={kind() === 'scenes' ? () => openScene(item.name) : undefined}
-                      onRename={kind() === 'scenes' ? () => setRenaming(item.name) : undefined}
+                      onRename={kind() === 'scenes' ? () => setRenaming(item.name) : isFileKind(kind()) ? () => setMoving(item.name) : undefined}
                       onDelete={() => setDeleting({ kind: kind(), name: item.name })}
                     />
                   )}
@@ -429,6 +457,19 @@ function ResourceList(props: { onOpen: (scene: OpenScene) => void }) {
           <PalettePanel />
         </Show>
       </div>
+      <MoveDialog name={moving()} along={kind() === 'music' ? 'settings and analysis' : kind() === 'fonts' ? 'credit' : undefined} onClose={() => setMoving(null)} onMove={move} />
+      <Show when={kind() === 'sounds' || kind() === 'music'}>
+        <AddFilesDialog
+          kind={kind() as 'sounds' | 'music'}
+          folders={fileFolders()}
+          open={adding()}
+          onClose={() => setAdding(false)}
+          onAdded={async (names) => {
+            await Promise.all([refreshResources(), REFRESH[kind()]?.()])
+            choose(names[names.length - 1])
+          }}
+        />
+      </Show>
       <SceneNameDialog open={renaming() !== null} title="Rename scene" action="Rename" acting="Renaming…" name={renaming() ?? ''} onClose={() => setRenaming(null)} onName={rename} />
       <ConfirmDialog
         open={deleting() !== null}

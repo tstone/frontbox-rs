@@ -17,7 +17,7 @@
 - Config overrides that last for the duration of a game (e.g. tournament mode)
 - Revisit SwitchCombo system. Holding a button should be a thing, and why is there 'quit_game_combo"
 - Console, Resources tab (a first draft is in; `tabs/resources`, `/content/resources`). What's left:
-  - Built in: copy one to a name of your own to change it. Rename for more than scenes; add images, fonts, sounds, and music as images can be added.
+  - Built in: copy one to a name of your own to change it. Add images and font files from the tab, as sounds and music are (images are only added from a scene's image layer, fonts only from the gallery).
   - Track editor: hearing a loop's crossfade needs the machine to play a track from a time, as `SoundPreviewRequested` plays a sound. "Hear the loop" plays in the browser with no gap.
   - The console now depends on `frontbox-sound` to name `Music`. Resources describing themselves (name, folder, extensions, how to preview) would let it list whatever an app has, and replace each kind's own endpoints in `server.rs`.
 - Scene clips, for a character or object that animates on its own. A clip is a named range of a scene's timeline with its own cycle (loop or once) and an optional next clip. A scene drawn inside another (a `Scene` fill) has its clip chosen by one of the outer scene's variables, and the clip's clock starts when it's chosen; that start time is playback state, kept in `Playback`. A character is then a scene with clips (`idle`, `walk`, `cheer`), and the game sets one variable.
@@ -26,7 +26,6 @@
 - Scene transitions (cut, cross-fade, wipe, push) between two playbacks. A `Scene` fill draws one scene inside another, so a transition is a scene with two of them.
 - Menu: ease left/right between sections (a scene transition, see above)
 - Music sync, after beats (`MusicClock`, a modulator's `beats`, `configs::SOUND_DELAY`):
-  - Resource panel file tools: upload (analyzed as it's added), move, new folder.
   - Jukebox scenes that keep time with the music.
   - A repeating scene with a tempo locked to the beats: its cycle position taken from the `MusicClock`'s beat count, so its first bar lands on a downbeat however late it started. A toggle on repeating scenes only; one that plays once (a hit's flash) starts straight away.
   - "Show on machine" doesn't have the preview track: the machine's own preview keeps beats at 120 BPM and envelopes on the music at the low end, where the console's follows the track. `ShowOnMachine` could carry `PreviewMusic` as the renders do.

@@ -19,6 +19,7 @@ import type { Scene } from '../../types/generated/Scene'
 import type { Track } from '../../types/generated/Track'
 import { deletable, type Item, type Kind } from './kinds'
 import TrackWaveform from './TrackWaveform'
+import { likelyBpm, round, roundBpm } from '../../lib/tempo'
 
 /** Every letter, digit, and common mark, in lines short enough to fit the preview at its size */
 const FONT_SAMPLE = ['ABCDEFGHIJKLM', 'NOPQRSTUVWXYZ', 'abcdefghijklm', 'nopqrstuvwxyz', '0123456789', '!?.,:;+-*/%()']
@@ -96,7 +97,7 @@ export default function ResourcePreview(props: {
           </Switch>
           <Show when={props.onRename && deletable(props.kind, props.item) && !props.item.replaced}>
             <button type="button" class="resource-button" onClick={() => props.onRename?.()}>
-              <icons.PenLine aria-hidden="true" /> Rename
+              <icons.PenLine aria-hidden="true" /> Rename or move
             </button>
           </Show>
           <Show when={deletable(props.kind, props.item)}>
@@ -944,20 +945,6 @@ function bpmSearch(name: string, track: Track): string {
   return `https://www.google.com/search?q=${encodeURIComponent(query)}`
 }
 
-/** A time from the player, to the millisecond */
-const round = (seconds: number) => Math.round(seconds * 1000) / 1000
-
-/** A detected tempo, to a hundredth of a beat a minute: finer than that drifts less than a millisecond a minute */
-const roundBpm = (bpm: number) => Math.round(bpm * 100) / 100
-
-/** How close a detected tempo is to a whole number for it to most likely be that one, in beats a minute */
-const WHOLE_BPM_WITHIN = 0.25
-
-/**
- * The tempo a detected one most likely is: the whole number it's close to, as a track made in a DAW is at one, or else
- * as detected, as a played one can be anywhere
- */
-const likelyBpm = (bpm: number) => (Math.abs(bpm - Math.round(bpm)) <= WHOLE_BPM_WITHIN ? Math.round(bpm) : roundBpm(bpm))
 
 /** How sure a detected tempo is, below which it's worth checking by ear first, as frontbox-gfx's `DetectedTempo` has it */
 const UNSURE = 0.3
