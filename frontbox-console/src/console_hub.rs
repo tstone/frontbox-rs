@@ -1,7 +1,8 @@
 use axum::body::Bytes;
 use axum::extract::ws::{Message, Utf8Bytes};
 use frontbox_core::prelude::app_tracer::{
-  ConfigView, DriverState, MusicAuditionRequested, SoundPreviewRequested, StepEnding, TraceEvent, TracerControlEvent,
+  ConfigView, DriverState, HandledWork, MusicAuditionRequested, SoundPreviewRequested, StepEnding,
+  Trace, TraceEvent, TracerControlEvent,
 };
 use frontbox_core::prelude::{
   AppPlane, ConfigDomainValue, DEFAULT_LIGHT_RADIUS, Hardware, Resources, Rgb, RoutineCompleted,
@@ -24,6 +25,8 @@ use crate::protocol::*;
 use crate::scene_render::{ResolvedPreviewTrack, PreviewMachine, render_clip, render_scene, shown_scene, with_assets};
 
 const LOG_CAPACITY: usize = 2500;
+/// Records of work the run loop handled, kept apart from the log. Ticks alone add one for each tick.
+const HANDLED_WORK_CAPACITY: usize = 5000;
 const RECENT_EVENTS_PER_SYSTEM: usize = 10;
 /// Mirrored in `web/src/state/console.ts`
 const RECENT_STATUSES_PER_SYSTEM: usize = 10;
@@ -61,6 +64,7 @@ impl ConsoleHub {
         },
         started: Instant::now(),
         next_seq: 0,
+        handled_work: VecDeque::new(),
         plane_images: Vec::new(),
         light_radius: DEFAULT_LIGHT_RADIUS,
         resources: Arc::default(),
@@ -601,7 +605,23 @@ impl ConsoleHub {
     }
   }
 
-  pub fn ingest(&self, event: TraceEvent) {
+  /// Keep the record of work the app's run loop handled, in its own ring: it isn't logged or sent to clients, as every
+  /// tick has one
+  pub fn record_work(&self, work: HandledWork) {
+    let mut state = self.state.lock().unwrap();
+    if state.handled_work.len() >= HANDLED_WORK_CAPACITY {
+      state.handled_work.pop_front();
+    }
+    state.handled_work.push_back(work);
+  }
+
+  pub fn ingest(&self, trace: impl Into<Trace>) {
+    let Trace {
+      work,
+      system,
+      loop_us,
+      event,
+    } = trace.into();
     if is_redundant(&event) {
       return;
     }
@@ -660,6 +680,9 @@ impl ConsoleHub {
       // the end of a game is still tagged with the game it ended
       game: state.snapshot.game.clone(),
       event,
+      work,
+      system,
+      loop_us,
     };
     state.next_seq += 1;
 
@@ -708,17 +731,19 @@ impl ConsoleHub {
   /// Everything the console has, as pretty JSON to look over away from the machine. Serialized off the lock, as it
   /// can be a few megabytes.
   pub fn export(&self) -> Option<String> {
-    let (snapshot, console_ms) = {
+    let (snapshot, console_ms, handled_work) = {
       let state = self.state.lock().unwrap();
       (
         state.snapshot.clone(),
         state.started.elapsed().as_millis() as u64,
+        state.handled_work.clone(),
       )
     };
     let export = Export {
       exported_at: humantime::format_rfc3339_seconds(std::time::SystemTime::now()).to_string(),
       console_ms,
       snapshot,
+      handled_work,
     };
     match serde_json::to_string_pretty(&export) {
       Ok(json) => Some(json),
@@ -1121,6 +1146,8 @@ struct Export {
   /// The console's time then, in milliseconds since it started, to compare with the `at_ms` times in it
   console_ms: u64,
   snapshot: Snapshot,
+  /// The latest records of work the run loop handled, oldest first, which aren't in the snapshot's log
+  handled_work: VecDeque<HandledWork>,
 }
 
 /// What a client gets when it first connects
@@ -1135,6 +1162,8 @@ struct HubState {
   snapshot: Snapshot,
   started: Instant,
   next_seq: u64,
+  /// The latest records of work the run loop handled, oldest first (`ConsoleHub::record_work`)
+  handled_work: VecDeque<HandledWork>,
   light_radius: f32,
   resources: Arc<Resources>,
   /// Image files for `snapshot.planes`, by the same index
@@ -1200,6 +1229,53 @@ mod tests {
       ConfigDomainValue::Int(4)
     );
     assert!(state.snapshot.log.is_empty());
+  }
+
+  #[test]
+  fn a_trace_keeps_the_work_and_system_it_came_from() {
+    let hub = ConsoleHub::new();
+    hub.ingest(Trace {
+      work: Some(7),
+      system: Some(3),
+      loop_us: 1200,
+      event: spawned(3, None),
+    });
+
+    let state = hub.state.lock().unwrap();
+    let record = state.snapshot.log.back().unwrap();
+    assert_eq!(
+      (record.work, record.system, record.loop_us),
+      (Some(7), Some(3), 1200)
+    );
+  }
+
+  #[test]
+  fn handled_work_is_kept_apart_from_the_log_and_bounded() {
+    let hub = ConsoleHub::new();
+    let work = |id| HandledWork {
+      id,
+      cause: None,
+      by: None,
+      scheduled_by: None,
+      label: "Tick",
+      type_name: None,
+      loop_us: 0,
+      duration_us: 0,
+      queue_depth: 0,
+      skipped: Vec::new(),
+    };
+    for id in 0..HANDLED_WORK_CAPACITY as u64 + 5 {
+      hub.record_work(work(id));
+    }
+
+    let state = hub.state.lock().unwrap();
+    assert!(state.snapshot.log.is_empty());
+    assert_eq!(state.handled_work.len(), HANDLED_WORK_CAPACITY);
+    assert_eq!(
+      state.handled_work.front().unwrap().id,
+      5,
+      "the oldest go first"
+    );
   }
 
   #[test]

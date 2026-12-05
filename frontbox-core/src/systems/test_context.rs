@@ -2,6 +2,8 @@ use std::any::TypeId;
 
 use tokio::sync::mpsc;
 
+use crate::app::app_sender::{AppSender, QueuedMessage};
+
 use crate::prelude::app_message::AppMessage;
 use crate::prelude::app_tracer::TraceEvent;
 use crate::prelude::*;
@@ -10,8 +12,8 @@ use crate::systems::state::set_state;
 pub struct TestContext {
   pub base: AppState,
   pub groups: Groups,
-  tx: mpsc::UnboundedSender<AppMessage>,
-  rx: mpsc::UnboundedReceiver<AppMessage>,
+  tx: AppSender,
+  rx: mpsc::UnboundedReceiver<QueuedMessage>,
 }
 
 impl TestContext {
@@ -54,18 +56,24 @@ impl TestContext {
   }
 
   pub fn svc_ctx(&self) -> ServiceContext<'_> {
-    ServiceContext::new(&self.base, &self.groups, &self.tx)
+    ServiceContext::new(&self.base, &self.groups, self.tx.during(None))
   }
 
   pub fn sys_ctx(&self) -> SystemContext<'_> {
-    SystemContext::new(&self.base, SystemHandle::default(), &self.groups, &self.tx)
+    SystemContext::new(
+      &self.base,
+      SystemHandle::default(),
+      &self.groups,
+      self.tx.during(None),
+    )
   }
 
-  fn app_messages(&mut self) -> Vec<AppMessage> {
+  /// Every message queued since the last call
+  pub(crate) fn app_messages(&mut self) -> Vec<AppMessage> {
     // Non-blocking so that asserting "nothing was emitted" doesn't hang on an empty channel
     let mut messages = Vec::new();
     while let Ok(msg) = self.rx.try_recv() {
-      messages.push(msg);
+      messages.push(msg.message);
     }
     messages
   }
@@ -139,7 +147,7 @@ impl TestContext {
 
 impl Default for TestContext {
   fn default() -> Self {
-    let (tx, rx) = mpsc::unbounded_channel();
+    let (tx, rx) = AppSender::channel();
     let mut groups = Groups::new();
     groups.insert(ROOT_GROUP, SystemGroup::new());
 

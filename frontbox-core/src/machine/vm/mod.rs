@@ -5,15 +5,15 @@ mod virtual_hardware;
 
 use tokio::sync::mpsc;
 
+use crate::app::app_sender::AppSender;
 use crate::machine::*;
-use crate::prelude::app_message::AppMessage;
 use crate::prelude::*;
 
 pub use virtual_hardware::*;
 
 pub struct VirtualMachine {
   hardware: VirtualHardware,
-  app_sender: mpsc::UnboundedSender<AppMessage>,
+  app_sender: AppSender,
   machine_sender: mpsc::UnboundedSender<MachineMessage>,
   machine_receiver: mpsc::UnboundedReceiver<MachineMessage>,
 }
@@ -30,10 +30,7 @@ impl VirtualMachine {
 impl MachineBoot for VirtualMachine {
   type Machine = VirtualMachine;
 
-  async fn boot(
-    boot_config: BootConfig,
-    app_sender: mpsc::UnboundedSender<AppMessage>,
-  ) -> (Self::Machine, Hardware) {
+  async fn boot(boot_config: BootConfig, app_sender: AppSender) -> (Self::Machine, Hardware) {
     let (machine_sender, machine_receiver) = mpsc::unbounded_channel::<MachineMessage>();
     let virtual_hardware = VirtualHardware::new(&boot_config.io_network);
     let hardware = read_hardware(boot_config, &virtual_hardware);

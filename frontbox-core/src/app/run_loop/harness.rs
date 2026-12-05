@@ -8,7 +8,7 @@ use super::*;
 
 pub(crate) struct Harness {
   run_loop: RunLoop,
-  rx: mpsc::UnboundedReceiver<AppMessage>,
+  rx: mpsc::UnboundedReceiver<QueuedMessage>,
 }
 
 impl std::ops::Deref for Harness {
@@ -33,12 +33,12 @@ impl Harness {
 
   /// A harness whose traces are sent to the returned receiver, as an attached tracer gets them
   #[cfg(test)]
-  pub(crate) fn tracing() -> (Self, mpsc::UnboundedReceiver<TraceEvent>) {
+  pub(crate) fn tracing() -> (Self, TracerReceiver) {
     let (tx, rx) = mpsc::unbounded_channel();
     let mut harness = Self::new();
     harness.run_loop.tracers = TracerSenders::new(vec![tx]);
     harness.run_loop.base.traced = true;
-    (harness, rx)
+    (harness, TracerReceiver(rx))
   }
 
   /// A harness over the given app state, e.g. one with switches
@@ -48,7 +48,7 @@ impl Harness {
       base,
       Routines::new(Default::default()),
       0,
-      mpsc::unbounded_channel(),
+      AppSender::channel(),
     )
   }
 
@@ -58,10 +58,7 @@ impl Harness {
     mut base: AppState,
     routines: Routines,
     machine_system_id: u64,
-    channel: (
-      mpsc::UnboundedSender<AppMessage>,
-      mpsc::UnboundedReceiver<AppMessage>,
-    ),
+    channel: (AppSender, mpsc::UnboundedReceiver<QueuedMessage>),
   ) -> Self {
     let (tx, rx) = channel;
     // as in `App::run`, so config changes emit `ConfigChanged`
@@ -84,14 +81,33 @@ impl Harness {
   /// Handle every queued message, and whatever handling them queues, until nothing is left
   pub(crate) fn settle(&mut self) {
     for _ in 0..10_000 {
-      let Ok(message) = self.rx.try_recv() else {
+      let Ok(queued) = self.rx.try_recv() else {
         return;
       };
-      if self.run_loop.handle(message).is_break() {
+      if self.run_loop.handle(queued, self.rx.len()).is_break() {
         panic!("Settled a shutdown; test it by calling `handle` instead");
       }
     }
     panic!("The run loop never settled: handling messages keeps queueing more");
+  }
+
+  /// Handle the message now, ahead of anything queued, as one from outside the loop
+  #[cfg(test)]
+  pub(crate) fn handle(&mut self, message: AppMessage) -> ControlFlow<ShutdownScope> {
+    let queued = QueuedMessage {
+      id: next_work_id(),
+      cause: None,
+      by: None,
+      message,
+    };
+    self.run_loop.handle(queued, self.rx.len())
+  }
+
+  /// Handle a tracer's command now, as the loop does when one arrives
+  #[cfg(test)]
+  pub(crate) fn handle_tracer_control(&mut self, command: TracerControlEvent) {
+    let queue_depth = self.rx.len();
+    self.run_loop.handle_tracer_control(command, queue_depth);
   }
 
   /// Broadcast the event, as the machine or a system would, and settle
@@ -102,7 +118,8 @@ impl Harness {
 
   /// Tick, then settle
   pub(crate) fn tick_by(&mut self, delta: Duration) {
-    self.run_loop.tick(delta);
+    let queue_depth = self.rx.len();
+    self.run_loop.tick(delta, queue_depth);
     self.settle();
   }
 
@@ -166,7 +183,7 @@ impl Harness {
   /// A context over the loop's state, for calling into systems from outside the loop. What it sends is handled on the
   /// next settle.
   pub(crate) fn service_context(&self) -> ServiceContext<'_> {
-    ServiceContext::new(&self.base, &self.groups, &self.app_sender)
+    ServiceContext::new(&self.base, &self.groups, self.app_sender.during(None))
   }
 
   /// How often the loop ticks
@@ -176,5 +193,34 @@ impl Harness {
 
   pub(crate) fn is_running(&self, handle: SystemHandle) -> bool {
     self.groups.contains_system(handle)
+  }
+}
+
+/// What a tracer attached to a [`Harness`] was sent
+#[cfg(test)]
+pub(crate) struct TracerReceiver(mpsc::UnboundedReceiver<TracerMessage>);
+
+#[cfg(test)]
+impl TracerReceiver {
+  /// Everything sent since the last call, in order
+  pub(crate) fn messages(&mut self) -> Vec<TracerMessage> {
+    std::iter::from_fn(|| self.0.try_recv().ok()).collect()
+  }
+
+  /// The traces sent since the last call, leaving out the records of work handled
+  pub(crate) fn traces(&mut self) -> Vec<Trace> {
+    self
+      .messages()
+      .into_iter()
+      .filter_map(|message| match message {
+        TracerMessage::Trace(trace) => Some(trace),
+        TracerMessage::WorkHandled(_) => None,
+      })
+      .collect()
+  }
+
+  /// The trace events sent since the last call, without where they came from
+  pub(crate) fn events(&mut self) -> Vec<TraceEvent> {
+    self.traces().into_iter().map(|trace| trace.event).collect()
   }
 }

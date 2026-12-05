@@ -1,7 +1,7 @@
 use tokio::sync::mpsc;
 
+use crate::app::app_sender::AppSender;
 use crate::machine::*;
-use crate::prelude::app_message::AppMessage;
 use crate::prelude::*;
 
 pub trait MachineBoot {
@@ -10,7 +10,7 @@ pub trait MachineBoot {
   /// Handle all the hardware state initialization, port setup, handshakes, etc.
   fn boot(
     boot_config: BootConfig,
-    app: mpsc::UnboundedSender<AppMessage>,
+    app: AppSender,
   ) -> impl Future<Output = (Self::Machine, Hardware)>;
 }
 

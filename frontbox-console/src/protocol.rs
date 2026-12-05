@@ -130,6 +130,13 @@ pub struct TraceRecord {
   pub at_ms: u64,
   pub game: Option<GameState>,
   pub event: TraceEvent,
+  /// The id of the run loop's work it happened during, which names what caused that work in turn. `None` outside of
+  /// any, as at boot.
+  pub work: Option<u64>,
+  /// The system acting: the one the work was for, or that sent the trace itself
+  pub system: Option<u64>,
+  /// When the app sent it, in microseconds since its run loop started. Unlike `at_ms`, this is the app's own clock.
+  pub loop_us: u64,
 }
 
 #[derive(Clone, Default, serde::Serialize, TS)]
