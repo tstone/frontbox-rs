@@ -3,11 +3,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use frontbox_core::prelude::*;
+use frontbox_gfx::scene::SoundAnalysis;
 use frontbox_scene::PlaybackId;
 use kira::sound::static_sound::StaticSoundData;
 
 use crate::callout::CalloutRequest;
-use crate::{SoundKey, Track};
+use crate::{Music, SoundKey, Track};
 
 /// What [`SoundSystem`](crate::SoundSystem) sends the [`SoundManager`](super::SoundManager) to do
 pub(crate) enum SoundManagerMessage {
@@ -35,22 +36,27 @@ pub(crate) enum SoundManagerMessage {
   ResumeMusic,
 }
 
-/// A music track by its name in the app's resources, where it was found, and what its track file says about it
-#[derive(Debug, Clone)]
+/// A music track by its name in the app's resources, where it was found, and what its track file says about it, with
+/// the app's resources for finding its analysis
+#[derive(Clone)]
 pub(crate) struct MusicTrack {
   pub name: String,
   pub found: Found<Arc<[u8]>>,
   pub details: Arc<Track>,
+  pub resources: Arc<Resources>,
 }
 
 impl MusicTrack {
-  /// Reads and decodes it, which takes a while for a long track
-  pub fn load(&self) -> Result<StaticSoundData, String> {
-    let loaded = match &self.found {
-      Found::File(path) => StaticSoundData::from_file(path),
-      Found::Added(bytes) => StaticSoundData::from_cursor(Cursor::new(bytes.clone())),
+  /// Reads and decodes it, which takes a while for a long track, along with its analysis when it has one that's of it
+  /// as it is now
+  pub fn load(&self) -> Result<(StaticSoundData, Option<Arc<SoundAnalysis>>), String> {
+    let bytes: Arc<[u8]> = match &self.found {
+      Found::File(path) => std::fs::read(path).map_err(|error| error.to_string())?.into(),
+      Found::Added(bytes) => bytes.clone(),
     };
-    loaded.map_err(|error| format!("{error:?}"))
+    let analysis = Music::current_analysis(&self.name, &bytes, &self.resources);
+    let sound = StaticSoundData::from_cursor(Cursor::new(bytes)).map_err(|error| format!("{error:?}"))?;
+    Ok((sound, analysis))
   }
 }
 

@@ -183,6 +183,29 @@ impl Music {
     Ok(Some((analysis, current)))
   }
 
+  /// The analysis of the music track named `music`, whose contents are `bytes`, when it's of the track as it is now. One
+  /// that's out of date, or can't be read, is logged and left out, as following it would be following another track.
+  /// For whatever has read the track already, as what plays it has.
+  pub fn current_analysis(music: &str, bytes: &[u8], resources: &Resources) -> Option<Arc<SoundAnalysis>> {
+    let name = beside(music, "analysis")?;
+    let analysis = match resources.get::<Analyses>(&name) {
+      Ok(analysis) => analysis,
+      Err(ResourceError::Missing { .. } | ResourceError::NoFolder { .. }) => return None,
+      Err(error) => {
+        log::warn!(target: "frontbox::sound", "🎵 Leaving out the analysis of '{music}': {error}");
+        return None;
+      }
+    };
+    if !analysis.is_of(bytes) {
+      log::warn!(
+        target: "frontbox::sound",
+        "🎵 The analysis of '{music}' is of a track it's been replaced by, so it's left out until it's analyzed again"
+      );
+      return None;
+    }
+    Some(analysis)
+  }
+
   /// Analyzes the music track named `music` by every [`Analysis`](frontbox_gfx::scene::Analysis), and writes what's
   /// found to a file beside it with its name ending in `.analysis` (`music/district.analysis`), replacing any it had.
   /// Decodes the whole track, which takes seconds for a long one.
@@ -346,10 +369,13 @@ mod tests {
     let (analysis, current) = Music::analysis("music/a.wav", &resources).unwrap().unwrap();
     assert!(current);
     assert_eq!(analysis.bands().octaves().len(), frontbox_gfx::scene::OCTAVES.len());
+    // what plays the track has its analysis while it's of the track
+    assert!(Music::current_analysis("music/a.wav", &tone_wav(4000), &resources).is_some());
 
     std::fs::write(folder.join("music/a.wav"), tone_wav(6000)).unwrap();
     let (_, current) = Music::analysis("music/a.wav", &resources).unwrap().unwrap();
     assert!(!current, "the track's been replaced since");
+    assert!(Music::current_analysis("music/a.wav", &tone_wav(6000), &resources).is_none());
 
     std::fs::write(folder.join("music/b.wav"), b"not a sound").unwrap();
     assert!(matches!(

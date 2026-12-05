@@ -179,7 +179,10 @@ impl Scene {
     }
     self.inputs().envelopes.iter().try_for_each(|key| {
       key.check()?;
-      let EnvelopeSource::Sound { layer, .. } = &key.source;
+      // the music is whatever plays, so there's nothing in the scene for it to have
+      let EnvelopeSource::Sound { layer, .. } = &key.source else {
+        return Ok(());
+      };
       match self.sound_layer(layer) {
         Some(_) => Ok(()),
         None => Err(SceneError::NoSoundToFollow {
@@ -366,7 +369,10 @@ impl Scene {
       .collect();
     let mut assets = assets_for(resources, drawn.iter().copied(), opening)?;
     for key in self.inputs().envelopes {
-      let EnvelopeSource::Sound { layer, analysis } = &key.source;
+      // the music is followed as it's heard, so it isn't prepared with the scene
+      let EnvelopeSource::Sound { layer, analysis } = &key.source else {
+        continue;
+      };
       let Some((index, sound)) = self.sound_layer(layer) else {
         continue;
       };

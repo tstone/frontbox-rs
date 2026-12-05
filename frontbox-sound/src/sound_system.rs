@@ -154,6 +154,7 @@ impl SoundSystem {
           name: name.to_string(),
           found,
           details,
+          resources: self.resources.clone(),
         };
         let _ = self.tx.send(PlayMusic(track, crossfade));
       }
@@ -634,6 +635,9 @@ mod tests {
       first_beat: 0.0,
       followed_from: start,
       followed_until: None,
+      fade_in: Duration::ZERO,
+      fade_out: Duration::ZERO,
+      analysis: None,
     };
     clock_tx
       .send(MusicClock {

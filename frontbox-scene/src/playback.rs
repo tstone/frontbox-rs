@@ -242,6 +242,7 @@ mod tests {
       position: 0.0,
       bpm,
       first_beat: 0.0,
+      heard: Vec::new(),
     };
     playback.set_music(Some(music(Some(180.0))));
     assert_eq!(playback.speed(), 1.5);

@@ -42,6 +42,9 @@
 //! - A track can be analyzed ahead of time ([`Music::analyze`]) into its loudness and the loudness of each octave, which
 //!   any band comes from, and its tempo and first beat detected, kept in a file beside it (`music/district.analysis`),
 //!   for what follows the music without decoding it
+//! - A scene's envelope can follow the music playing ([`EnvelopeSource::Music`](frontbox_gfx::scene::EnvelopeSource)), by
+//!   its loudness or any band, from each track's analysis. Through a crossfade, each track heard counts as loud as its
+//!   fade has it.
 //! - Where the music being heard is goes to the game as the [`MusicClock`](frontbox_scene::MusicClock) state, later by
 //!   [`configs::SOUND_DELAY`] for the speakers, so scenes' modulators can keep time with its beats (`beats` on a
 //!   modulator), at the tempo in its [`Track`] file. Through a crossfade, the beats follow the incoming track from

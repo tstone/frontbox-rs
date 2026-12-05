@@ -66,13 +66,17 @@ impl ExternalEnvelope {
 
   /// The value at `env`. Without its [`PreparedEnvelope`] in the assets, it gives the type's default.
   pub(crate) fn resolve<T: Animatable>(&self, env: &Env) -> T {
-    let Some(prepared) = env.assets.envelope(&self.key()) else {
-      return T::default();
+    let height = match &self.source {
+      // the music isn't known until it plays, so it's followed from what's heard rather than prepared with the scene
+      EnvelopeSource::Music { analysis } => env
+        .music
+        .map_or(0.0, |music| music.envelope(*analysis, self.attack, self.release)),
+      EnvelopeSource::Sound { .. } => match env.assets.envelope(&self.key()) {
+        Some(prepared) => prepared.height(env),
+        None => return T::default(),
+      },
     };
-    self
-      .spread
-      .sample([prepared.height(env); 3])
-      .unwrap_or_default()
+    self.spread.sample([height; 3]).unwrap_or_default()
   }
 }
 
@@ -85,6 +89,14 @@ pub enum EnvelopeSource {
   /// higher, each slewed on its own.
   Sound {
     layer: String,
+    #[serde(default, skip_serializing_if = "Analysis::is_rms")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<Analysis>", optional))]
+    analysis: Analysis,
+  },
+  /// The music playing, wherever it is, analyzed by `analysis` from the analysis file beside each track. Through a
+  /// crossfade, each track heard is followed as loud as its fade has it, added together. Silent while no music plays,
+  /// and for a track that hasn't been analyzed.
+  Music {
     #[serde(default, skip_serializing_if = "Analysis::is_rms")]
     #[cfg_attr(feature = "ts", ts(as = "Option<Analysis>", optional))]
     analysis: Analysis,
@@ -197,21 +209,34 @@ impl EnvelopeKey {
 
   /// Errors for an attack or release that isn't 0 or more seconds, or a band that isn't a range of frequencies
   pub fn check(&self) -> Result<(), SceneError> {
-    let EnvelopeSource::Sound { layer, analysis } = &self.source;
-    if let Analysis::Band(band) = analysis
+    let sound = self.source.followed();
+    if let Analysis::Band(band) = self.source.analysis()
       && !band.is_range()
     {
-      return Err(SceneError::NoBand {
-        sound: layer.clone(),
-      });
+      return Err(SceneError::NoBand { sound });
     }
     let seconds = |slew: f32| slew.is_finite() && slew >= 0.0;
     if seconds(self.attack()) && seconds(self.release()) {
       return Ok(());
     }
-    Err(SceneError::NegativeSlew {
-      sound: layer.clone(),
-    })
+    Err(SceneError::NegativeSlew { sound })
+  }
+}
+
+impl EnvelopeSource {
+  /// How what it follows is analyzed
+  pub fn analysis(&self) -> Analysis {
+    match self {
+      Self::Sound { analysis, .. } | Self::Music { analysis } => *analysis,
+    }
+  }
+
+  /// What it follows, for saying so: the sound layer's name, or `music`
+  pub fn followed(&self) -> String {
+    match self {
+      Self::Sound { layer, .. } => layer.clone(),
+      Self::Music { .. } => "music".into(),
+    }
   }
 }
 
@@ -336,6 +361,30 @@ pub(crate) fn scaled_to_peak(mut values: Vec<f32>) -> Vec<f32> {
   values
 }
 
+/// `content`'s values slewed: each rising no faster than `attack` and falling no faster than `release` allow, from 0
+/// before the first
+pub(crate) fn slewed(content: &EnvelopeContent, attack: f32, release: f32) -> Vec<f32> {
+  let (rise, fall) = (most_per_value(content.rate, attack), most_per_value(content.rate, release));
+  let mut at = 0.0f32;
+  content
+    .values
+    .iter()
+    .map(|value| {
+      at = value.clamp(at - fall, at + rise);
+      at
+    })
+    .collect()
+}
+
+/// The most a slew of `seconds` from 0 to 1 lets a curve move from one value to the next, at `rate` values a second. A
+/// slew that isn't more than 0, including one that fails [`EnvelopeKey::check`], is none.
+fn most_per_value(rate: f32, seconds: f32) -> f32 {
+  match seconds > 0.0 {
+    true => 1.0 / (rate * seconds),
+    false => f32::INFINITY,
+  }
+}
+
 /// Seconds between [`Analysis::Rms`] values
 const RMS_HOP: f32 = 0.005;
 
@@ -361,18 +410,9 @@ pub struct PreparedEnvelope {
 
 impl PreparedEnvelope {
   pub fn new(content: &EnvelopeContent, placement: Placement, attack: f32, release: f32) -> Self {
-    // a slew that isn't more than 0, including one that fails `EnvelopeKey::check`, is none
-    let most = |slew: f32| match slew > 0.0 {
-      true => 1.0 / (content.rate * slew),
-      false => f32::INFINITY,
-    };
-    let (rise, fall) = (most(attack), most(release));
-    let mut values = Vec::with_capacity(content.values.len());
-    let mut at = 0.0f32;
-    for value in &content.values {
-      at = value.clamp(at - fall, at + rise);
-      values.push(at);
-    }
+    let mut values = slewed(content, attack, release);
+    let fall = most_per_value(content.rate, release);
+    let mut at = values.last().copied().unwrap_or(0.0);
     while at > 0.0 {
       at = (at - fall).max(0.0);
       values.push(at);
@@ -679,5 +719,48 @@ mod tests {
         "{written}"
       );
     }
+  }
+
+  #[test]
+  fn one_on_the_music_round_trips_through_ron_with_its_band() {
+    let kick = ExternalEnvelope::new(
+      EnvelopeSource::Music {
+        analysis: Analysis::Band(Band::Kick),
+      },
+      Spread::Float(0.0, 1.0),
+    );
+    let custom = ExternalEnvelope::new(
+      EnvelopeSource::Music {
+        analysis: Analysis::Band(Band::Custom { from: 60, to: 120 }),
+      },
+      Spread::Float(0.0, 1.0),
+    );
+    for envelope in [kick, custom] {
+      let prop = Prop::<f32>::ExternalEnvelope(envelope.clone());
+      let written = file::save(&prop).unwrap();
+      let Prop::ExternalEnvelope(read) = file::load::<Prop<f32>>(&written).unwrap() else {
+        panic!("{written}");
+      };
+      assert_eq!(read, envelope, "{written}");
+      assert!(read.key().check().is_ok());
+    }
+    let backwards = EnvelopeSource::Music {
+      analysis: Analysis::Band(Band::Custom { from: 200, to: 100 }),
+    };
+    let envelope = ExternalEnvelope::new(backwards, Spread::Float(0.0, 1.0));
+    assert!(matches!(envelope.key().check(), Err(SceneError::NoBand { .. })));
+  }
+
+  #[test]
+  fn one_on_the_music_is_at_the_low_end_without_any() {
+    let envelope = ExternalEnvelope::new(
+      EnvelopeSource::Music {
+        analysis: Analysis::Rms,
+      },
+      Spread::Float(10.0, 20.0),
+    );
+    let variables = crate::scene::Variables::new();
+    let env = crate::scene::value::tests::env(0.0, &variables);
+    assert_eq!(envelope.resolve::<f32>(&env), 10.0);
   }
 }

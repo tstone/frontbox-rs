@@ -628,7 +628,7 @@ const PROP_KIND_HINTS: Record<PropKind, string> = {
   Modulated: 'Moves back and forth in a wave',
   Sweep: 'Follows a path, drawn under it',
   Visit: 'Reacts when a traversal reaches a light',
-  ExternalEnvelope: "Follows the loudness of one of the scene's sounds",
+  ExternalEnvelope: "Follows the loudness of one of the scene's sounds, or of the music playing",
 }
 
 export const propKind = (prop: Prop<SceneValue>) => Object.keys(prop)[0] as PropKind
@@ -747,8 +747,7 @@ export function PropSource<T extends SceneValue>(props: PropProps<T>) {
     PROP_KINDS.filter(
       (option) =>
         (option !== 'Sweep' || isPosition() || kind() === 'Sweep') &&
-        (option !== 'Visit' || traversals().length > 0 || kind() === 'Visit') &&
-        (option !== 'ExternalEnvelope' || scene.get().sounds.length > 0 || kind() === 'ExternalEnvelope'),
+        (option !== 'Visit' || traversals().length > 0 || kind() === 'Visit'),
     )
 
   const choose = (next: PropKind) => {
@@ -794,10 +793,15 @@ export function PropSource<T extends SceneValue>(props: PropProps<T>) {
       props.lens.set({ Visit: newVisit(traversals()[0] ?? '', current, props.ranges) as VisitResponse<T> })
     }
     if (next === 'ExternalEnvelope') {
-      // follows the scene's first sound, which is given a name to be followed by if it has none
-      const [named, layer] = withSoundNamed(withTiming(scene.get()), 0)
-      scene.set(named)
-      props.lens.set({ ExternalEnvelope: { source: { Sound: { layer } }, spread: fullSpread(current, props.ranges), release: 0.1 } })
+      const spread = fullSpread(current, props.ranges)
+      // follows the scene's first sound, which is given a name to be followed by if it has none, or else the music
+      if (scene.get().sounds.length === 0) {
+        props.lens.set({ ExternalEnvelope: { source: { Music: {} }, spread, release: 0.1 } })
+      } else {
+        const [named, layer] = withSoundNamed(withTiming(scene.get()), 0)
+        scene.set(named)
+        props.lens.set({ ExternalEnvelope: { source: { Sound: { layer } }, spread, release: 0.1 } })
+      }
     }
   }
 
@@ -1067,24 +1071,39 @@ function SweepField(props: { label: string; lens: Lens<Sweep> }) {
  */
 function ExternalEnvelopeField(props: { label: string; lens: Lens<ExternalEnvelope>; ranges: Ranges; fallback: SceneValue }) {
   const scene = useScene()
-  const chosen = () => props.lens.get().source.Sound.layer
+  const source = () => props.lens.get().source
+  /** The sound layer it follows, or `null` for the music playing */
+  const chosen = () => {
+    const followed = source()
+    return 'Sound' in followed ? followed.Sound.layer : null
+  }
   const sounds = () => scene.get().sounds
   const index = () => sounds().findIndex((sound) => sound.name === chosen())
   // one the scene doesn't have anymore stays chosen, so it can be seen and changed
   const options = () => [
-    ...sounds().map((sound, at) => ({ value: String(at), label: soundLabel(sound, at) })),
-    ...(index() < 0 ? [{ value: 'missing', label: chosen() }] : []),
+    { value: MUSIC, label: 'The music playing' },
+    ...sounds().map((sound, at) => ({ value: String(at), label: soundLabel(sound, at), group: 'Sound layers' })),
+    ...(chosen() !== null && index() < 0 ? [{ value: 'missing', label: chosen()!, group: 'Sound layers' }] : []),
   ]
+  const analysis = (): Analysis => {
+    const followed = source()
+    return ('Sound' in followed ? followed.Sound.analysis : followed.Music.analysis) ?? 'Rms'
+  }
+  /** Follows `value`, a sound layer by its place or the music, analyzed as it was */
   const follow = (value: string) => {
     if (value === 'missing') return
+    const kept = analysis() === 'Rms' ? undefined : analysis()
+    if (value === MUSIC) return field(props.lens, 'source').set({ Music: { analysis: kept } })
     const [named, layer] = withSoundNamed(scene.get(), Number(value))
     scene.set(named)
-    field(props.lens, 'source').set({ Sound: { ...props.lens.get().source.Sound, layer } })
+    field(props.lens, 'source').set({ Sound: { layer, analysis: kept } })
   }
 
-  const analysis = (): Analysis => props.lens.get().source.Sound.analysis ?? 'Rms'
-  const setAnalysis = (next: Analysis) =>
-    field(props.lens, 'source').set({ Sound: { ...props.lens.get().source.Sound, analysis: next === 'Rms' ? undefined : next } })
+  const setAnalysis = (next: Analysis) => {
+    const followed = source()
+    const kept = next === 'Rms' ? undefined : next
+    field(props.lens, 'source').set('Sound' in followed ? { Sound: { ...followed.Sound, analysis: kept } } : { Music: { analysis: kept } })
+  }
   /** What it follows, as the dropdown has it: loudness, a preset band, or a custom one */
   const followed = () => {
     const chosen = analysis()
@@ -1111,8 +1130,8 @@ function ExternalEnvelopeField(props: { label: string; lens: Lens<ExternalEnvelo
 
   return (
     <>
-      <Dropdown label={`${props.label} sound`} options={options()} value={index() < 0 ? 'missing' : String(index())} onChange={follow} />
-      <Show when={index() < 0}>
+      <Dropdown label={`${props.label} sound`} options={options()} value={chosen() === null ? MUSIC : index() < 0 ? 'missing' : String(index())} onChange={follow} />
+      <Show when={chosen() !== null && index() < 0}>
         <p class="scene-note scene-note-warn">The scene has no sound by that name, so this stays at the low end of its range.</p>
       </Show>
       <FieldRow label="Follows">
@@ -1146,10 +1165,23 @@ function ExternalEnvelopeField(props: { label: string; lens: Lens<ExternalEnvelo
       <FieldRow label="Release">
         <NumberField label={`${props.label} release`} range={SLEW} value={props.lens.get().release ?? 0} onChange={(release) => field(props.lens, 'release').set(release || undefined)} />
       </FieldRow>
-      <p class="scene-note">Moves from the low end of its range when the sound is silent to the high end at its loudest, wherever the sound is on the timeline. Attack and release are the fewest seconds it takes to rise all the way and fall all the way, smoothing out flicker. How loud the sound is set to play doesn't change it.</p>
+      <Show
+        when={chosen() === null}
+        fallback={
+          <p class="scene-note">Moves from the low end of its range when the sound is silent to the high end at its loudest, wherever the sound is on the timeline. Attack and release are the fewest seconds it takes to rise all the way and fall all the way, smoothing out flicker. How loud the sound is set to play doesn't change it.</p>
+        }
+      >
+        <p class="scene-note">
+          Moves with the music playing on the machine, from the low end of its range when it's silent to the high end at its loudest, through a crossfade as each
+          track is heard. A track is only followed once it's been analyzed, in the Resources tab. This preview has no music, so here it stays at the low end.
+        </p>
+      </Show>
     </>
   )
 }
+
+/** The sound dropdown's choice for the music playing, which no sound layer's place can be */
+const MUSIC = 'music'
 
 /** What an envelope can follow of its sound: the whole of it, a preset band, or a band of one's own */
 const FOLLOWED_OPTIONS = [

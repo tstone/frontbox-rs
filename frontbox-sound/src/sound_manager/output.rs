@@ -1,9 +1,11 @@
 use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 use std::time::Instant;
 
 use cpal::StreamError;
 use frontbox_core::prelude::*;
-use frontbox_scene::{ClockedTrack, MusicClock, PlaybackId};
+use frontbox_gfx::scene::SoundAnalysis;
+use frontbox_scene::{ClockedTrack, LoadedAnalysis, MusicClock, PlaybackId};
 use kira::clock::{ClockHandle, ClockSpeed};
 use kira::sound::PlaybackState;
 use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle};
@@ -329,8 +331,8 @@ impl Output {
   /// Crossfade into `track` from `from` seconds in, looping it until it's stopped. The crossfade is also used between
   /// each loop. Returns whether it plays.
   pub fn start_music(&mut self, track: &MusicTrack, crossfade: Duration, from: f64) -> bool {
-    let sound = match track.load() {
-      Ok(sound) => sound,
+    let (sound, analysis) = match track.load() {
+      Ok(loaded) => loaded,
       Err(e) => {
         log::error!(target: "frontbox::sound", "🎵 Failed to load music '{}': {}", track.name, e);
         return false;
@@ -354,7 +356,7 @@ impl Output {
     ) {
       Ok(music) => {
         log::info!(target: "frontbox::sound", "🎵 Playing music '{}'", track.name);
-        self.clock_started(&music, track, crossfade);
+        self.clock_started(&music, track, crossfade, fade_in.unwrap_or_default(), analysis);
         if let Some(mut old_music) = self.active_music.replace(music) {
           old_music.crossfade_out(crossfade);
         }
@@ -378,7 +380,10 @@ impl Output {
     });
     let until = Instant::now() + fade;
     for track in &mut self.music_clock.tracks {
-      track.followed_until.get_or_insert(until);
+      if track.followed_until.is_none() {
+        track.followed_until = Some(until);
+        track.fade_out = fade;
+      }
     }
     true
   }
@@ -400,7 +405,7 @@ impl Output {
       return;
     }
     let length = clocked.loop_end - clocked.loop_start;
-    let mut drift = position - clocked.time(now).position;
+    let mut drift = position - clocked.position_at(now);
     // either side of the loop point, they can be a loop apart and still agree
     if length > 0.0 {
       drift -= (drift / length).round() * length;
@@ -413,7 +418,14 @@ impl Output {
 
   /// Adds music that just started to the music clock, from where it starts. Music it crossfades from is followed until
   /// halfway through the crossfade, once the new music is the louder of the two.
-  fn clock_started(&mut self, music: &Music, track: &MusicTrack, crossfade: Duration) {
+  fn clock_started(
+    &mut self,
+    music: &Music,
+    track: &MusicTrack,
+    crossfade: Duration,
+    fade_in: Duration,
+    analysis: Option<Arc<SoundAnalysis>>,
+  ) {
     let now = Instant::now();
     let (position, ahead) = music.place(&self.clock);
     let at = now + Duration::from_secs_f64(ahead);
@@ -424,10 +436,12 @@ impl Output {
     };
     let tracks = &mut self.music_clock.tracks;
     tracks.retain(|clocked| clocked.followed_until.is_none_or(|until| until > now));
+    // what's playing fades out over the crossfade, and is followed until halfway through it
     for clocked in tracks.iter_mut() {
-      clocked
-        .followed_until
-        .get_or_insert(followed_from.max(now + crossfade));
+      if clocked.followed_until.is_none() {
+        clocked.followed_until = Some(followed_from.max(now + crossfade));
+        clocked.fade_out = crossfade;
+      }
     }
     let (loop_start, loop_end) = music.loop_region();
     tracks.push(ClockedTrack {
@@ -440,6 +454,9 @@ impl Output {
       first_beat: track.details.first_beat.unwrap_or(0.0),
       followed_from,
       followed_until: None,
+      fade_in,
+      fade_out: Duration::ZERO,
+      analysis: analysis.map(LoadedAnalysis),
     });
   }
 

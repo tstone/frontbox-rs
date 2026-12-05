@@ -252,6 +252,7 @@ mod tests {
       position,
       bpm: Some(120.0),
       first_beat: 1.0,
+      heard: Vec::new(),
     }
   }
 

@@ -1,7 +1,9 @@
+use std::fmt;
+use std::sync::Arc;
 use std::time::Instant;
 
 use frontbox_core::prelude::*;
-use frontbox_gfx::scene::MusicTime;
+use frontbox_gfx::scene::{HeardMusic, MusicTime, SoundAnalysis};
 
 /// Where the music being heard is, for scenes that keep time with it. The `SoundSystem` sets it whenever music starts,
 /// pauses, or stops, rather than each tick: anything that needs the music's place at a moment works it out with
@@ -16,14 +18,28 @@ pub struct MusicClock {
 }
 
 impl MusicClock {
-  /// Where the music is at `now`: the newest track that's being followed by then. `None` while there's none.
+  /// Where the music is at `now`: the newest track that's being followed by then, and every track heard. `None` while
+  /// there's none to follow.
   pub fn time(&self, now: Instant) -> Option<MusicTime> {
-    self
-      .tracks
-      .iter()
-      .rev()
-      .find(|track| track.is_followed(now))
-      .map(|track| track.time(now))
+    let followed = self.tracks.iter().rev().find(|track| track.is_followed(now))?;
+    Some(MusicTime {
+      track: followed.track.clone(),
+      position: followed.position_at(now),
+      bpm: followed.bpm,
+      first_beat: followed.first_beat,
+      heard: self
+        .tracks
+        .iter()
+        .filter_map(|track| {
+          let volume = track.volume_at(now);
+          (volume > 0.0).then(|| HeardMusic {
+            position: track.position_at(now),
+            volume,
+            analysis: track.analysis.as_ref().map(|analysis| analysis.0.clone()),
+          })
+        })
+        .collect(),
+    })
   }
 
   /// With every instant `by` later, for speakers that take that long to play what they're sent
@@ -43,7 +59,7 @@ impl MusicClock {
   }
 }
 
-/// A music track being heard: where it was at an instant, and how it loops from there
+/// A music track being heard: where it was at an instant, how it loops from there, and how it fades in and out
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct ClockedTrack {
   /// Its name as music, such as `music/district.mp3`
@@ -65,6 +81,16 @@ pub struct ClockedTrack {
   /// When it's no longer heard, once it's faded out. `None` while it plays on.
   #[serde(skip)]
   pub followed_until: Option<Instant>,
+  /// How long it takes to fade in, from `at`
+  #[serde(skip)]
+  pub fade_in: Duration,
+  /// How long it takes to fade out, up to `followed_until`
+  #[serde(skip)]
+  pub fade_out: Duration,
+  /// Its analysis, for following its loudness. `None` for one that hasn't been analyzed, or whose analysis is out of
+  /// date.
+  #[serde(skip)]
+  pub analysis: Option<LoadedAnalysis>,
 }
 
 impl ClockedTrack {
@@ -72,25 +98,54 @@ impl ClockedTrack {
     self.followed_from <= now && self.followed_until.is_none_or(|until| now < until)
   }
 
-  /// Where it is at `now`: as far past `position` as `now` is past `at`, going back to its loop start each time it
-  /// reaches its loop end
-  pub fn time(&self, now: Instant) -> MusicTime {
-    let played = match now.checked_duration_since(self.at) {
-      Some(since) => since.as_secs_f64(),
-      None => -self.at.duration_since(now).as_secs_f64(),
-    };
-    let position = self.position + played;
+  /// Where it is at `now`, in seconds into the track: as far past `position` as `now` is past `at`, going back to its
+  /// loop start each time it reaches its loop end
+  pub fn position_at(&self, now: Instant) -> f64 {
+    let position = self.position + seconds_between(self.at, now);
     let length = self.loop_end - self.loop_start;
-    let position = match position < self.loop_end || length <= 0.0 {
+    match position < self.loop_end || length <= 0.0 {
       true => position,
       false => self.loop_start + (position - self.loop_end) % length,
-    };
-    MusicTime {
-      track: self.track.clone(),
-      position,
-      bpm: self.bpm,
-      first_beat: self.first_beat,
     }
+  }
+
+  /// How loud it is at `now`, from 0 to 1, as its fades have it: rising from `at` over its fade in, and falling over
+  /// its fade out up to when it's no longer heard
+  pub fn volume_at(&self, now: Instant) -> f32 {
+    let faded = |since: f64, over: Duration| match over.is_zero() {
+      true => (since >= 0.0) as u8 as f32,
+      false => (since / over.as_secs_f64()).clamp(0.0, 1.0) as f32,
+    };
+    let fading_in = faded(seconds_between(self.at, now), self.fade_in);
+    let fading_out = self
+      .followed_until
+      .map_or(1.0, |until| faded(seconds_between(now, until), self.fade_out));
+    fading_in * fading_out
+  }
+}
+
+/// Seconds from `from` to `to`, negative for one before the other
+fn seconds_between(from: Instant, to: Instant) -> f64 {
+  match to.checked_duration_since(from) {
+    Some(since) => since.as_secs_f64(),
+    None => -from.duration_since(to).as_secs_f64(),
+  }
+}
+
+/// A music track's analysis, as loaded when it started. Two are the same when they're the same one loaded, rather than
+/// two with the same contents, as an analysis is many values long.
+#[derive(Clone)]
+pub struct LoadedAnalysis(pub Arc<SoundAnalysis>);
+
+impl PartialEq for LoadedAnalysis {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.0, &other.0)
+  }
+}
+
+impl fmt::Debug for LoadedAnalysis {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("LoadedAnalysis")
   }
 }
 
@@ -114,6 +169,9 @@ mod tests {
       first_beat: 0.0,
       followed_from: at,
       followed_until: None,
+      fade_in: Duration::ZERO,
+      fade_out: Duration::ZERO,
+      analysis: None,
     }
   }
 
@@ -164,6 +222,31 @@ mod tests {
     assert_eq!(followed(0.5), "a");
     assert_eq!(followed(1.0), "b");
     assert_eq!(clock.time(start + seconds(1.5)).unwrap().position, 1.5);
+  }
+
+  #[test]
+  fn each_track_is_heard_as_loud_as_its_fades_have_it() {
+    let start = Instant::now();
+    let mut outgoing = track("a", 20.0, start);
+    outgoing.followed_until = Some(start + seconds(2.0));
+    outgoing.fade_out = seconds(2.0);
+    let incoming = ClockedTrack {
+      followed_from: start + seconds(1.0),
+      fade_in: seconds(2.0),
+      ..track("b", 0.0, start)
+    };
+    let clock = MusicClock {
+      tracks: vec![outgoing, incoming],
+    };
+    let volumes = |at: f64| -> Vec<f32> {
+      let time = clock.time(start + seconds(at)).unwrap();
+      time.heard.iter().map(|heard| (heard.volume * 100.0).round() / 100.0).collect()
+    };
+    assert_eq!(volumes(0.0), [1.0], "only the outgoing one, before the incoming one rises");
+    assert_eq!(volumes(0.5), [0.75, 0.25]);
+    assert_eq!(volumes(1.0), [0.5, 0.5]);
+    // once the outgoing one has faded out, the incoming one is all that's heard
+    assert_eq!(volumes(2.5), [1.0]);
   }
 
   #[test]

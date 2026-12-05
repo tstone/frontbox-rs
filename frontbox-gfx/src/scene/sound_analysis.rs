@@ -1,4 +1,8 @@
-use crate::scene::external_envelope::Decoded;
+use std::collections::HashMap;
+use std::fmt;
+use std::sync::{Arc, Mutex};
+
+use crate::scene::external_envelope::{Decoded, slewed};
 use crate::scene::{Analysis, DetectedTempo, EnvelopeContent, OCTAVES, SoundBands};
 
 /// A sound analyzed ahead of time, so what follows it doesn't have to decode it: kept in a file beside a music track,
@@ -20,6 +24,7 @@ pub struct SoundAnalysis {
   source: SourcePrint,
   bands: SoundBands,
   tempo: Option<DetectedTempo>,
+  followed: FollowedCurves,
 }
 
 impl SoundAnalysis {
@@ -33,6 +38,7 @@ impl SoundAnalysis {
       source,
       bands: SoundBands::of(&decoded),
       tempo: DetectedTempo::detect(&decoded.mono, decoded.rate),
+      followed: FollowedCurves::default(),
     })
   }
 
@@ -42,6 +48,23 @@ impl SoundAnalysis {
       Analysis::Rms => self.bands.loudness().clone(),
       Analysis::Band(band) => self.bands.band(band),
     }
+  }
+
+  /// The sound analyzed by `analysis` and slewed by `attack` and `release`, ready to sample at any moment, as an
+  /// envelope following it does. Each is worked out the first time it's asked for, which is quick, and kept.
+  pub fn followed(&self, analysis: Analysis, attack: f32, release: f32) -> Arc<FollowedCurve> {
+    let key = (analysis, attack.to_bits(), release.to_bits());
+    let mut kept = self.followed.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    kept
+      .entry(key)
+      .or_insert_with(|| {
+        let curve = self.curve(analysis);
+        Arc::new(FollowedCurve {
+          rate: curve.rate(),
+          values: slewed(&curve, attack, release).into(),
+        })
+      })
+      .clone()
   }
 
   /// Its loudness, and that of each of its octaves
@@ -139,7 +162,55 @@ impl SoundAnalysis {
       source,
       bands: SoundBands::from_parts(EnvelopeContent::new(rate, loudness), octaves),
       tempo,
+      followed: FollowedCurves::default(),
     })
+  }
+}
+
+/// A sound analyzed and slewed, from [`SoundAnalysis::followed`], to sample at any moment of the sound
+#[derive(Debug, Clone, PartialEq)]
+pub struct FollowedCurve {
+  rate: f32,
+  values: Arc<[f32]>,
+}
+
+impl FollowedCurve {
+  /// Its height `seconds` into the sound, from 0 to 1, between the values either side. 0 before the start and past the
+  /// end.
+  pub fn at(&self, seconds: f64) -> f32 {
+    let place = seconds * f64::from(self.rate);
+    if !(place >= 0.0) {
+      return 0.0;
+    }
+    let index = place.floor() as usize;
+    let (Some(before), after) = (self.values.get(index), self.values.get(index + 1)) else {
+      return 0.0;
+    };
+    let after = after.copied().unwrap_or(*before);
+    before + (after - before) * (place - index as f64) as f32
+  }
+}
+
+/// The curves a [`SoundAnalysis`] has worked out for following it, by analysis, attack, and release. Kept with it as
+/// they're asked for, so they aren't part of what it is: a clone starts without them, and any two are the same.
+#[derive(Default)]
+struct FollowedCurves(Mutex<HashMap<(Analysis, u32, u32), Arc<FollowedCurve>>>);
+
+impl Clone for FollowedCurves {
+  fn clone(&self) -> Self {
+    Self::default()
+  }
+}
+
+impl PartialEq for FollowedCurves {
+  fn eq(&self, _: &Self) -> bool {
+    true
+  }
+}
+
+impl fmt::Debug for FollowedCurves {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("FollowedCurves")
   }
 }
 

@@ -4,4 +4,4 @@ import type { Analysis } from "./Analysis";
 /**
  * What an [`ExternalEnvelope`] follows
  */
-export type EnvelopeSource = { "Sound": { layer: string, analysis?: Analysis, } };
+export type EnvelopeSource = { "Sound": { layer: string, analysis?: Analysis, } } | { "Music": { analysis?: Analysis, } };

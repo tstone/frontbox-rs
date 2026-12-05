@@ -1058,7 +1058,9 @@ export const soundLabel = (layer: SoundLayer, index: number) =>
 function envelopeUsers(scene: Lens<Scene>, name: string) {
   return propUses(scene).filter(({ lens }) => {
     const prop = lens.get()
-    return 'ExternalEnvelope' in prop && prop.ExternalEnvelope.source.Sound.layer === name
+    if (!('ExternalEnvelope' in prop)) return false
+    const { source } = prop.ExternalEnvelope
+    return 'Sound' in source && source.Sound.layer === name
   })
 }
 
@@ -1086,7 +1088,7 @@ export function withSoundRenamed(scene: Scene, index: number, to: string | undef
   for (const { lens } of envelopeUsers(editing, from)) {
     const prop = lens.get() as Extract<Prop<SceneValue>, { ExternalEnvelope: unknown }>
     const { source } = prop.ExternalEnvelope
-    lens.set({ ExternalEnvelope: { ...prop.ExternalEnvelope, source: { Sound: { ...source.Sound, layer: to } } } })
+    if ('Sound' in source) lens.set({ ExternalEnvelope: { ...prop.ExternalEnvelope, source: { Sound: { ...source.Sound, layer: to } } } })
   }
   return renamed
 }
