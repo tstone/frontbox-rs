@@ -1,20 +1,14 @@
-import { createEffect, createResource, createSignal, onCleanup, type Accessor } from 'solid-js'
+import { createEffect, createMemo, createResource, createSignal, on, onCleanup, untrack, type Accessor } from 'solid-js'
 import { musicUrl, readTrack } from '../../state/resources'
 import type { Track } from '../../types/generated/Track'
 import type { Playback } from './playback'
 
 export type PreviewTrack = ReturnType<typeof createPreviewTrack>
 
-/** How far the track can drift from the preview's clock before it's put back in step, in seconds */
-const MOST_DRIFT = 0.08
-
-/** How often the track is checked against the preview's clock, in milliseconds */
-const DRIFT_CHECK_MS = 500
-
 /**
  * A music track played under the preview of a scene that keeps time with the music, to see it against what it's for. It
  * starts from the track's first beat as the scene does, and goes on across the scene's cycles. It plays in the browser,
- * in step with the preview's clock, while the scene `keepsTime` with the music. It's the editor's alone, kept for each
+ * as the preview's clock, while the scene `keepsTime` with the music. It's the editor's alone, kept for each
  * scene by its name, and never written into the scene, which doesn't know what will be playing over it on the machine.
  */
 export function createPreviewTrack(scene: Accessor<string>, playback: Playback, keepsTime: Accessor<boolean>) {
@@ -37,22 +31,32 @@ export function createPreviewTrack(scene: Accessor<string>, playback: Playback, 
     else audio.removeAttribute('src')
   })
 
-  /** Where in the track the preview is: as far past its first beat as the preview is past the scene's start */
-  const expected = () => (details()?.first_beat ?? 0) + playback.elapsed()
+  const firstBeat = () => untrack(details)?.first_beat ?? 0
 
-  createEffect(() => {
-    if (!name() || !keepsTime() || !playback.moving()) {
-      audio.pause()
-      return
-    }
-    audio.currentTime = expected()
-    // a browser can refuse to play until the page has been interacted with, which pressing play has done
-    audio.play().catch(() => {})
-    const check = setInterval(() => {
-      if (Math.abs(audio.currentTime - expected()) > MOST_DRIFT) audio.currentTime = expected()
-    }, DRIFT_CHECK_MS)
-    onCleanup(() => clearInterval(check))
+  // Started and stopped only as play is: not as the preview moves on to another cycle, or waits on frames to show. While
+  // it plays, it's the preview's clock, so the two stay together without the track being moved under it.
+  // it waits for the first frames to show, so the start of the scene isn't skipped, then plays on through any wait after
+  let started = false
+  const plays = createMemo(() => {
+    if (!playback.playing() || name() === null || !keepsTime()) return (started = false)
+    if (playback.moving()) started = true
+    return started
   })
+  createEffect(
+    on([plays, details], ([plays]) => {
+      if (!plays) {
+        audio.pause()
+        playback.follow(null)
+        return
+      }
+      // as far past its first beat as the preview is past the scene's start
+      audio.currentTime = firstBeat() + playback.elapsed()
+      // a browser can refuse to play until the page has been interacted with, which pressing play has done
+      audio.play().catch(() => {})
+      // once it has ended, or while it buffers, the preview goes on by itself
+      playback.follow(() => (audio.paused || audio.readyState < HTMLMediaElement.HAVE_FUTURE_DATA ? null : audio.currentTime - firstBeat()))
+    }),
+  )
 
   onCleanup(() => {
     audio.pause()
