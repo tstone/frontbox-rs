@@ -544,7 +544,8 @@ const SEAM_LEAD = 4
  * a few seconds before its end to its start with no gap; a crossfade between loops is only heard on the machine.
  */
 function TrackEditor(props: { name: string }) {
-  const [saved, { mutate }] = createResource(() => props.name, readTrack)
+  const [read, { mutate }] = createResource(() => props.name, readTrack)
+  const saved = () => read()?.track
   const [draft, setDraft] = createStore<Track>({})
   const [error, setError] = createSignal<string | null>(null)
   const [saving, setSaving] = createSignal(false)
@@ -558,7 +559,8 @@ function TrackEditor(props: { name: string }) {
     }),
   )
 
-  const changed = () => JSON.stringify(clean(unwrap(draft))) !== JSON.stringify(clean(saved() ?? {}))
+  // an unreadable file can be saved over as it is, which removes it when nothing's set
+  const changed = () => !!read()?.unreadable || JSON.stringify(clean(unwrap(draft))) !== JSON.stringify(clean(saved() ?? {}))
 
   const save = async () => {
     setSaving(true)
@@ -566,7 +568,7 @@ function TrackEditor(props: { name: string }) {
     try {
       const track = clean(unwrap(draft))
       await saveTrack(props.name, track)
-      mutate(track)
+      mutate({ track })
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -576,7 +578,7 @@ function TrackEditor(props: { name: string }) {
 
   const loop = useLoopAudition(props.name)
 
-  const reading = () => (saved.error ? <p class="resource-error">{String(saved.error)}</p> : <p class="resource-hint">Reading the track…</p>)
+  const reading = () => (read.error ? <p class="resource-error">{String(read.error)}</p> : <p class="resource-hint">Reading the track…</p>)
 
   return (
     <Show when={saved()} fallback={reading()}>
@@ -616,6 +618,13 @@ function TrackEditor(props: { name: string }) {
             </button>
           </div>
         </div>
+        <Show when={read()?.unreadable}>
+          {(why) => (
+            <p class="resource-error">
+              Its settings file can't be read, so the machine plays it without settings: {why()}. Saving here replaces the file.
+            </p>
+          )}
+        </Show>
         <For each={TEXT_FIELDS}>
           {(field) => (
             <label class="resource-field">

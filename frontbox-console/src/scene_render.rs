@@ -226,6 +226,18 @@ pub(crate) fn render_clip(
 
   let light_count = lights.len();
   let variables = Variables::new();
+  // each sound layer whose volume can change, with its volume at each frame
+  let mut layer_volumes: std::collections::HashMap<usize, Vec<f32>> = Default::default();
+  for index in 0..frames {
+    let moment = Moment {
+      time: timing.cycle_time(cycle, timing.duration * index as f32 / (frames - 1) as f32),
+      playback_seed: seed,
+      variables: &variables,
+    };
+    for (layer, volume) in scene.sound_volumes(&moment) {
+      layer_volumes.entry(layer).or_default().push(volume);
+    }
+  }
   let sounds = scene.sounds_in_cycle(cycle).into_iter();
   let sounds = sounds.map(|start| ClipSound {
     at: start.time.rem_euclid(timing.duration),
@@ -233,6 +245,7 @@ pub(crate) fn render_clip(
     volume: start.volume,
     skip: start.skip,
     length: start.length,
+    volumes: layer_volumes.get(&start.layer).cloned(),
   });
   let sounds = sounds.collect();
   let clip_canvases = canvases.iter().map(|canvas| ClipCanvas {
@@ -2273,6 +2286,32 @@ mod tests {
       (rendered.outlines[1].len(), rendered.shapes[1].is_none()),
       (0, true)
     );
+  }
+
+  #[test]
+  fn a_clip_sound_whose_volume_moves_has_it_at_each_frame() {
+    let source = r#"Scene(
+      version: 2, timing: (duration: 1.0, cycle: Once), layers: [
+        Sound(sound: "sounds/a.wav", volume: Keyframes(keys: [(at: 0.0, value: 0.0), (at: 1.0, value: 1.0)])),
+        Sound(sound: "sounds/b.wav", volume: Fixed(0.5)),
+      ],)"#;
+    let clip = render_clip(0, ron(source), SIZE, three(), Arc::default(), 0, None, 0).unwrap();
+    let (header, _) = read_clip(&clip);
+    let frames = header["frames"].as_u64().unwrap() as usize;
+    let sounds = header["sounds"].as_array().unwrap();
+    let moving = sounds
+      .iter()
+      .find(|sound| sound["sound"] == "sounds/a.wav")
+      .unwrap();
+    let volumes = moving["volumes"].as_array().unwrap();
+    assert_eq!(volumes.len(), frames);
+    assert_eq!(volumes[0], 0.0);
+    assert_eq!(volumes[frames - 1], 1.0);
+    let fixed = sounds
+      .iter()
+      .find(|sound| sound["sound"] == "sounds/b.wav")
+      .unwrap();
+    assert!(fixed["volumes"].is_null(), "one that can't change has none");
   }
 
   #[test]

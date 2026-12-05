@@ -5,6 +5,7 @@ use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::get;
+use frontbox_core::prelude::app_tracer::SoundPreviewRequested;
 use frontbox_core::prelude::{Found, Resource, ResourceError, Resources};
 use frontbox_gfx::scene::{GeneratorFrame, GeneratorSetting, ImageGenerator, ShapeGenerator};
 use frontbox_scene::{
@@ -542,14 +543,16 @@ async fn content_music(Path(name): Path<String>, State(hub): State<ConsoleHub>) 
   ([(header::CONTENT_TYPE, mime.to_string())], bytes).into_response()
 }
 
-/// A music track's settings, which have nothing in them for one without any
+/// A music track's settings, which have nothing in them for one without any. A file of them that can't be read is a
+/// failure, replied to with why.
 async fn content_track(Path(name): Path<String>, State(hub): State<ConsoleHub>) -> Response {
   let resources = hub.resources();
   if resources.path::<Music>(&name).is_err() {
     return StatusCode::NOT_FOUND.into_response();
   }
-  match tokio::task::spawn_blocking(move || Track::of(&name, &resources)).await {
-    Ok(track) => Json(Track::clone(&track)).into_response(),
+  match tokio::task::spawn_blocking(move || Track::read(&name, &resources)).await {
+    Ok(Ok(track)) => Json(Track::clone(&track)).into_response(),
+    Ok(Err(err)) => resources_failure(err),
     Err(err) => {
       log::error!(target: "frontbox::console", "Reading a track's settings stopped: {err}");
       StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -971,7 +974,14 @@ impl HeldByClient {
         volume,
         skip,
         length,
-      } => self.hub.play_sound(sound, volume, skip, length),
+        volumes,
+      } => self.hub.play_sound(SoundPreviewRequested {
+        sound,
+        volume,
+        skip,
+        length,
+        volumes,
+      }),
       ClientMessage::ReadPowerFilters => self.hub.read_power_filters(),
       ClientMessage::ClearMachinePreview => self.hub.clear_machine_preview(),
       ClientMessage::TryPalette { colors } => {

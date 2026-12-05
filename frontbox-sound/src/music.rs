@@ -97,16 +97,20 @@ impl Track {
   /// The settings of the music track named `music` (`music/district.mp3`), or ones with nothing in them if it has none.
   /// A file of them that can't be read is logged and left out.
   pub fn of(music: &str, resources: &Resources) -> Arc<Self> {
+    Self::read(music, resources).unwrap_or_else(|error| {
+      log::error!(target: "frontbox::sound", "🎵 Leaving out the settings of '{music}': {error}");
+      Arc::default()
+    })
+  }
+
+  /// [`Self::of`], with an error saying why for a file of settings that can't be read, rather than leaving them out
+  pub fn read(music: &str, resources: &Resources) -> Result<Arc<Self>, ResourceError> {
     let Some(name) = file_name(music) else {
-      return Arc::default();
+      return Ok(Arc::default());
     };
     match resources.get::<Tracks>(&name) {
-      Ok(track) => track,
-      Err(ResourceError::Missing { .. } | ResourceError::NoFolder { .. }) => Arc::default(),
-      Err(error) => {
-        log::error!(target: "frontbox::sound", "🎵 Leaving out the settings of '{music}': {error}");
-        Arc::default()
-      }
+      Err(ResourceError::Missing { .. } | ResourceError::NoFolder { .. }) => Ok(Arc::default()),
+      read => read,
     }
   }
 
@@ -274,6 +278,10 @@ mod tests {
     assert_eq!(Track::of("music/a.mp3", &resources).title.as_deref(), Some("A"));
     assert_eq!(*Track::of("music/b.mp3", &resources), Track::default(), "one that can't be read");
     assert_eq!(*Track::of("music/c.mp3", &resources), Track::default(), "one that isn't there");
+
+    let why = Track::read("music/b.mp3", &resources).unwrap_err().to_string();
+    assert!(why.contains("bpm"), "{why}");
+    assert_eq!(*Track::read("music/c.mp3", &resources).unwrap(), Track::default());
     let _ = std::fs::remove_dir_all(folder);
   }
 }

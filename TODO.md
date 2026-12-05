@@ -3,6 +3,7 @@
 - Some kind of process (+dependency?) view for run loop
 - Also improve state view or have a dedicated state view (maybe "Systems" + "Events" becomes a "Status" menu/drop down that has Systems, Events, States, Slots)
 - Events should have a timeline at the top
+- Autosave should have some banner that it flashes telling the user whatever was saved
 - Should planes become a resource? (Under "Setup")
 - Implement proper downsampling of larger images for rendering on the DMD or at lower resolution displays (this is maybe some kind of "Adjust" (should be renamed "Filter"?) that applies a proper processing pipeline)
 - MCP that works off the Tracer interface (or Tracer evolves)
@@ -16,7 +17,6 @@
 - Console, Resources tab (a first draft is in; `tabs/resources`, `/content/resources`). What's left:
   - Built in: copy one to a name of your own to change it. Rename for more than scenes; add images, fonts, sounds, and music as images can be added.
   - Track editor: the loop points and first beat marked on the track's waveform (as the scene timeline draws sounds'), and dragged there. "Hear the loop" plays in the browser with no gap; hearing a loop's crossfade needs the machine to play a track from a time, as `SoundPreviewRequested` plays a sound.
-  - A track file that can't be read shows as having no settings; say why instead, from what `Track::of` logs.
   - The console now depends on `frontbox-sound` to name `Music`. Resources describing themselves (name, folder, extensions, how to preview) would let it list whatever an app has, and replace each kind's own endpoints in `server.rs`.
 - Scene clips, for a character or object that animates on its own. A clip is a named range of a scene's timeline with its own cycle (loop or once) and an optional next clip. A scene drawn inside another (a `Scene` fill) has its clip chosen by one of the outer scene's variables, and the clip's clock starts when it's chosen; that start time is playback state, kept in `Playback`. A character is then a scene with clips (`idle`, `walk`, `cheer`), and the game sets one variable.
 - Scene clips: import an Aseprite export (sheet plus JSON tags) as a scene with a clip for each tag, using its frame durations.
@@ -25,8 +25,6 @@
 - Menu: ease left/right between sections (a scene transition, see above)
 - Proper BPM sync between music+scenes: a playback clock that follows music. A track's `bpm` and `first_beat` are in its `Track` file. Jukebox updated to have tempo-matched scenes
 - Revisit if `Synchronize` event still makes sense or not 
-- Console: a clip's sounds follow their volume while they play. A `ClipSound` has one volume, read at its start, and the editor plays it on the machine with `PlaySound`, so a fade is only heard in the machine preview. The clip could carry each sound's volume at each of its frames.
-- Sound: a scene sound's volume changes once a tick, eased over it, so a fast modulator sounds stepped. Keyframes and modulators could be scheduled on the audio clock instead (with "a tick ahead" below).
 - Sound: multi-stem music support. A track's stems play on one clock under the music track, each with its own volume; a request names the stems it wants, so a change of stems fades them rather than restarting the track. Builds on `MusicSystem` and the volume changes above.
 - Motor and servo support: new MotorDefinition w/ FAST protocol + Machine support for motor commands
 - Low-voltage drivers over the EXP bus, on a FAST FP-LUM-0709: one LED channel as a PWM output for things that aren't lights (motors, relays, etc.), owned by a system and kept out of light management so scenes can't turn them on. Core's boot check should count these as using a channel too, so a light and an output can't share one.
@@ -47,7 +45,6 @@
 - All the different scene features will probably need a library of demos/templates ("presets")
 - System::tagged as a "convention over configuration" alternative
 - DMD speed: skip a layer for samples outside its region's transformed bounds; build DMD graphs from the pixel grid instead of O(n²) `Graph::build`.
-- Sound: schedule scene sound starts a tick ahead on the audio clock, for starts finer than a tick.
 - Sound: apply-able effects (warble, reverb, glitch)
 - Scorebit integration
 - Docs: there seems to be a layering emerging: setup hardware + verify that works; setup systems for hardware (Scoop) and shots (ShotSystem); build modes on top of that

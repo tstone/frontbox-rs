@@ -23,4 +23,8 @@ skip: number,
 /**
  * Seconds it plays before it's cut off, or `None` to play to its end
  */
-length: number | null, };
+length: number | null, 
+/**
+ * Its layer's volume at each of the clip's frames, for one whose volume can change, to follow while it plays
+ */
+volumes: Array<number> | null, };

@@ -24,7 +24,9 @@
 //! - Sounds code added are loaded when the system spawns. Files are loaded the first time a scene plays them, or
 //!   ahead of time with [`SoundSystem::preload_scene`]
 //! - [`SoundSystem::play_sound`] plays one by name without a scene
-//! - Each plays when the playback's clock passes one of its layer's start times, as an effect would
+//! - Each plays at its layer's start time on the playback's clock, as an effect would. They're sent a tick ahead and
+//!   started on the audio clock, so a start isn't rounded to a tick. A layer's volume that moves with the clock
+//!   (keyframes, a modulator) is sent as points 10ms apart, and followed between them.
 //!
 //! ## Music
 //!

@@ -126,6 +126,21 @@ function clipLightColor({ lightIndex, lights, frames }: SceneClip, frame: number
 }
 
 /**
+ * The volume a clip's sound follows while it plays, as seconds after it starts with the volume then: its layer's
+ * volume at each frame from its start to the end of the cycle, a cycle `duration` seconds long. None for a layer whose
+ * volume can't change.
+ */
+function followedVolumes({ at, volume, volumes }: ClipSound, duration: number): [number, number][] {
+  if (!volumes || volumes.length < 2) return []
+  const followed: [number, number][] = [[0, volume]]
+  volumes.forEach((frameVolume, frame) => {
+    const time = (duration * frame) / (volumes.length - 1)
+    if (time > at) followed.push([time - at, frameVolume])
+  })
+  return followed
+}
+
+/**
  * Edits a scene from the content folder. A scene is opened by mounting one of these, with `source` being its file. It hands
  * `onLeaving` what says whether it can be left now, which asks about unsaved changes when it can't.
  */
@@ -297,7 +312,9 @@ export default function SceneEditor(props: {
       return (from.cycle !== cycle || at > from.position) && at <= position
     }
     // the machine plays them itself while it's showing the scene
-    if (!untrack(machinePreviewRunning)) clip.sounds.filter(passed).forEach(({ sound, volume, skip, length }) => playContentSound(sound, volume, skip, length))
+    const duration = untrack(() => scene()?.timing?.duration) ?? 0
+    if (!untrack(machinePreviewRunning))
+      clip.sounds.filter(passed).forEach((start) => playContentSound(start.sound, start.volume, start.skip, start.length, followedVolumes(start, duration)))
     heard = { cycle, position }
   })
 

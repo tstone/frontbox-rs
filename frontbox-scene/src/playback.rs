@@ -66,6 +66,11 @@ impl Playback {
     self.paused
   }
 
+  /// How much of the scene plays in a second: 1.0 at its own pace
+  pub fn speed(&self) -> f32 {
+    self.speed
+  }
+
   /// The scene time the clock last started moving from: the top, or where it was last put with [`Playback::seek`] or
   /// resumed. What plays something as the clock passes it, as sounds are, plays nothing from before this, so a seek
   /// doesn't play everything it skipped.

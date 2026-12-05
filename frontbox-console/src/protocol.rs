@@ -487,6 +487,8 @@ pub struct ClipSound {
   pub skip: f32,
   /// Seconds it plays before it's cut off, or `None` to play to its end
   pub length: Option<f32>,
+  /// Its layer's volume at each of the clip's frames, for one whose volume can change, to follow while it plays
+  pub volumes: Option<Vec<f32>>,
 }
 
 /// A rectangle in a scene
@@ -631,6 +633,10 @@ pub enum ClientMessage {
     volume: f32,
     skip: f32,
     length: Option<f32>,
+    /// Its volume at times after it starts, each in seconds, followed in a line from one to the next. Empty keeps
+    /// `volume`.
+    #[serde(default)]
+    volumes: Vec<(f32, f32)>,
   },
   /// Queue a macro from the content folder, by its name there, to play after any playing or queued
   PlayMacro { name: String },

@@ -58,4 +58,9 @@ seed: number,
 /**
  * Whether the machine plays on from there, or holds that moment
  */
-playing: boolean, } | { "type": "ClearMachinePreview" } | { "type": "TryPalette", colors: Array<string> | null, } | { "type": "PlaySound", sound: string, volume: number, skip: number, length: number | null, } | { "type": "PlayMacro", name: string, } | { "type": "StopMacros" } | { "type": "ReadPowerFilters" };
+playing: boolean, } | { "type": "ClearMachinePreview" } | { "type": "TryPalette", colors: Array<string> | null, } | { "type": "PlaySound", sound: string, volume: number, skip: number, length: number | null, 
+/**
+ * Its volume at times after it starts, each in seconds, followed in a line from one to the next. Empty keeps
+ * `volume`.
+ */
+volumes: Array<[number, number]>, } | { "type": "PlayMacro", name: string, } | { "type": "StopMacros" } | { "type": "ReadPowerFilters" };

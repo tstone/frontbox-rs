@@ -1,7 +1,7 @@
 use axum::body::Bytes;
 use axum::extract::ws::{Message, Utf8Bytes};
 use frontbox_core::prelude::app_tracer::{
-  ConfigView, DriverState, StepEnding, TraceEvent, TracerControlEvent,
+  ConfigView, DriverState, SoundPreviewRequested, StepEnding, TraceEvent, TracerControlEvent,
 };
 use frontbox_core::prelude::{
   AppPlane, ConfigDomainValue, DEFAULT_LIGHT_RADIUS, Hardware, Resources, Rgb, RoutineCompleted,
@@ -207,19 +207,13 @@ impl ConsoleHub {
     let _ = control.send(TracerControlEvent::SetConfig { key, value });
   }
 
-  /// Play a sound from the content folder in the app, at `volume` (1.0 is as recorded), from `skip` seconds in, and cut
-  /// off after `length` seconds if given
-  pub fn play_sound(&self, sound: String, volume: f32, skip: f32, length: Option<f32>) {
+  /// Play a sound from the content folder in the app, as `request` says
+  pub fn play_sound(&self, request: SoundPreviewRequested) {
     let state = self.state.lock().unwrap();
     let Some(control) = &state.control else {
       return;
     };
-    let _ = control.send(TracerControlEvent::PlaySound {
-      sound,
-      volume,
-      skip,
-      length,
-    });
+    let _ = control.send(TracerControlEvent::PlaySound(request));
   }
 
   /// Read every power filter board in the app now. What they report comes back in the `PowerFilters` state.

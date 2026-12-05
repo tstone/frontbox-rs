@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
 
 use cpal::StreamError;
@@ -11,7 +11,7 @@ use kira::track::{TrackBuilder, TrackHandle};
 use kira::{AudioManager, Decibels, ResourceLimitReached, StartTime, Tween};
 
 use super::music::Music;
-use super::sound_manager_message::{MusicTrack, SceneSound, Volumes};
+use super::sound_manager_message::{MusicTrack, SceneSound, Sfx, Volumes};
 use crate::SoundKey;
 use crate::callout::CalloutRequest;
 
@@ -20,6 +20,8 @@ const CALLOUT_DUCK_DB: f32 = -12.0;
 /// How long a sound cut off before its end takes to fade out, or one started partway in to fade in, as starting or
 /// stopping one at once clicks
 const CUT_FADE: Duration = Duration::from_millis(15);
+/// How long a scene sound layer's volume takes to change when it's asked to change straight away, as a jump clicks
+const VOLUME_JUMP: Duration = Duration::from_millis(5);
 /// Kira hears from the audio driver every few milliseconds while the stream runs. This long without hearing from it means
 /// the stream has died, whether or not it reported an error.
 const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(1);
@@ -41,9 +43,13 @@ pub(super) struct Output {
   /// Times music passes, so each loop starts on the audio thread's clock rather than on a tick
   clock: ClockHandle,
   active_music: Option<Music>,
-  /// The sounds each scene playback is still playing, each with the layer that plays it, to change their volume and cut
-  /// them off if it's stopped
-  playback_sfx: HashMap<PlaybackId, Vec<(usize, StaticSoundHandle)>>,
+  /// The sounds each scene playback is still playing or about to, to change their volume and cut them off if it's
+  /// stopped
+  playback_sfx: HashMap<PlaybackId, Vec<SceneSfx>>,
+  /// Scene sound layers whose volume is moving through points in time
+  volume_moves: HashMap<SceneSound, VolumeMove>,
+  /// Sounds that aren't a scene's that follow a volume of their own while they play, as the console previews a scene's
+  volume_moves_sfx: Vec<(StaticSoundHandle, VolumeMove)>,
   /// The line being said. The [`SoundManager`](super::SoundManager) moves through its queue with this.
   pub active_callout: Option<ActiveCallout>,
   /// When kira last heard from the audio driver
@@ -78,6 +84,8 @@ impl Output {
       clock,
       active_music: None,
       playback_sfx: HashMap::new(),
+      volume_moves: HashMap::new(),
+      volume_moves_sfx: Vec::new(),
       active_callout: None,
       last_heartbeat: now,
     })
@@ -118,87 +126,127 @@ impl Output {
     Ok(())
   }
 
-  /// Play a sound at `volume`, where 1.0 is as recorded, from `skip` into it, and fade it out by `length` if given.
-  /// One a scene plays is kept track of until it ends, for
+  /// Play `sfx`, after its delay on the audio clock. One a scene plays is kept track of until it ends, for
   /// [`set_scene_sound_volume`](Self::set_scene_sound_volume) and [`stop_playback_sfx`](Self::stop_playback_sfx).
-  pub fn play_sfx(
-    &mut self,
-    key: &str,
-    sound: StaticSoundData,
-    volume: f32,
-    skip: Duration,
-    length: Option<Duration>,
-    scene: Option<SceneSound>,
-  ) {
-    log::debug!(target: "frontbox::sound", "🔊 Playing SFX '{}'", key);
-    let mut sound = sound.volume(amplitude_to_db(volume));
-    if !skip.is_zero() {
+  pub fn play_sfx(&mut self, sfx: &Sfx, sound: StaticSoundData, now: Instant) {
+    log::debug!(target: "frontbox::sound", "🔊 Playing SFX '{}'", sfx.key);
+    let mut sound = sound.volume(amplitude_to_db(sfx.volume));
+    if !sfx.skip.is_zero() {
       // starting partway in clicks as stopping early does
       sound = sound
-        .start_position(skip.as_secs_f64())
+        .start_position(sfx.skip.as_secs_f64())
         .fade_in_tween(Tween {
           duration: CUT_FADE,
           ..Default::default()
         });
     }
+    if !sfx.delay.is_zero() {
+      sound = sound.start_time(StartTime::Delayed(sfx.delay));
+    }
     match self.sfx_track.play(sound) {
       Ok(mut handle) => {
-        if let Some(length) = length {
+        if let Some(length) = sfx.length {
           let fade = CUT_FADE.min(length);
           handle.stop(Tween {
-            start_time: StartTime::Delayed(length - fade),
+            start_time: StartTime::Delayed(sfx.delay + length - fade),
             duration: fade,
             ..Default::default()
           });
         }
-        if let Some(SceneSound { playback, layer }) = scene {
-          self
-            .playback_sfx
-            .entry(playback)
-            .or_default()
-            .push((layer, handle));
+        if let Some(SceneSound { playback, layer }) = sfx.scene {
+          self.playback_sfx.entry(playback).or_default().push(SceneSfx {
+            layer,
+            handle,
+            starts: now + sfx.delay,
+          });
+        } else if !sfx.volumes.is_empty() {
+          let points: Vec<_> = sfx
+            .volumes
+            .iter()
+            .map(|(after, volume)| (sfx.delay + *after, *volume))
+            .collect();
+          self.volume_moves_sfx.push((handle, VolumeMove::new(&points, now)));
+          self.move_volumes(now);
         }
       }
-      Err(e) => log::error!(target: "frontbox::sound", "Failed to play SFX '{}': {:?}", key, e),
+      Err(e) => log::error!(target: "frontbox::sound", "Failed to play SFX '{}': {:?}", sfx.key, e),
     }
   }
 
-  /// Ease the sounds a scene's sound layer is still playing to `volume`, where 1.0 is as recorded, over `over`
-  pub fn set_scene_sound_volume(&mut self, scene: SceneSound, volume: f32, over: Duration) {
-    let Some(handles) = self.playback_sfx.get_mut(&scene.playback) else {
-      return;
-    };
-    let tween = Tween {
-      duration: over,
-      ..Default::default()
-    };
-    for (_, handle) in handles
-      .iter_mut()
-      .filter(|(layer, _)| *layer == scene.layer)
-    {
-      handle.set_volume(amplitude_to_db(volume), tween);
-    }
+  /// Moves the volume of the sounds a scene's sound layer is playing through `points`, each a volume where 1.0 is as
+  /// recorded at a time from `now`, in place of the points it had. [`move_volumes`](Self::move_volumes) moves them
+  /// along.
+  pub fn set_scene_sound_volume(&mut self, scene: SceneSound, points: &[(Duration, f32)], now: Instant) {
+    self.volume_moves.insert(scene, VolumeMove::new(points, now));
+    self.move_volumes(now);
   }
 
-  /// Fade out the sounds a scene playback is still playing
+  /// Has each sound whose volume is moving through points head for its next point, and hold the last once it's
+  /// passed. Returns when there's next something to do.
+  pub fn move_volumes(&mut self, now: Instant) -> Option<Instant> {
+    let mut next = None::<Instant>;
+    let mut wake_at = |at: Option<Instant>| {
+      if let Some(at) = at {
+        next = Some(next.map_or(at, |next| next.min(at)));
+      }
+      at.is_some()
+    };
+    let playback_sfx = &mut self.playback_sfx;
+    self.volume_moves.retain(|scene, moving| {
+      let (heading, at) = moving.move_on(now);
+      if let Some(tween) = heading
+        && let Some(sounds) = playback_sfx.get_mut(&scene.playback)
+      {
+        for sound in sounds.iter_mut().filter(|sound| sound.layer == scene.layer) {
+          sound.handle.set_volume(tween.0, tween.1);
+        }
+      }
+      wake_at(at)
+    });
+    self.volume_moves_sfx.retain_mut(|(handle, moving)| {
+      let (heading, at) = moving.move_on(now);
+      if let Some((volume, tween)) = heading {
+        handle.set_volume(volume, tween);
+      }
+      wake_at(at) && handle.state() != PlaybackState::Stopped
+    });
+    next
+  }
+
+  /// Fade out the sounds a scene playback is still playing, and drop those it hasn't started
   pub fn stop_playback_sfx(&mut self, playback: PlaybackId) {
-    let Some(handles) = self.playback_sfx.remove(&playback) else {
+    self.volume_moves.retain(|scene, _| scene.playback != playback);
+    let Some(sounds) = self.playback_sfx.remove(&playback) else {
       return;
     };
     log::debug!(target: "frontbox::sound", "🔊 Cutting off the sounds of {:?}", playback);
-    for (_, mut handle) in handles {
-      handle.stop(Tween {
+    for mut sound in sounds {
+      sound.handle.stop(Tween {
         duration: CUT_FADE,
         ..Default::default()
       });
     }
   }
 
+  /// Drop the sounds a scene playback was about to play that haven't started by `now`
+  pub fn cancel_pending_sfx(&mut self, playback: PlaybackId, now: Instant) {
+    let Some(sounds) = self.playback_sfx.get_mut(&playback) else {
+      return;
+    };
+    sounds.retain_mut(|sound| {
+      let pending = sound.starts > now;
+      if pending {
+        sound.handle.stop(Tween::default());
+      }
+      !pending
+    });
+  }
+
   /// Let go of the scene sounds that have ended
   pub fn forget_ended_sfx(&mut self) {
-    self.playback_sfx.retain(|_, handles| {
-      handles.retain(|(_, handle)| handle.state() != PlaybackState::Stopped);
-      !handles.is_empty()
+    self.playback_sfx.retain(|_, sounds| {
+      sounds.retain(|sound| sound.handle.state() != PlaybackState::Stopped);
+      !sounds.is_empty()
     });
   }
 
@@ -372,5 +420,60 @@ fn amplitude_to_db(amplitude: f32) -> Decibels {
   match amplitude > 0.0 {
     true => Decibels(20.0 * amplitude.log10()),
     false => Decibels::SILENCE,
+  }
+}
+
+/// A sound a scene's sound layer plays
+struct SceneSfx {
+  /// The layer that plays it, by its place among the scene's layers
+  layer: usize,
+  handle: StaticSoundHandle,
+  /// When it starts, or started
+  starts: Instant,
+}
+
+/// A volume moving through points in time
+struct VolumeMove {
+  /// When each volume is reached, in order, the ones passed taken off
+  points: VecDeque<(Instant, f32)>,
+  /// The point the sounds were last sent toward, so they're sent once for each
+  heading_to: Option<Instant>,
+}
+
+impl VolumeMove {
+  /// Through `points`, each a volume where 1.0 is as recorded at a time from `now`
+  fn new(points: &[(Duration, f32)], now: Instant) -> Self {
+    Self {
+      points: points
+        .iter()
+        .map(|(after, volume)| (now + *after, *volume))
+        .collect(),
+      heading_to: None,
+    }
+  }
+
+  /// Moves on to `now`. Gives the volume its sounds head for next and how, when that's changed since the last time,
+  /// and when it next needs moving on, or `None` once it's at its last point.
+  fn move_on(&mut self, now: Instant) -> (Option<(Decibels, Tween)>, Option<Instant>) {
+    let mut passed = None;
+    while self.points.front().is_some_and(|(at, _)| *at <= now) {
+      passed = self.points.pop_front();
+    }
+    let tween = |volume: f32, over: Duration| {
+      let tween = Tween {
+        duration: over,
+        ..Default::default()
+      };
+      (amplitude_to_db(volume), tween)
+    };
+    match self.points.front() {
+      Some(&(at, _)) if self.heading_to == Some(at) => (None, Some(at)),
+      Some(&(at, volume)) => {
+        self.heading_to = Some(at);
+        (Some(tween(volume, at - now)), Some(at))
+      }
+      // a change straight away is still eased a little, as a jump clicks
+      None => (passed.map(|(_, volume)| tween(volume, VOLUME_JUMP)), None),
+    }
   }
 }

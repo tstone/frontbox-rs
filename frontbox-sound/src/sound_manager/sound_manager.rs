@@ -14,7 +14,7 @@ use tokio::time::MissedTickBehavior;
 use super::connection::Connection;
 use super::output::{ActiveCallout, Output};
 use super::output_device::{Opened, OutputDevice};
-use super::sound_manager_message::{MusicTrack, SceneSound, SoundManagerMessage, Volumes};
+use super::sound_manager_message::{MusicTrack, SoundManagerMessage, Sfx, Volumes};
 use crate::callout::{CalloutQueue, CalloutRequest};
 use crate::{CalloutCompleted, SoundKey};
 
@@ -71,12 +71,18 @@ impl SoundManager {
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
     loop {
+      // a scene sound layer's volume moves on between ticks, at each of its points
+      let volume_moves = match &mut self.connection {
+        Connection::Connected(output) => output.move_volumes(Instant::now()),
+        _ => None,
+      };
       tokio::select! {
         message = self.rx.recv() => match message {
           Some(message) => self.handle(message),
           None => break,
         },
         _ = tick.tick() => self.on_tick(),
+        _ = sleep_until(volume_moves) => {}
       }
     }
   }
@@ -86,12 +92,15 @@ impl SoundManager {
       SoundManagerMessage::PreloadPath(name, path) => self.preload(name, path),
       SoundManagerMessage::PreloadEmbedded(name, bytes) => self.preload_embedded(name, bytes),
       SoundManagerMessage::PreloadAdded(name, bytes) => self.preload_embedded(name, bytes),
-      SoundManagerMessage::PlaySfx(key, volume, skip, length, scene) => {
-        self.play_sfx(key, volume, skip, length, scene)
-      }
-      SoundManagerMessage::SetSceneSoundVolume(scene, volume, over) => {
+      SoundManagerMessage::PlaySfx(sfx) => self.play_sfx(sfx),
+      SoundManagerMessage::SetSceneSoundVolume(scene, points) => {
         if let Connection::Connected(output) = &mut self.connection {
-          output.set_scene_sound_volume(scene, volume, over);
+          output.set_scene_sound_volume(scene, &points, Instant::now());
+        }
+      }
+      SoundManagerMessage::CancelPendingSfx(playback) => {
+        if let Connection::Connected(output) = &mut self.connection {
+          output.cancel_pending_sfx(playback, Instant::now());
         }
       }
       SoundManagerMessage::StopPlaybackSfx(playback) => {
@@ -292,23 +301,16 @@ impl SoundManager {
     }
   }
 
-  fn play_sfx(
-    &mut self,
-    key: SoundKey,
-    volume: f32,
-    skip: Duration,
-    length: Option<Duration>,
-    scene: Option<SceneSound>,
-  ) {
-    let Some(sound) = self.sounds.get(&key) else {
-      log::error!(target: "frontbox::sound", "🔊 Sound with key '{}' not found", key);
+  fn play_sfx(&mut self, sfx: Sfx) {
+    let Some(sound) = self.sounds.get(&sfx.key) else {
+      log::error!(target: "frontbox::sound", "🔊 Sound with key '{}' not found", sfx.key);
       return;
     };
     let Connection::Connected(output) = &mut self.connection else {
-      log::debug!(target: "frontbox::sound", "🔇 No audio output, skipped SFX '{}'", key);
+      log::debug!(target: "frontbox::sound", "🔇 No audio output, skipped SFX '{}'", sfx.key);
       return;
     };
-    output.play_sfx(&key, sound.clone(), volume, skip, length, scene);
+    output.play_sfx(&sfx, sound.clone(), Instant::now());
   }
 
   fn play_callout(&mut self, request: CalloutRequest) {
@@ -453,4 +455,12 @@ struct MusicRequest {
 
 fn report(completed_tx: &mpsc::UnboundedSender<CalloutCompleted>, key: &'static str, played: bool) {
   let _ = completed_tx.send(CalloutCompleted { key, played });
+}
+
+/// Waits until `at`, or forever without one
+async fn sleep_until(at: Option<Instant>) {
+  match at {
+    Some(at) => tokio::time::sleep_until(at.into()).await,
+    None => std::future::pending().await,
+  }
 }

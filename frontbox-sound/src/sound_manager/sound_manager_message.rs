@@ -15,20 +15,15 @@ pub(crate) enum SoundManagerMessage {
   PreloadEmbedded(SoundKey, &'static [u8]),
   /// A sound code added to the app's resources, as the contents a file of it would have
   PreloadAdded(SoundKey, Arc<[u8]>),
-  /// A preloaded sound, at a volume where 1.0 is as recorded, from a time into it, and cut off after a time if given.
-  /// One a scene plays names its layer, so [`SetSceneSoundVolume`](Self::SetSceneSoundVolume) can change its volume
-  /// and [`StopPlaybackSfx`](Self::StopPlaybackSfx) can cut it off.
-  PlaySfx(
-    SoundKey,
-    f32,
-    Duration,
-    Option<Duration>,
-    Option<SceneSound>,
-  ),
-  /// Ease the sounds a scene's sound layer is playing to a volume where 1.0 is as recorded, over the time given
-  SetSceneSoundVolume(SceneSound, f32, Duration),
-  /// Cut off the sounds a playback is still playing
+  PlaySfx(Sfx),
+  /// Move the volume of the sounds a scene's sound layer is playing (or about to) through these points, in order, each
+  /// a volume where 1.0 is as recorded at a time from now: in a line from each to the next, holding the last. Replaces
+  /// the points sent before.
+  SetSceneSoundVolume(SceneSound, Vec<(Duration, f32)>),
+  /// Cut off the sounds a playback is still playing, and those it's about to
   StopPlaybackSfx(PlaybackId),
+  /// Drop the sounds a playback is about to play that haven't started, as its clock stopped or was put somewhere else
+  CancelPendingSfx(PlaybackId),
   PlayCallout(CalloutRequest),
   /// The operator's volumes
   SetVolumes(Volumes),
@@ -56,6 +51,42 @@ impl MusicTrack {
       Found::Added(bytes) => StaticSoundData::from_cursor(Cursor::new(bytes.clone())),
     };
     loaded.map_err(|error| format!("{error:?}"))
+  }
+}
+
+/// A preloaded sound to play
+#[derive(Debug, Clone)]
+pub(crate) struct Sfx {
+  pub key: SoundKey,
+  /// 1.0 is as recorded
+  pub volume: f32,
+  /// How far into the sound to start from
+  pub skip: Duration,
+  /// How long it plays before it's cut off, or to its end
+  pub length: Option<Duration>,
+  /// How long from now it starts, as a scene's sound is sent before its time to start on the audio clock
+  pub delay: Duration,
+  /// For one that isn't a scene's, its volume at times after it starts, followed in a line from one to the next. A
+  /// scene's follows its layer's, from [`SetSceneSoundVolume`](SoundManagerMessage::SetSceneSoundVolume).
+  pub volumes: Vec<(Duration, f32)>,
+  /// The scene's sound layer that plays it, if one does, so
+  /// [`SetSceneSoundVolume`](SoundManagerMessage::SetSceneSoundVolume) can change its volume and
+  /// [`StopPlaybackSfx`](SoundManagerMessage::StopPlaybackSfx) can cut it off
+  pub scene: Option<SceneSound>,
+}
+
+impl Sfx {
+  /// The sound `key`, as recorded and all the way through, now
+  pub fn new(key: impl Into<SoundKey>) -> Self {
+    Self {
+      key: key.into(),
+      volume: 1.0,
+      skip: Duration::ZERO,
+      length: None,
+      delay: Duration::ZERO,
+      volumes: Vec::new(),
+      scene: None,
+    }
   }
 }
 

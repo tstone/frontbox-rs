@@ -43,11 +43,16 @@ export async function deleteResourceFile(kind: 'images' | 'fonts' | 'sounds' | '
   if (!response.ok) throw new Error((await response.text()) || "The file couldn't be deleted")
 }
 
-/** A music track's settings, which have nothing in them for one without any. Throws what to show if they can't be read. */
-export async function readTrack(name: string): Promise<Track> {
+/**
+ * A music track's settings, which have nothing in them for one without any. A settings file that's there but can't be
+ * read gives none, with `unreadable` saying why, so they can be set again and saved over it. Throws what to show for a
+ * track that isn't there.
+ */
+export async function readTrack(name: string): Promise<{ track: Track; unreadable?: string }> {
   const response = await fetch(trackUrl(name))
-  if (!response.ok) throw new Error((await response.text()) || "The track's settings couldn't be read")
-  return response.json()
+  if (response.status === 404) throw new Error('There is no such track')
+  if (!response.ok) return { track: {}, unreadable: (await response.text()) || "The track's settings couldn't be read" }
+  return { track: await response.json() }
 }
 
 /** Writes a music track's settings. Throws what to show if they can't be saved. */
