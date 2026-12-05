@@ -1377,6 +1377,8 @@ export const BRANCHING: Range = { ...UNIT, rest: 0.3 }
 export const STEPS: Range = { min: 0, max: 10, step: 0.1, rest: 0 }
 /** An envelope's attack or release, in seconds: fine enough for a few milliseconds */
 export const SLEW: Range = { min: 0, max: 2, step: 0.005, rest: 0 }
+/** Decibels an envelope is turned up or down by before its gate */
+export const GAIN: Range = { min: -24, max: 24, step: 0.5, rest: 0 }
 /** Waves per scene cycle, at least one, as `MIN_RATE` in frontbox-gfx has it. Fractions carry a wave on across cycles. */
 export const WAVE_RATE: Range = { min: 1, max: 16, step: 0.25, rest: 1 }
 /** Beats of the music per wave, for a modulator synced to them: from a sixteenth note up to four bars of four */

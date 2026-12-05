@@ -1,4 +1,4 @@
-import { gated, shaped, type Dynamics } from '../../lib/dynamics'
+import { level, shaped, type Dynamics } from '../../lib/dynamics'
 
 /** Points a graph's line is drawn through */
 const SAMPLES = 120
@@ -7,7 +7,7 @@ const SAMPLES = 120
 const RATE = 200
 
 /**
- * An external envelope's gate and slew, drawn: what the gate lets through of each level (in along, out up), and a
+ * An external envelope's gain, gate and slew, drawn: what comes out for each level going in (in along, out up), and a
  * made-up sound going through both, the way the envelope follows a real one. The sound is a hum under two hits and a
  * quiet note between them, so it shows the quiet being ignored and the hits' rise and fall.
  */
@@ -17,7 +17,7 @@ export default function EnvelopeGraphs(props: { dynamics: Dynamics }) {
   const transfer = () =>
     Array.from({ length: SAMPLES + 1 }, (_, index) => {
       const value = index / SAMPLES
-      return `${value},${y(gated(value, props.dynamics))}`
+      return `${value},${y(level(value, props.dynamics))}`
     }).join(' ')
 
   /** Seconds shown: enough for the second hit's release to play out */
@@ -34,10 +34,11 @@ export default function EnvelopeGraphs(props: { dynamics: Dynamics }) {
       <figure>
         <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
           <line class="scene-curve-guide" x1="0" y1="1" x2="1" y2="0" />
-          <line class="scene-envelope-threshold" x1={props.dynamics.threshold} x2={props.dynamics.threshold} y1="0" y2="1" />
+          {/* across, as the threshold is on the level once it's turned up */}
+          <line class="scene-envelope-threshold" x1="0" x2="1" y1={y(props.dynamics.threshold)} y2={y(props.dynamics.threshold)} />
           <polyline class="scene-curve-line" points={transfer()} />
         </svg>
-        <figcaption>Gate: in → out</figcaption>
+        <figcaption>Gain and gate: in → out</figcaption>
       </figure>
       <figure>
         <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">

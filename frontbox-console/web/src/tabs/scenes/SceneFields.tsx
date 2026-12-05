@@ -27,9 +27,11 @@ import type { Value } from '../../types/generated/Value'
 import type { VisitResponse } from '../../types/generated/VisitResponse'
 import CurvePicker, { CurveGraph } from './CurvePicker'
 import EnvelopeGraphs from './EnvelopeGraphs'
+import InfoTip from '../../components/InfoTip'
+import { fromDecibels } from '../../lib/dynamics'
 import { curveHeight, curveText, PLAIN_CURVES } from './curves'
 import NumberBox from './NumberBox'
-import { field, followedRegion, freshVariableName, fullSpread, HUE, isOpen, item, layerLabel, newPick, newSweep, newVisit, sweepPaths, withLayerNamed, withNewPath, poolOf, removed, SLEW, soundLabel, unwrapValue, variableReads, spreadFits, startingValue, STEPS, UNIT, variant, WAVE_BEATS, WAVE_RATE, withNewModulator, withSoundNamed, withVariable, withTiming, wrapValue, type Lens, type PropValue,type Range, type Ranges, type LayerSurfaces, type Scene, type SceneValue, type Selection, type Surface, type Vec2 } from './sceneModel'
+import { field, followedRegion, freshVariableName, fullSpread, HUE, isOpen, item, layerLabel, newPick, newSweep, newVisit, sweepPaths, withLayerNamed, withNewPath, poolOf, removed, SLEW, GAIN, soundLabel, unwrapValue, variableReads, spreadFits, startingValue, STEPS, UNIT, variant, WAVE_BEATS, WAVE_RATE, withNewModulator, withSoundNamed, withVariable, withTiming, wrapValue, type Lens, type PropValue,type Range, type Ranges, type LayerSurfaces, type Scene, type SceneValue, type Selection, type Surface, type Vec2 } from './sceneModel'
 
 /** The scene being edited, for fields whose edits reach past their own place in it */
 export const SceneContext = createContext<Lens<Scene>>()
@@ -80,10 +82,20 @@ function useScene() {
 }
 
 /** A value's control and the label above it */
-export function FieldRow(props: { label: string; children: any; /** Beside the label rather than under it, for a small control */ inline?: boolean }) {
+export function FieldRow(props: {
+  label: string
+  children: any
+  /** Beside the label rather than under it, for a small control */
+  inline?: boolean
+  /** What it does, shown on an "i" beside the label rather than taking up room under it */
+  info?: string
+}) {
   return (
     <div class="scene-field" classList={{ 'scene-field-inline': props.inline }}>
-      <span class="scene-field-label">{props.label}</span>
+      <span class="scene-field-label">
+        {props.label}
+        <Show when={props.info}>{(info) => <InfoTip text={info()} />}</Show>
+      </span>
       {props.children}
     </div>
   )
@@ -905,7 +917,7 @@ function VisitField(props: { label: string; lens: Lens<VisitResponse<SceneValue>
       <FieldRow label="To">
         <ValueField label={`${props.label} to`} ranges={props.ranges} lens={field(props.lens, 'to')} />
       </FieldRow>
-      <FieldRow label="Smooth in">
+      <FieldRow label="Smooth in" info="Times are in the traversal's steps, so they keep their shape at any speed. For a traversal that goes by distance, a step is one unit of travel.">
         <NumberField label={`${props.label} smooth in`} range={STEPS} value={response().smooth_in} onChange={field(props.lens, 'smooth_in').set} />
       </FieldRow>
       <FieldRow label="Hold">
@@ -927,9 +939,6 @@ function VisitField(props: { label: string; lens: Lens<VisitResponse<SceneValue>
       </Show>
       {curveField('curve_in', 'Curve in')}
       <Show when={!stays()}>{curveField('curve_out', 'Curve out')}</Show>
-      <p class="scene-note">
-        Times are in the traversal's steps, so they keep their shape at any speed. For a traversal that goes by distance, a step is one unit of travel.
-      </p>
       <FieldRow label="Overlapping visits">
         <Dropdown label={`${props.label} overlapping visits`} options={OVERLAP_OPTIONS} value={response().overlap} onChange={field(props.lens, 'overlap').set} />
       </FieldRow>
@@ -960,7 +969,7 @@ function ModulatedField(props: { label: string; lens: Lens<Modulated>; ranges: R
   }
 
   return (
-    <>
+    <div class="scene-prop-group">
       <div class="scene-modulator-pick">
         <Dropdown label={`${props.label} modulator`} options={options()} value={chosen()} onChange={field(props.lens, 'modulator').set} />
         <button type="button" class="scene-icon-button" aria-label={`Edit modulator ${chosen()}`} title="Edit this modulator" disabled={missing()} onClick={() => showModulator(chosen())}>
@@ -969,13 +978,13 @@ function ModulatedField(props: { label: string; lens: Lens<Modulated>; ranges: R
         <button type="button" class="scene-icon-button" aria-label={`New modulator for ${props.label}`} title="New modulator" onClick={addModulator}>
           <Plus aria-hidden="true" />
         </button>
+        <InfoTip text="The modulator sets the wave's shape and rate, and can be shared. The phase under it shifts this prop's wave along, and keyframing it can speed the wave up or slow it down." />
       </div>
       <Show when={missing()}>
         <p class="scene-note scene-note-warn">The scene has no modulator by that name, so this reads as zero.</p>
       </Show>
       <SpreadField label={props.label} ranges={props.ranges} like={props.fallback} lens={field(props.lens, 'spread')} />
-      <p class="scene-note">The modulator sets the wave's shape and rate, and can be shared. The phase under it shifts this prop's wave along, and keyframing it can speed the wave up or slow it down.</p>
-    </>
+    </div>
   )
 }
 
@@ -1058,10 +1067,12 @@ function SweepField(props: { label: string; lens: Lens<Sweep> }) {
       <Show when={index() >= 0 && !shared() && !usable()}>
         <p class="scene-note scene-note-warn">That layer has no shape on the same lights or display as this one, so the scene won't play until this follows another.</p>
       </Show>
-      <FieldRow label="Past the ends">
+      <FieldRow
+        label="Past the ends"
+        info="Follows the outline of another layer's shape, which can be a layer that isn't visible. Its position, under it, is how far along that is, from 0 to 1, and keyframing it from 0 to 1 goes along once. Past 1, it goes around again, holds at the end, or comes back the way it went."
+      >
         <Dropdown label={`${props.label} past the ends`} options={ENDS_OPTIONS} value={ends()} onChange={(next) => field(props.lens, 'ends').set(next)} />
       </FieldRow>
-      <p class="scene-note">Follows the outline of another layer's shape, which can be a layer that isn't visible. Its position, under it, is how far along that is, from 0 to 1, and keyframing it from 0 to 1 goes along once. Past 1, it goes around again, holds at the end, or comes back the way it went.</p>
     </>
   )
 }
@@ -1129,9 +1140,17 @@ function ExternalEnvelopeField(props: { label: string; lens: Lens<ExternalEnvelo
     if (current) setAnalysis({ Band: { Custom: { ...current, ...change } } })
   }
 
+  /** What the source tip says: how it moves with the sound or the music */
+  const sourceInfo = () =>
+    chosen() === null
+      ? "Moves with the music playing on the machine, from the low end of its range when it's silent to the high end at its loudest, through a crossfade as each track is heard. A track is only followed once it's been analyzed, in the Resources tab. To see it here, pick a preview track beside the clapperboard and play."
+      : "Moves from the low end of its range when the sound is silent to the high end at its loudest, wherever the sound is on the timeline. How loud the sound is set to play doesn't change it."
+
   return (
-    <>
-      <Dropdown label={`${props.label} sound`} options={options()} value={chosen() === null ? MUSIC : index() < 0 ? 'missing' : String(index())} onChange={follow} />
+    <div class="scene-prop-group">
+      <FieldRow label="Source" info={sourceInfo()}>
+        <Dropdown label={`${props.label} sound`} options={options()} value={chosen() === null ? MUSIC : index() < 0 ? 'missing' : String(index())} onChange={follow} />
+      </FieldRow>
       <Show when={chosen() !== null && index() < 0}>
         <p class="scene-note scene-note-warn">The scene has no sound by that name, so this stays at the low end of its range.</p>
       </Show>
@@ -1141,63 +1160,52 @@ function ExternalEnvelopeField(props: { label: string; lens: Lens<ExternalEnvelo
       <Show when={custom()}>
         {(range) => (
           <>
-            <FieldRow label="From Hz" inline>
+            <FieldRow
+              label="From Hz"
+              inline
+              info={`Made of the octaves around ${octavesIn(range().from, range().to)
+                .map((octave) => hertz(OCTAVES[octave]))
+                .join(', ')}, each an octave wide, so its edges are soft rather than exactly where it says.`}
+            >
               <NumberBox aria-label={`${props.label} band from, in Hz`} min="1" step="1" value={range().from} onNumber={(from) => from > 0 && setCustom({ from: Math.round(from) })} />
             </FieldRow>
             <FieldRow label="To Hz" inline>
               <NumberBox aria-label={`${props.label} band to, in Hz`} min="1" step="1" value={range().to} onNumber={(to) => to > 0 && setCustom({ to: Math.round(to) })} />
             </FieldRow>
-            <Show
-              when={range().to > range().from}
-              fallback={<p class="scene-note scene-note-warn">A band runs from a lower frequency to a higher one.</p>}
-            >
-              <p class="scene-note">
-                Made of the octaves around {octavesIn(range().from, range().to).map((octave) => hertz(OCTAVES[octave])).join(', ')}, each an octave wide, so its edges
-                are soft rather than exactly where it says.
-              </p>
+            <Show when={range().to <= range().from}>
+              <p class="scene-note scene-note-warn">A band runs from a lower frequency to a higher one.</p>
             </Show>
           </>
         )}
       </Show>
       <SpreadField label={props.label} ranges={props.ranges} like={props.fallback} lens={field(props.lens, 'spread')} />
-      <FieldRow label="Attack">
+      <FieldRow label="Gain dB" info="Turns the curve up (or down) before anything else, so a quiet band reaches the top of its range. Anything turned up past the peak stays at the peak.">
+        <NumberField label={`${props.label} gain, in decibels`} range={GAIN} value={props.lens.get().gain ?? 0} onChange={(gain) => field(props.lens, 'gain').set(gain || undefined)} />
+      </FieldRow>
+      <FieldRow label="Attack" info="The fewest seconds it takes to rise all the way, smoothing out flicker. 0 rises as fast as the sound does.">
         <NumberField label={`${props.label} attack`} range={SLEW} value={props.lens.get().attack ?? 0} onChange={(attack) => field(props.lens, 'attack').set(attack || undefined)} />
       </FieldRow>
-      <FieldRow label="Release">
+      <FieldRow label="Release" info="The fewest seconds it takes to fall all the way, so a hit fades rather than snapping off. It carries the value down to nothing after the sound drops under the threshold.">
         <NumberField label={`${props.label} release`} range={SLEW} value={props.lens.get().release ?? 0} onChange={(release) => field(props.lens, 'release').set(release || undefined)} />
       </FieldRow>
-      <FieldRow label="Threshold">
+      <FieldRow label="Threshold" info="How high the curve has to be, after the gain, to come through as it is. Below it, the curve is pushed down so the quiet between hits is ignored. 0 lets everything through.">
         <NumberField label={`${props.label} threshold`} range={UNIT} value={props.lens.get().threshold ?? 0} onChange={(threshold) => field(props.lens, 'threshold').set(threshold || undefined)} />
       </FieldRow>
       <Show when={(props.lens.get().threshold ?? 0) > 0}>
-        <FieldRow label="Ratio">
+        <FieldRow label="Ratio" info="How steeply the curve falls below the threshold. A gate shuts it; a ratio slopes it, letting a little through and fading in toward the threshold.">
           <Dropdown label={`${props.label} ratio`} options={ratioOptions(props.lens.get().ratio)} value={String(props.lens.get().ratio ?? GATE)} onChange={(ratio) => field(props.lens, 'ratio').set(ratio === GATE ? undefined : Number(ratio))} />
         </FieldRow>
       </Show>
       <EnvelopeGraphs
         dynamics={{
+          gain: fromDecibels(props.lens.get().gain ?? 0),
           attack: props.lens.get().attack ?? 0,
           release: props.lens.get().release ?? 0,
           threshold: props.lens.get().threshold ?? 0,
           ratio: props.lens.get().ratio ?? Infinity,
         }}
       />
-      <p class="scene-note">
-        Below the threshold the curve is pushed down, so the quiet between hits is ignored: shut by a gate, or sloped by a ratio, which lets a little through and
-        fades in toward the threshold.
-      </p>
-      <Show
-        when={chosen() === null}
-        fallback={
-          <p class="scene-note">Moves from the low end of its range when the sound is silent to the high end at its loudest, wherever the sound is on the timeline. Attack and release are the fewest seconds it takes to rise all the way and fall all the way, smoothing out flicker. How loud the sound is set to play doesn't change it.</p>
-        }
-      >
-        <p class="scene-note">
-          Moves with the music playing on the machine, from the low end of its range when it's silent to the high end at its loudest, through a crossfade as each
-          track is heard. A track is only followed once it's been analyzed, in the Resources tab. To see it here, pick a preview track beside the clapperboard and play.
-        </p>
-      </Show>
-    </>
+    </div>
   )
 }
 
@@ -1248,10 +1256,12 @@ export function ModulatorFields(props: { label: string; lens: Lens<Modulator> })
       >
         {(beats) => (
           <>
-            <FieldRow label="Beats">
+            <FieldRow
+              label="Beats"
+              info={`A wave every ${beats() === 1 ? 'beat' : `${beats()} beats`} of the music playing, at the tempo in its track file. Without music it keeps time at 120 beats a minute; here, pick a preview track beside the clapperboard to follow its tempo.`}
+            >
               <NumberField label={`${props.label} beats`} range={WAVE_BEATS} value={beats()} onChange={(beats) => field(props.lens, 'beats').set(Math.max(WAVE_BEATS.min, beats))} />
             </FieldRow>
-            <p class="scene-note">A wave every {beats() === 1 ? 'beat' : `${beats()} beats`} of the music playing, at the tempo in its track file. Without music, and in this preview, it keeps time at 120 beats a minute.</p>
           </>
         )}
       </Show>

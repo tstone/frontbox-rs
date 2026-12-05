@@ -4163,3 +4163,16 @@ label.scene-button:hover {
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
 }
+
+/* a prop's fields under its kind, such as an envelope's or a modulator's: spaced apart, as the prop's own column is tight */
+.scene-prop-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+/* the "i" beside the modulator dropdown and its buttons */
+.scene-modulator-pick .info-tip {
+  align-self: center;
+}

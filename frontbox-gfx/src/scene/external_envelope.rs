@@ -25,6 +25,11 @@ pub struct ExternalEnvelope {
   /// The range it moves through, from where the curve is at 0 to where it's at its peak. For a `Vec2` or a color, every
   /// part moves together.
   pub spread: Spread,
+  /// Decibels the curve is turned up (or down, below 0) by before anything else, so a quiet band reaches the top of its
+  /// spread. What's turned up past the peak stays at the peak.
+  #[serde(default, skip_serializing_if = "is_zero")]
+  #[cfg_attr(feature = "ts", ts(as = "Option<f32>", optional))]
+  pub gain: f32,
   /// Seconds the curve takes to rise from 0 to its peak, at the fastest. 0 rises as fast as the content does.
   #[serde(default, skip_serializing_if = "is_zero")]
   #[cfg_attr(feature = "ts", ts(as = "Option<f32>", optional))]
@@ -50,11 +55,18 @@ impl ExternalEnvelope {
     Self {
       source,
       spread,
+      gain: 0.0,
       attack: 0.0,
       release: 0.0,
       threshold: 0.0,
       ratio: None,
     }
+  }
+
+  /// Turns the curve up by `decibels` before it's gated and slewed
+  pub fn gain(mut self, decibels: f32) -> Self {
+    self.gain = decibels;
+    self
   }
 
   /// Gates the curve below `threshold`, from 0 to 1 of its peak: shut, unless a `ratio` slopes it
@@ -69,9 +81,10 @@ impl ExternalEnvelope {
     self
   }
 
-  /// How its curve is gated and slewed
+  /// How its curve is turned up, gated, and slewed
   pub fn dynamics(&self) -> Dynamics {
     Dynamics {
+      gain: 10f32.powf(self.gain / 20.0),
       attack: self.attack,
       release: self.release,
       threshold: self.threshold,
@@ -227,7 +240,7 @@ impl Band {
 pub struct EnvelopeKey {
   pub source: EnvelopeSource,
   /// As bits ([`Dynamics::bits`]), so keys can be compared and hashed
-  dynamics: [u32; 4],
+  dynamics: [u32; 5],
 }
 
 impl EnvelopeKey {
@@ -235,8 +248,8 @@ impl EnvelopeKey {
     Dynamics::from_bits(self.dynamics)
   }
 
-  /// Errors for an attack or release that isn't 0 or more seconds, a threshold that isn't from 0 to 1 or a ratio under
-  /// 1, or a band that isn't a range of frequencies
+  /// Errors for an attack or release that isn't 0 or more seconds, a gain that isn't a number of decibels, a threshold
+  /// that isn't from 0 to 1 or a ratio under 1, or a band that isn't a range of frequencies
   pub fn check(&self) -> Result<(), SceneError> {
     let sound = self.source.followed();
     if let Analysis::Band(band) = self.source.analysis()
@@ -249,18 +262,22 @@ impl EnvelopeKey {
     if !(seconds(dynamics.attack) && seconds(dynamics.release)) {
       return Err(SceneError::NegativeSlew { sound });
     }
-    if !((0.0..=1.0).contains(&dynamics.threshold) && dynamics.ratio >= 1.0) {
+    let gain = dynamics.gain.is_finite() && dynamics.gain > 0.0;
+    if !(gain && (0.0..=1.0).contains(&dynamics.threshold) && dynamics.ratio >= 1.0) {
       return Err(SceneError::NoGate { sound });
     }
     Ok(())
   }
 }
 
-/// How an [`ExternalEnvelope`] shapes the curve it follows: gated below `threshold` by `ratio`, then slewed by `attack`
-/// and `release`. Gating first, as a gate's own attack and release do, lets the release carry the value down to 0 once
-/// the content falls under the threshold, rather than cutting its fall short there.
+/// How an [`ExternalEnvelope`] shapes the curve it follows: turned up by `gain`, gated below `threshold` by `ratio`, then
+/// slewed by `attack` and `release`, as a mixing desk's channel has its gain before its gate. Gating before the slew, as
+/// a gate's own attack and release do, lets the release carry the value down to 0 once the content falls under the
+/// threshold, rather than cutting its fall short there.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Dynamics {
+  /// What the curve is multiplied by first, up to its peak at most: 1 leaves it as it is
+  pub gain: f32,
   /// Seconds the curve takes to rise from 0 to its peak, at the fastest
   pub attack: f32,
   /// Seconds the curve takes to fall from its peak to 0, at the fastest
@@ -272,9 +289,10 @@ pub struct Dynamics {
 }
 
 impl Dynamics {
-  /// Slewed by `attack` and `release`, with no gate
+  /// Slewed by `attack` and `release`, with no gain or gate
   pub fn slew(attack: f32, release: f32) -> Self {
     Self {
+      gain: 1.0,
       attack,
       release,
       threshold: 0.0,
@@ -291,7 +309,12 @@ impl Dynamics {
     self.threshold * (value / self.threshold).powf(self.ratio)
   }
 
-  /// `content`'s values gated, then slewed from 0 before the first
+  /// `value`, from 0 to 1, turned up by the gain, up to the peak at most, then gated
+  pub fn level(&self, value: f32) -> f32 {
+    self.gated((value * self.gain).min(1.0))
+  }
+
+  /// `content`'s values turned up and gated ([`Self::level`]), then slewed from 0 before the first
   pub(crate) fn shaped(&self, content: &EnvelopeContent) -> Vec<f32> {
     let (rise, fall) = (
       most_per_value(content.rate, self.attack),
@@ -302,19 +325,20 @@ impl Dynamics {
       .values
       .iter()
       .map(|value| {
-        at = self.gated(*value).clamp(at - fall, at + rise);
+        at = self.level(*value).clamp(at - fall, at + rise);
         at
       })
       .collect()
   }
 
-  pub(crate) fn bits(&self) -> [u32; 4] {
-    [self.attack, self.release, self.threshold, self.ratio].map(f32::to_bits)
+  pub(crate) fn bits(&self) -> [u32; 5] {
+    [self.gain, self.attack, self.release, self.threshold, self.ratio].map(f32::to_bits)
   }
 
-  fn from_bits(bits: [u32; 4]) -> Self {
-    let [attack, release, threshold, ratio] = bits.map(f32::from_bits);
+  fn from_bits(bits: [u32; 5]) -> Self {
+    let [gain, attack, release, threshold, ratio] = bits.map(f32::from_bits);
     Self {
+      gain,
       attack,
       release,
       threshold,
@@ -814,6 +838,17 @@ mod tests {
   }
 
   #[test]
+  fn gain_turns_the_curve_up_before_the_gate_and_stops_at_the_peak() {
+    let envelope = ExternalEnvelope::new(EnvelopeSource::sound("hits"), Spread::Float(0.0, 1.0));
+    let doubled = envelope.clone().gain(20.0 * 2f32.log10()).threshold(0.5).dynamics();
+    assert!((doubled.level(0.3) - 0.6).abs() < 1e-5, "0.3 doubled is over the threshold");
+    assert_eq!(doubled.level(0.2), 0.0, "0.2 doubled is still under it");
+    assert_eq!(doubled.level(0.8), 1.0, "past the peak stays at it");
+    assert!(envelope.clone().gain(-6.0).key().check().is_ok());
+    assert!(envelope.gain(f32::INFINITY).key().check().is_err());
+  }
+
+  #[test]
   fn a_gated_curve_releases_down_to_nothing_rather_than_stopping_at_the_threshold() {
     // loud, then quiet under the threshold: the release carries it down from the loud value
     let dynamics = Dynamics {
@@ -832,7 +867,7 @@ mod tests {
   fn it_round_trips_through_ron_with_defaults_left_out() {
     let plain = ExternalEnvelope::new(EnvelopeSource::sound("hits"), Spread::Float(0.0, 1.0));
     let slewed = plain.clone().attack(0.01).release(0.2);
-    let gated = plain.clone().threshold(0.25);
+    let gated = plain.clone().gain(6.0).threshold(0.25);
     let sloped = plain.clone().threshold(0.25).ratio(3.0);
     for envelope in [plain, slewed, gated, sloped] {
       let prop = Prop::<f32>::ExternalEnvelope(envelope.clone());
@@ -848,6 +883,7 @@ mod tests {
         "{written}"
       );
       assert_eq!(written.contains("threshold"), envelope.threshold != 0.0, "{written}");
+      assert_eq!(written.contains("gain"), envelope.gain != 0.0, "{written}");
       assert_eq!(written.contains("ratio"), envelope.ratio.is_some(), "{written}");
     }
   }

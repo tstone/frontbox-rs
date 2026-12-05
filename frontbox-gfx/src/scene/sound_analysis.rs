@@ -194,7 +194,7 @@ impl FollowedCurve {
 /// The curves a [`SoundAnalysis`] has worked out for following it, by analysis, attack, and release. Kept with it as
 /// they're asked for, so they aren't part of what it is: a clone starts without them, and any two are the same.
 #[derive(Default)]
-struct FollowedCurves(Mutex<HashMap<(Analysis, [u32; 4]), Arc<FollowedCurve>>>);
+struct FollowedCurves(Mutex<HashMap<(Analysis, [u32; 5]), Arc<FollowedCurve>>>);
 
 impl Clone for FollowedCurves {
   fn clone(&self) -> Self {

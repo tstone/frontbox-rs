@@ -27,7 +27,7 @@ pub enum SceneError {
   NoSoundToFollow { sound: String },
   /// An external envelope's attack or release isn't 0 or more seconds
   NegativeSlew { sound: String },
-  /// An external envelope's threshold isn't from 0 to 1, or its ratio is under 1
+  /// An external envelope's gain isn't a number of decibels, its threshold isn't from 0 to 1, or its ratio is under 1
   NoGate { sound: String },
   /// An external envelope follows a custom band that isn't a range of frequencies above 0
   NoBand { sound: String },
@@ -86,7 +86,7 @@ impl fmt::Display for SceneError {
       ),
       Self::NoGate { sound } => write!(
         f,
-        "the envelope following \"{sound}\" needs a threshold from 0 to 1 and a ratio of 1 or more"
+        "the envelope following \"{sound}\" needs a gain in decibels, a threshold from 0 to 1, and a ratio of 1 or more"
       ),
       Self::NoBand { sound } => write!(
         f,

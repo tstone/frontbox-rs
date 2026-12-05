@@ -1684,34 +1684,30 @@ function TraversalFields(props: { lens: Lens<Traversal>; layer: Lens<SceneLayer>
           }}
         />
       </FieldRow>
-      <FieldRow label="Algorithm">
+      <FieldRow
+        label="Algorithm"
+        info={
+          !target()
+            ? 'Goes on to every light in the graph. The targeted algorithms go to one light.'
+            : kind() === 'FanOut'
+              ? 'Goes to one light, and also to random lights along an arc around From, through To, spread across it.'
+              : kind() === 'Growth'
+                ? 'Sends offshoots from the path to as many random lights within Reach of it as Density. Branching is the chance an offshoot sends out one of its own.'
+                : undefined
+        }
+      >
         <Dropdown label="Algorithm" options={ALGORITHM_OPTIONS} value={kind()} onChange={setKind} />
       </FieldRow>
-      <Show when={!target()}>
-        <p class="scene-note">Goes on to every light in the graph. The targeted algorithms go to one light.</p>
-      </Show>
-      <Show when={kind() === 'FanOut'}>
-        <p class="scene-note">Also goes to random lights along an arc around From, through To, spread across it.</p>
-      </Show>
-      <Show when={kind() === 'Growth'}>
-        <p class="scene-note">
-          Sends offshoots from the path to as many random lights within Reach of it as Density. Branching is the chance an offshoot sends out one of its
-          own.
-        </p>
-      </Show>
       <FieldRow label="Speed">
         <Dropdown label="Speed" options={SPEED_OPTIONS} value={speedKind()} onChange={setSpeedKind} />
       </FieldRow>
-      <FieldRow label="Reverse">
+      <FieldRow label="Reverse" info="Plays backwards: it starts where it would have ended, and ends on From.">
         <ValueField
           label="Reverse"
           lens={{ get: () => traversal().reverse ?? false, set: (reverse) => props.lens.set({ ...traversal(), reverse: reverse === true ? true : undefined }) } as Lens<SceneValue>}
           ranges={[RATE, RATE]}
         />
       </FieldRow>
-      <Show when={traversal().reverse}>
-        <p class="scene-note">Plays backwards: it starts where it would have ended, and ends on From.</p>
-      </Show>
       <p class="scene-note">
         {speedKind() === 'Duration'
           ? 'Its start and how long it takes are set by its bar on the timeline.'
@@ -2021,17 +2017,15 @@ function NoiseEditor(props: { lens: Lens<NoiseFill> }) {
   const octaves = (value: number) => field(props.lens, 'octaves').set(Math.min(MAX_OCTAVES, Math.max(1, Math.round(value) || 1)))
   return (
     <>
-      <FieldRow label="Style">
+      <FieldRow label="Style" info={`${NOISE_STYLE_NOTES[style()]} Evolution changes the noise in place and loops at every whole number, so taking it from 0 to 1 over the timeline repeats seamlessly. A Translate scrolls it instead.`}>
         <Dropdown label="Style" options={NOISE_STYLE_OPTIONS} value={style()} onChange={(next) => field(props.lens, 'style').set(next === 'Smooth' ? undefined : next)} />
       </FieldRow>
-      <span class="scene-note">{NOISE_STYLE_NOTES[style()]}</span>
       <FieldRow label="Detail">
         <NumberBox class="scene-tree-number" aria-label="Detail" title="Octaves: layers of finer detail on top of the largest blobs" min="1" max={MAX_OCTAVES} step="1" value={props.lens.get().octaves} onNumber={octaves} />
       </FieldRow>
       <button type="button" class="scene-button" title="Pick a different noise at random, keeping these settings" onClick={() => field(props.lens, 'seed').set(randomSeed())}>
         <icons.Dices aria-hidden="true" /> New pattern
       </button>
-      <p class="scene-note">Evolution changes the noise in place and loops at every whole number, so taking it from 0 to 1 over the timeline repeats seamlessly. A Translate scrolls it instead.</p>
     </>
   )
 }
@@ -2041,14 +2035,12 @@ function CellsEditor(props: { lens: Lens<CellsFill> }) {
   const style = () => props.lens.get().style ?? 'Edges'
   return (
     <>
-      <FieldRow label="Style">
+      <FieldRow label="Style" info={`${CELL_STYLE_NOTES[style()]} Jitter takes the cells from a grid of squares at 0 to fully random at 1. Evolution moves each cell around a small circle and loops at every whole number, so taking it from 0 to 1 over the timeline repeats seamlessly.`}>
         <Dropdown label="Style" options={CELL_STYLE_OPTIONS} value={style()} onChange={(next) => field(props.lens, 'style').set(next === 'Edges' ? undefined : next)} />
       </FieldRow>
-      <span class="scene-note">{CELL_STYLE_NOTES[style()]}</span>
       <button type="button" class="scene-button" title="Pick different cells at random, keeping these settings" onClick={() => field(props.lens, 'seed').set(randomSeed())}>
         <icons.Dices aria-hidden="true" /> New pattern
       </button>
-      <p class="scene-note">Jitter takes the cells from a grid of squares at 0 to fully random at 1. Evolution moves each cell around a small circle and loops at every whole number, so taking it from 0 to 1 over the timeline repeats seamlessly.</p>
     </>
   )
 }

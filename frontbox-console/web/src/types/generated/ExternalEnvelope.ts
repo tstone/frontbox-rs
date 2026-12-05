@@ -22,6 +22,11 @@ export type ExternalEnvelope = { source: EnvelopeSource,
  */
 spread: Spread, 
 /**
+ * Decibels the curve is turned up (or down, below 0) by before anything else, so a quiet band reaches the top of its
+ * spread. What's turned up past the peak stays at the peak.
+ */
+gain?: number, 
+/**
  * Seconds the curve takes to rise from 0 to its peak, at the fastest. 0 rises as fast as the content does.
  */
 attack?: number, 
