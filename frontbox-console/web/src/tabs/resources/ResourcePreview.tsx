@@ -1,6 +1,6 @@
 import { Dialog } from '@ark-ui/solid/dialog'
 import { createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, type JSX } from 'solid-js'
-import { createStore, reconcile, unwrap } from 'solid-js/store'
+import { createStore, reconcile } from 'solid-js/store'
 import { Portal } from 'solid-js/web'
 import * as icons from '../../components/icons'
 import { machine } from '../../state/console'
@@ -536,6 +536,9 @@ const NUMBER_FIELDS = [
   { key: 'crossfade', label: 'Crossfade', unit: 's', playhead: false },
 ] as const
 
+/** How long after the last change to a track's settings they're saved */
+const SAVE_AFTER_MS = 600
+
 /** How long before the loop end hearing the loop starts, so the seam comes a moment in */
 const SEAM_LEAD = 4
 
@@ -544,37 +547,60 @@ const SEAM_LEAD = 4
  * a few seconds before its end to its start with no gap; a crossfade between loops is only heard on the machine.
  */
 function TrackEditor(props: { name: string }) {
-  const [read, { mutate }] = createResource(() => props.name, readTrack)
+  const [read] = createResource(() => props.name, readTrack)
   const saved = () => read()?.track
   const [draft, setDraft] = createStore<Track>({})
   const [error, setError] = createSignal<string | null>(null)
   const [saving, setSaving] = createSignal(false)
+  // the settings as last written or read, to tell a change from what's there
+  const [written, setWritten] = createSignal<string | null>(null)
   let audio: HTMLAudioElement | undefined
   useSpaceToPlay(() => audio)
 
-  // the draft starts as what's saved, once that's been read, and is what's saved again after a save
+  // the draft starts as what's saved, once that's been read
   createEffect(
-    on(saved, (track) => {
-      if (track) setDraft(reconcile(structuredClone(track)))
+    on(read, (track) => {
+      if (!track) return
+      setDraft(reconcile(structuredClone(track.track)))
+      setWritten(JSON.stringify(clean(track.track)))
     }),
   )
 
-  // an unreadable file can be saved over as it is, which removes it when nothing's set
-  const changed = () => !!read()?.unreadable || JSON.stringify(clean(unwrap(draft))) !== JSON.stringify(clean(saved() ?? {}))
+  // every field read, so a change to any of them is seen
+  const current = () => JSON.stringify(clean({ ...draft }))
 
   const save = async () => {
+    const text = current()
+    if (text === written() || saving()) return
     setSaving(true)
     setError(null)
     try {
-      const track = clean(unwrap(draft))
-      await saveTrack(props.name, track)
-      mutate({ track })
+      await saveTrack(props.name, JSON.parse(text))
+      setWritten(text)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
       setSaving(false)
     }
+    // changed again while it was being written
+    if (current() !== written() && !error()) save()
   }
+
+  // a change is written a moment after the last one, so a number isn't saved digit by digit as it's typed
+  let pending: ReturnType<typeof setTimeout> | undefined
+  createEffect(
+    on(current, () => {
+      if (!read() || current() === written()) return
+      clearTimeout(pending)
+      pending = setTimeout(save, SAVE_AFTER_MS)
+    }),
+  )
+  // one still waiting is written on the way out, to another track or tab
+  onCleanup(() => {
+    if (pending === undefined) return
+    clearTimeout(pending)
+    save()
+  })
 
   const loop = useLoopAudition(props.name)
 
@@ -600,28 +626,16 @@ function TrackEditor(props: { name: string }) {
         <Show when={loop.error()}>{(text) => <p class="resource-error">{text()}</p>}</Show>
         <p class="resource-hint">Space plays it. The loop goes round here with no gap; a crossfade between loops is only heard on the machine.</p>
       </section>
-      <form
-        class="resource-card resource-track"
-        onSubmit={(e) => {
-          e.preventDefault()
-          save()
-        }}
-      >
+      <form class="resource-card resource-track" onSubmit={(e) => e.preventDefault()}>
         <div class="resource-card-bar">
           <h3 class="pane-title">Settings</h3>
-          <div class="resource-actions">
-            <button type="button" class="resource-button" disabled={!changed() || saving()} onClick={() => setDraft(reconcile(structuredClone(saved() ?? {})))}>
-              Revert
-            </button>
-            <button type="submit" class="resource-button primary" disabled={!changed() || saving()}>
-              {saving() ? 'Saving…' : 'Save'}
-            </button>
-          </div>
+          <span class="resource-hint">{saving() ? 'Saving…' : ''}</span>
         </div>
         <Show when={read()?.unreadable}>
           {(why) => (
             <p class="resource-error">
-              Its settings file can't be read, so the machine plays it without settings: {why()}. Saving here replaces the file.
+              Its settings file can't be read, so the machine plays it without settings: {why()}. Changing a setting here
+              replaces the file.
             </p>
           )}
         </Show>
@@ -653,12 +667,20 @@ function TrackEditor(props: { name: string }) {
                     Here
                   </button>
                 </Show>
+                <Show when={field.key === 'bpm'}>
+                  <a class="resource-button" href={bpmSearch(props.name, draft)} target="_blank" rel="noreferrer" title="Searches the web for the track's BPM, by its artist and title">
+                    Look up
+                  </a>
+                </Show>
               </span>
             </label>
           )}
         </For>
         <Show when={error()}>{(text) => <p class="resource-error">{text()}</p>}</Show>
-        <p class="resource-hint">A field left empty is one the track doesn't have. The machine uses the settings the next time it plays the track.</p>
+        <p class="resource-hint">
+          A change is saved as it's made, to a settings file beside the track. A field left empty is one the track doesn't have. The
+          machine uses the settings the next time it plays the track.
+        </p>
       </form>
     </Show>
   )
@@ -721,6 +743,13 @@ function useLoopAudition(name: string) {
 /** A track with the fields it doesn't have left out, as its file leaves them out */
 function clean(track: Track): Track {
   return Object.fromEntries(Object.entries(track).filter(([, value]) => value !== undefined && value !== null && value !== '')) as Track
+}
+
+/** A web search for the BPM of track `name`, by its artist and title, or its file name without a title */
+function bpmSearch(name: string, track: Track): string {
+  const title = track.title || (name.split('/').pop() ?? name).replace(/\.[^.]+$/, '')
+  const query = [track.artist, title, 'bpm'].filter(Boolean).join(' ')
+  return `https://www.google.com/search?q=${encodeURIComponent(query)}`
 }
 
 /** A time from the player, to the millisecond */
