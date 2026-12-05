@@ -645,6 +645,9 @@ function TrackEditor(props: { name: string }) {
   /** What the analysis is, for its button and the note beside it */
   const analysisState = () => (analysis.loading ? 'reading' : analysis.error ? 'unreadable' : !analysis() ? 'none' : analysis()!.current ? 'current' : 'stale')
 
+  /** The artist and title the file name reads as, if it's named `Artist - Title` */
+  const fromFileName = createMemo(() => artistAndTitle(props.name))
+
   /** Where the playhead is: going round the loop while that's heard, or else where the player is */
   const position = () => loop.position() ?? audio?.currentTime ?? null
 
@@ -712,29 +715,39 @@ function TrackEditor(props: { name: string }) {
             const unsure = () => tempo().sureness < UNSURE
             return (
               <div class="resource-detected">
+                <div class="resource-detected-bar">
+                  <span class="resource-field-label">Detected</span>
+                  <button type="button" class="resource-button" disabled={draft.bpm === bpm() && draft.first_beat === firstBeat()} onClick={() => setDraft({ bpm: bpm(), first_beat: firstBeat() })}>
+                    Use both
+                  </button>
+                </div>
+                <div class="resource-detected-row">
+                  <span class="resource-detected-label">BPM</span>
+                  <span class="resource-detected-value">{bpm()}</span>
+                  <button type="button" class="resource-button" disabled={draft.bpm === bpm()} onClick={() => setDraft('bpm', bpm())}>
+                    Use
+                  </button>
+                  <span class="resource-detected-also">
+                    <button type="button" class="resource-button" title="The detected tempo was twice what it should be" disabled={draft.bpm === roundBpm(tempo().bpm / 2)} onClick={() => setDraft('bpm', roundBpm(tempo().bpm / 2))}>
+                      Half: {roundBpm(tempo().bpm / 2)}
+                    </button>
+                    <button type="button" class="resource-button" title="The detected tempo was half what it should be" disabled={draft.bpm === roundBpm(tempo().bpm * 2)} onClick={() => setDraft('bpm', roundBpm(tempo().bpm * 2))}>
+                      Double: {roundBpm(tempo().bpm * 2)}
+                    </button>
+                  </span>
+                </div>
+                <div class="resource-detected-row">
+                  <span class="resource-detected-label">First beat</span>
+                  <span class="resource-detected-value">{firstBeat()} s</span>
+                  <button type="button" class="resource-button" disabled={draft.first_beat === firstBeat()} onClick={() => setDraft('first_beat', firstBeat())}>
+                    Use
+                  </button>
+                </div>
                 <p class="resource-hint" classList={{ 'resource-warning': unsure() }}>
-                  Detected {bpm()} BPM, with the first bar starting {firstBeat()} s in.{' '}
                   {unsure()
                     ? "It's unsure of this one, so check it by ear against the beat lines."
                     : 'A tempo can come out half or twice what it should, so check it by ear against the beat lines.'}
                 </p>
-                <div class="resource-detected-actions">
-                  <button type="button" class="resource-button" disabled={draft.bpm === bpm() && draft.first_beat === firstBeat()} onClick={() => setDraft({ bpm: bpm(), first_beat: firstBeat() })}>
-                    Use both
-                  </button>
-                  <button type="button" class="resource-button" disabled={draft.bpm === bpm()} onClick={() => setDraft('bpm', bpm())}>
-                    Use {bpm()} BPM
-                  </button>
-                  <button type="button" class="resource-button" disabled={draft.first_beat === firstBeat()} onClick={() => setDraft('first_beat', firstBeat())}>
-                    Use {firstBeat()} s
-                  </button>
-                  <button type="button" class="resource-button" title="The detected tempo was twice what it should be" onClick={() => setDraft('bpm', roundBpm(tempo().bpm / 2))}>
-                    Half: {roundBpm(tempo().bpm / 2)}
-                  </button>
-                  <button type="button" class="resource-button" title="The detected tempo was half what it should be" onClick={() => setDraft('bpm', roundBpm(tempo().bpm * 2))}>
-                    Double: {roundBpm(tempo().bpm * 2)}
-                  </button>
-                </div>
               </div>
             )
           }}
@@ -757,10 +770,32 @@ function TrackEditor(props: { name: string }) {
           {(field) => (
             <label class="resource-field">
               <span class="resource-field-label">{field.label}</span>
-              <input type="text" value={draft[field.key] ?? ''} onInput={(e) => setDraft(field.key, e.currentTarget.value || undefined)} />
+              <input
+                type="text"
+                value={draft[field.key] ?? ''}
+                placeholder={fromFileName()?.[field.key]}
+                onInput={(e) => setDraft(field.key, e.currentTarget.value || undefined)}
+              />
             </label>
           )}
         </For>
+        <Show when={fromFileName() && (!draft.artist || !draft.title) ? fromFileName() : null}>
+          {(guess) => (
+            <p class="resource-hint resource-guess">
+              <span>
+                The file name reads as {guess().title} by {guess().artist}.
+              </span>
+              <button
+                type="button"
+                class="resource-button"
+                onClick={() => setDraft({ artist: draft.artist || guess().artist, title: draft.title || guess().title })}
+                title="Fills in what's empty from the file name, as Artist - Title"
+              >
+                Use file name
+              </button>
+            </p>
+          )}
+        </Show>
         <For each={NUMBER_FIELDS}>
           {(field) => (
             <label class="resource-field">
@@ -870,6 +905,19 @@ function useLoopAudition(buffer: () => AudioBuffer | undefined) {
 /** A track with the fields it doesn't have left out, as its file leaves them out */
 function clean(track: Track): Track {
   return Object.fromEntries(Object.entries(track).filter(([, value]) => value !== undefined && value !== null && value !== '')) as Track
+}
+
+/**
+ * The artist and title a track's file name reads as, named `Artist - Title.mp3`, or `artist-title.mp3` without the
+ * spaces: split at the first dash, with underscores read as spaces. `null` for one without a dash.
+ */
+function artistAndTitle(name: string): { artist: string; title: string } | null {
+  const stem = (name.split('/').pop() ?? name).replace(/\.[^.]+$/, '').replace(/_/g, ' ')
+  const dash = stem.includes(' - ') ? ' - ' : '-'
+  const at = stem.indexOf(dash)
+  if (at < 0) return null
+  const [artist, title] = [stem.slice(0, at).trim(), stem.slice(at + dash.length).trim()]
+  return artist && title ? { artist, title } : null
 }
 
 /** A web search for the BPM of track `name`, by its artist and title, or its file name without a title */

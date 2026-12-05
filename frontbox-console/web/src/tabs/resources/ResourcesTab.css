@@ -763,3 +763,89 @@ a.resource-button {
 .resource-detected-actions .resource-button {
   padding: 0.25rem 0.625rem;
 }
+
+/* each thing detected on a line of its own: what it is, what was found, and buttons to use it */
+.resource-detected-bar,
+.resource-detected-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.5rem;
+}
+
+.resource-detected-bar {
+  justify-content: space-between;
+}
+
+.resource-detected-label {
+  width: 5.5rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.resource-detected-value {
+  min-width: 4.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.resource-detected-row .resource-button,
+.resource-detected-bar .resource-button {
+  padding: 0.25rem 0.625rem;
+}
+
+/* half and double sit apart from the tempo's own Use */
+.resource-detected-also {
+  display: flex;
+  gap: 0.375rem;
+  margin-left: auto;
+}
+
+/* what the file name reads as, beside a button to use it */
+.resource-guess {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.resource-guess .resource-button {
+  padding: 0.25rem 0.625rem;
+}
+
+/* the stretches of a track its waveform can be put on */
+.track-waveform-menu {
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 12rem;
+  padding: 0.3125rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+  font-size: 0.8125rem;
+  outline: none;
+}
+
+.track-waveform-menu[hidden] {
+  display: none;
+}
+
+.track-waveform-menu [data-part='item'] {
+  padding: 0.375rem 0.5rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.track-waveform-menu [data-part='item'][data-highlighted] {
+  background: var(--surface-hover);
+}
+
+.track-waveform-menu [data-part='separator'] {
+  height: 1px;
+  margin: 0.25rem 0;
+  border: none;
+  background: var(--border);
+}

@@ -1,4 +1,6 @@
+import { Menu } from '@ark-ui/solid/menu'
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
+import { Portal } from 'solid-js/web'
 import type { TrackAnalysis } from '../../state/resources'
 import { bandCurve, PRESET_BANDS, type PresetBand } from '../../lib/bands'
 import type { Track } from '../../types/generated/Track'
@@ -18,6 +20,16 @@ const DRAG_START = 3
 /** The fewest pixels between beat lines for them to be drawn, and between bar lines */
 const MIN_BEAT_GAP = 5
 const MIN_BAR_GAP = 6
+
+/** How much of the track a close-up on a marker or an end shows, in seconds */
+const CLOSE_UP = 0.25
+
+/** Each marker, by the setting it is, as the view menu names it */
+const MARKERS: { marker: Marker; label: string }[] = [
+  { marker: 'first_beat', label: 'First beat' },
+  { marker: 'loop_start', label: 'Loop start' },
+  { marker: 'loop_end', label: 'Loop end' },
+]
 
 /** The shortest stretch of the track the view zooms in to, in seconds */
 const MIN_SPAN = 0.05
@@ -141,6 +153,28 @@ export default function TrackWaveform(props: {
   const zoom = (by: number, at = start() + span() / 2) => {
     const length = span() * by
     setView(at - ((at - start()) / span()) * length, length)
+  }
+
+  /** Zooms by `by` around the playhead, which is what's being looked at, or else the middle of the view */
+  const zoomButton = (by: number) => {
+    const at = props.position()
+    zoom(by, at !== null && at >= start() && at <= start() + span() ? at : undefined)
+  }
+
+  /** The stretches of the track the view can be put on at once: all of it, its ends, and each marker that's set */
+  const views = () => {
+    const whole = duration()
+    const around = (seconds: number) => [seconds - CLOSE_UP / 2, CLOSE_UP] as const
+    const markers = MARKERS.flatMap(({ marker, label }) => {
+      const at = props.track[marker]
+      return at === null || at === undefined ? [] : [{ value: marker, label, view: around(at) }]
+    })
+    return [
+      { value: 'whole', label: 'Whole track', view: [0, whole] as const },
+      { value: 'beginning', label: `Beginning (first ${CLOSE_UP} s)`, view: [0, CLOSE_UP] as const },
+      { value: 'ending', label: `Ending (last ${CLOSE_UP} s)`, view: [whole - CLOSE_UP, CLOSE_UP] as const },
+      ...markers,
+    ]
   }
 
   createEffect(() => draw())
@@ -333,15 +367,42 @@ export default function TrackWaveform(props: {
         </Show>
       </div>
       <div class="track-waveform-bar">
-        <button type="button" class="resource-button" disabled={!props.buffer} onClick={() => zoom(0.5)} title="Zoom in">
+        <button type="button" class="resource-button" disabled={!props.buffer} onClick={() => zoomButton(0.5)} title="Zoom in around the playhead">
           +
         </button>
-        <button type="button" class="resource-button" disabled={!props.buffer} onClick={() => zoom(2)} title="Zoom out">
+        <button type="button" class="resource-button" disabled={!props.buffer} onClick={() => zoomButton(2)} title="Zoom out around the playhead">
           −
         </button>
-        <button type="button" class="resource-button" disabled={!props.buffer} onClick={() => setView(0, duration())} title="Show the whole track">
-          Whole track
-        </button>
+        <Menu.Root
+          positioning={{ placement: 'bottom-start' }}
+          onSelect={(details) => {
+            const chosen = views().find((each) => each.value === details.value)
+            if (chosen) setView(chosen.view[0], chosen.view[1])
+          }}
+        >
+          <Menu.Trigger class="resource-button" disabled={!props.buffer}>
+            Show…
+          </Menu.Trigger>
+          <Portal>
+            <Menu.Positioner>
+              <Menu.Content class="track-waveform-menu">
+                <For each={views()}>
+                  {(view, index) => (
+                    <>
+                      {/* the markers are set apart from the track's own stretches */}
+                      <Show when={index() === 3}>
+                        <Menu.Separator />
+                      </Show>
+                      <Menu.Item value={view.value}>
+                        <Menu.ItemText>{view.label}</Menu.ItemText>
+                      </Menu.Item>
+                    </>
+                  )}
+                </For>
+              </Menu.Content>
+            </Menu.Positioner>
+          </Portal>
+        </Menu.Root>
         <span class="resource-hint">
           {start().toFixed(2)} – {(start() + span()).toFixed(2)} s
         </span>
