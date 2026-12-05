@@ -1,0 +1,115 @@
+.states-tab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16rem;
+  height: 100%;
+}
+
+/* ---- list ---- */
+
+.states-list {
+  padding: 0.5rem 0;
+}
+
+.states-list > .empty {
+  padding: 0 1rem;
+}
+
+.states-list ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* a plain value sits beside the name, and an object or list goes under it */
+.state-row {
+  display: flex;
+  align-items: baseline;
+  gap: 1.5rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.state-row.nested {
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.state-row .title {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.state-row .label {
+  font-weight: 600;
+}
+
+.state-row .path {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.state-row .source {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.state-row .source::before {
+  content: '·';
+  margin-right: 0.5rem;
+}
+
+.state-row .value {
+  flex: none;
+  max-width: 50%;
+  overflow-wrap: anywhere;
+}
+
+/* under the name, set in with a line like a nested value in it */
+.state-row.nested .value {
+  align-self: stretch;
+  max-width: none;
+  margin-left: 0.25rem;
+  padding-left: 0.75rem;
+  border-left: 1px solid var(--border);
+}
+
+/* ---- sidebar ---- */
+
+.states-sidebar {
+  padding: 1rem;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.states-sidebar .filter-input {
+  width: 100%;
+  padding: 0.4rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8125rem;
+}
+
+.states-sidebar .filter-input::placeholder {
+  color: var(--muted);
+}
+
+.states-sidebar .filter-input:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.states-sidebar .hint {
+  margin: 0.5rem 0 1.5rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}

@@ -12,10 +12,6 @@ import { pausedAt, togglePause } from './timelinePause'
 import './SystemsTab.css'
 
 type SystemNode = { id: string; label: string; system: System; children: SystemNode[] }
-type StatesNode = { id: string; label: string }
-
-/** The tree's first entry, which shows the states rather than a system */
-const STATES_NODE: StatesNode = { id: 'states', label: '<States>' }
 
 export default function SystemsTab() {
   // the system tree, from each system's parent: top-level systems first, each followed by its children
@@ -51,7 +47,6 @@ export default function SystemsTab() {
     }
     return all.map(keep).filter((n): n is SystemNode => n !== null)
   })
-  const showStates = () => !searching() || STATES_NODE.label.toLowerCase().includes(search())
 
   const allNodes = () => {
     const nodes: SystemNode[] = []
@@ -64,10 +59,10 @@ export default function SystemsTab() {
   }
 
   const collection = createMemo(() =>
-    createTreeCollection<SystemNode | StatesNode | { id: string; label: string; children: (SystemNode | StatesNode)[] }>({
+    createTreeCollection<SystemNode | { id: string; label: string; children: SystemNode[] }>({
       nodeToValue: (node) => node.id,
       nodeToString: (node) => node.label,
-      rootNode: { id: 'root', label: '', children: [...(showStates() ? [STATES_NODE] : []), ...roots()] },
+      rootNode: { id: 'root', label: '', children: roots() },
     }),
   )
 
@@ -134,7 +129,7 @@ export default function SystemsTab() {
             />
           </div>
           <Show
-            when={roots().length > 0 || showStates()}
+            when={roots().length > 0}
             fallback={<p class="empty">{searching() ? 'No systems match.' : 'No systems yet.'}</p>}
           >
             <TreeView.Root
@@ -150,16 +145,8 @@ export default function SystemsTab() {
               }}
             >
               <TreeView.Tree>
-                <Show when={showStates()}>
-                  <TreeView.NodeProvider node={STATES_NODE} indexPath={[0]}>
-                    <TreeView.Item>
-                      <span class="indicator-spacer" />
-                      <TreeView.ItemText>{STATES_NODE.label}</TreeView.ItemText>
-                    </TreeView.Item>
-                  </TreeView.NodeProvider>
-                </Show>
                 <For each={roots()}>
-                  {(node, index) => <SystemTreeNode node={node} indexPath={[index() + (showStates() ? 1 : 0)]} branches={branches} />}
+                  {(node, index) => <SystemTreeNode node={node} indexPath={[index()]} branches={branches} />}
                 </For>
               </TreeView.Tree>
             </TreeView.Root>
@@ -170,17 +157,13 @@ export default function SystemsTab() {
       <Splitter.Panel id="detail">
         <div class="detail-panel pane">
           {/* keyed, so the detail re-renders when the selection moves to a different node */}
-          <Show when={selected() === STATES_NODE.id} fallback={
-            <Show when={selectedSystem()} keyed fallback={<p class="empty">Select a system to see more about it.</p>}>
-              {(system) => <SystemDetail
-                  system={system}
-                  parent={parentOf(system)}
-                  children={childCount(system)}
-                  onSelect={(id) => setSelected(`system:${id}`)}
-                />}
-            </Show>
-          }>
-            <MachineStates />
+          <Show when={selectedSystem()} keyed fallback={<p class="empty">Select a system to see more about it.</p>}>
+            {(system) => <SystemDetail
+                system={system}
+                parent={parentOf(system)}
+                children={childCount(system)}
+                onSelect={(id) => setSelected(`system:${id}`)}
+              />}
           </Show>
         </div>
       </Splitter.Panel>
@@ -248,27 +231,6 @@ function SystemTreeNode(props: { node: SystemNode; indexPath: number[]; branches
 /** Routines whose current step belongs to the system */
 function routinesHeldBy(id: number) {
   return machine.routines.filter((r) => r.current === id)
-}
-
-/** The states, which have one value for the whole machine */
-function MachineStates() {
-  return (
-    <article class="detail">
-      <h2>States</h2>
-      <Show when={Object.keys(machine.states).length > 0} fallback={<p class="empty">No states set.</p>}>
-        <dl>
-          <For each={Object.entries(machine.states)}>
-            {([name, value]) => (
-              <>
-                <dt title={name}>{shortName(name)}</dt>
-                <dd class="mono">{JSON.stringify(value)}</dd>
-              </>
-            )}
-          </For>
-        </dl>
-      </Show>
-    </article>
-  )
 }
 
 /** Whether the system is part of Frontbox, rather than the game: a `Group`, or a type from one of its crates */

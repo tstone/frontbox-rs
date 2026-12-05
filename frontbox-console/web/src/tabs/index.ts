@@ -1,46 +1,60 @@
 import type { Component } from 'solid-js'
 import MachineTab from './machine/MachineTab'
 import SystemsTab from './systems/SystemsTab'
+import StatesTab from './states/StatesTab'
 import EventsTab from './events/EventsTab'
 import ConfigTab from './config/ConfigTab'
 import ColorTab from './color/ColorTab'
 import MetricsTab from './metrics/MetricsTab'
 import ResourcesTab from './resources/ResourcesTab'
 
-/**
- * What a tab shows, which the tab bar groups them by:
- * - `live`: the machine as it is now, with the recent history that led to it. Clearing the history clears theirs.
- * - `settings`: values in use now, which can be changed but have no history.
- * - `history`: stored over time, outside the console.
- * - `authoring`: making content for the machine.
- */
-export type TabGroup = 'live' | 'settings' | 'history' | 'authoring'
-
 export type TabDefinition = {
   /** Used in the URL hash, so keep it stable */
   id: string
   label: string
-  group: TabGroup
   component: Component
 }
 
-/** Order here is the order in the tab bar, and tabs in a group go together. The first tab is the default. */
-export const tabs: TabDefinition[] = [
-  { id: 'machine', label: 'Machine', group: 'live', component: MachineTab },
-  { id: 'systems', label: 'Systems', group: 'live', component: SystemsTab },
-  { id: 'events', label: 'Events', group: 'live', component: EventsTab },
-  { id: 'config', label: 'Config', group: 'settings', component: ConfigTab },
-  { id: 'color', label: 'Color', group: 'settings', component: ColorTab },
-  { id: 'metrics', label: 'Metrics', group: 'history', component: MetricsTab },
-  { id: 'resources', label: 'Resources', group: 'authoring', component: ResourcesTab },
+const machine: TabDefinition = { id: 'machine', label: 'Machine', component: MachineTab }
+const systems: TabDefinition = { id: 'systems', label: 'Systems', component: SystemsTab }
+const states: TabDefinition = { id: 'states', label: 'States', component: StatesTab }
+const events: TabDefinition = { id: 'events', label: 'Events', component: EventsTab }
+const config: TabDefinition = { id: 'config', label: 'Config', component: ConfigTab }
+const color: TabDefinition = { id: 'color', label: 'Color Calibration', component: ColorTab }
+const metrics: TabDefinition = { id: 'metrics', label: 'Metrics', component: MetricsTab }
+const resources: TabDefinition = { id: 'resources', label: 'Resources', component: ResourcesTab }
+
+/** Every tab. The first is the default. */
+export const tabs: TabDefinition[] = [machine, systems, states, events, config, color, metrics, resources]
+
+/** An item in a menu: a tab, or one with only a label, which is shown but can't be chosen yet */
+export type MenuItem = TabDefinition | { label: string }
+
+export type NavMenu = { label: string; items: MenuItem[] }
+
+/** Something in the tab bar: a tab, or a menu of tabs */
+export type NavEntry = TabDefinition | NavMenu
+
+/**
+ * What the tab bar shows, by group:
+ * - `live`: the machine as it is now, with the recent history that led to it. The history controls go with these, as
+ *   clearing the history clears theirs.
+ * - `authoring`: making content for the machine.
+ * - `history`: stored over time, outside the console.
+ * - `setup`: how the machine is set up.
+ */
+export type NavGroup = 'live' | 'authoring' | 'history' | 'setup'
+
+/** Order here is the order in the tab bar */
+export const nav: { group: NavGroup; entries: NavEntry[] }[] = [
+  {
+    group: 'live',
+    entries: [machine, { label: 'Status', items: [systems, states, events] }],
+  },
+  { group: 'authoring', entries: [resources] },
+  { group: 'history', entries: [metrics] },
+  { group: 'setup', entries: [{ label: 'Setup', items: [config, color] }] },
 ]
 
-/** The tabs in each group, in order */
-export const tabGroups: { group: TabGroup; tabs: TabDefinition[] }[] = tabs.reduce<
-  { group: TabGroup; tabs: TabDefinition[] }[]
->((groups, tab) => {
-  const last = groups.at(-1)
-  if (last?.group === tab.group) last.tabs.push(tab)
-  else groups.push({ group: tab.group, tabs: [tab] })
-  return groups
-}, [])
+export const isMenu = (entry: NavEntry): entry is NavMenu => 'items' in entry
+export const isTab = (item: MenuItem): item is TabDefinition => 'id' in item

@@ -15,11 +15,71 @@
   background: var(--surface);
 }
 
-.app-header h1 {
+/* the logo's own colors, the same in light and dark as they're its look rather than the page's */
+.logo {
+  --logo-sky: #1f2b52;
+  --logo-frame: #b8652b;
+  --logo-cream: #f3e6c4;
+  --logo-orange: #e07a2e;
+  --logo-shadow: #0d1430;
+
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  overflow: hidden;
   margin: 0;
-  font-size: 0.9375rem;
-  font-weight: 600;
+  padding: 0.1rem 0.7rem 0.15rem 0.6rem;
+  border: 2px solid var(--logo-frame);
+  border-radius: 6px;
+  background: var(--logo-sky);
+  /* a darker edge inside the frame, like the bezel around the backbox's glass */
+  box-shadow: inset 0 0 0 1px var(--logo-shadow);
+  font-size: 1.0625rem;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
   white-space: nowrap;
+  user-select: none;
+}
+
+.logo-sky {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: var(--logo-cream);
+}
+
+/* the ring behind the name */
+.logo-sky > circle:first-child {
+  fill: none;
+  stroke: var(--logo-cream);
+  stroke-width: 0.6;
+  opacity: 0.3;
+}
+
+.logo-sky path {
+  opacity: 0.85;
+}
+
+.logo-dot {
+  opacity: 0.6;
+}
+
+/* above the sky, with a hard shadow so the letters stand off it like the README's */
+.logo-front,
+.logo-box {
+  position: relative;
+  text-shadow: 1px 1px 0 var(--logo-shadow);
+}
+
+.logo-front {
+  color: var(--logo-cream);
+}
+
+.logo-box {
+  color: var(--logo-orange);
 }
 
 /* a tab's own controls, in place of the tabs while that tab is showing */
@@ -62,8 +122,7 @@
   overflow-x: auto;
 }
 
-/* tabs that show the same kind of thing, with a line between groups. Not positioned, so the indicator still measures
-   triggers from the list. */
+/* tabs that show the same kind of thing, with a line between groups */
 .app-header .tab-group {
   display: flex;
   align-items: stretch;
@@ -77,7 +136,8 @@
   border-image: linear-gradient(transparent 25%, var(--border) 25%, var(--border) 75%, transparent 75%) 1;
 }
 
-/* making content is apart from looking at the machine, so the space sets it apart and it needs no line */
+/* making content, what's stored and how the machine is set up are apart from looking at it now, so the space sets them
+   apart and needs no line */
 .app-header .tab-group[data-group='authoring'] {
   margin-left: auto;
   border-left: none;
@@ -119,32 +179,82 @@
   accent-color: var(--accent);
 }
 
-.app-header [data-scope='tabs'][data-part='trigger'] {
+/* a menu of tabs looks like a tab, with an arrow */
+.app-header [data-scope='tabs'][data-part='trigger'],
+.app-header .nav-menu-trigger {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
   padding: 0 1rem;
   border: none;
   background: none;
   color: var(--muted);
   font: inherit;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .app-header [data-scope='tabs'][data-part='trigger']:hover,
-.app-header [data-scope='tabs'][data-part='trigger'][data-selected] {
+.app-header [data-scope='tabs'][data-part='trigger'][data-selected],
+.app-header .nav-menu-trigger:hover,
+.app-header .nav-menu-trigger[data-state='open'],
+.app-header .nav-menu-trigger[data-selected] {
   color: var(--text);
 }
 
-.app-header [data-scope='tabs'][data-part='trigger'][data-focus-visible] {
+/* a line under the tab showing, or the menu it's in. Drawn on the trigger rather than with Ark's indicator, which
+   only measures tab triggers. */
+.app-header [data-scope='tabs'][data-part='trigger'][data-selected],
+.app-header .nav-menu-trigger[data-selected] {
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+.app-header [data-scope='tabs'][data-part='trigger'][data-focus-visible],
+.app-header .nav-menu-trigger:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -4px;
 }
 
-/* Ark measures the selected trigger into these variables and animates between them */
-.app-header [data-scope='tabs'][data-part='indicator'] {
-  bottom: 0;
-  left: var(--left);
-  width: var(--width);
-  height: 2px;
-  background: var(--accent);
+/* a menu of tabs, which opens over the page */
+.nav-menu {
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 10rem;
+  padding: 0.3125rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+  font-size: 0.875rem;
+  outline: none;
+}
+
+/* Ark hides it with the attribute once it closes, which the display above would otherwise undo */
+.nav-menu[hidden] {
+  display: none;
+}
+
+.nav-menu [data-part='item'] {
+  padding: 0.375rem 0.5rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.nav-menu [data-part='item'][data-highlighted] {
+  background: var(--surface-hover);
+}
+
+.nav-menu [data-part='item'][data-current] {
+  color: var(--accent);
+}
+
+/* one still to come */
+.nav-menu [data-part='item'][data-disabled] {
+  color: var(--muted);
+  opacity: 0.6;
+  cursor: default;
 }
 
 .connection {
