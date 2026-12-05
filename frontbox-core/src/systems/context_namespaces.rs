@@ -349,7 +349,9 @@ impl<'a> ContextSlots<'a> {
   fn broadcast(&self, update: Option<SlotUpdate>) {
     if let Some(update) = update {
       self.ctx.trace(update.trace);
-      self.ctx.emit_boxed(self.handle.id, update.changed);
+      if let Some(changed) = update.changed {
+        self.ctx.emit_boxed(self.handle.id, changed);
+      }
     }
   }
 }

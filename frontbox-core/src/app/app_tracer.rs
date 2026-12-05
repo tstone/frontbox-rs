@@ -59,6 +59,14 @@ pub enum TraceEvent {
     name: &'static str,
     value: Option<serde_json::Value>,
   },
+  /// A slot changed hands, or the systems waiting to get it back changed. See [slots](crate::systems::slot).
+  SlotChange {
+    /// The slot type's name
+    name: &'static str,
+    holder: Option<SlotHolder>,
+    /// The systems that get it back, most recent last
+    previous: Vec<SlotHolder>,
+  },
   DriverStateChange {
     driver_id: usize,
     state: DriverState,

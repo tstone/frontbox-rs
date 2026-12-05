@@ -140,6 +140,7 @@ pub struct MachineProgram;
 
 /// The system holding a slot
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SlotHolder {
   /// The system's id
   pub id: u64,
@@ -282,34 +283,34 @@ impl Slots {
       return Ok(Some(entry.change_to(next, change)));
     }
     // a previous holder giving up getting it back
-    let waiting = entry.previous.len();
-    entry.previous.retain(|previous| previous.id != system);
-    match entry.previous.len() < waiting {
-      true => Ok(None),
+    match entry.forget_previous(system) {
+      true => Ok(Some(entry.update(None))),
       false => Err(()),
     }
   }
 
   /// The system with id `system` was despawned: it lets go of every slot it held or was waiting to get back. Returns
-  /// the events to broadcast.
+  /// the updates to broadcast.
   pub(crate) fn forget(&self, system: u64) -> Vec<SlotUpdate> {
     let mut entries = self.entries.borrow_mut();
-    let mut changed = Vec::new();
+    let mut updates = Vec::new();
     for entry in entries.values_mut() {
-      entry.previous.retain(|previous| previous.id != system);
+      let was_waiting = entry.forget_previous(system);
       if entry.holder.is_some_and(|holder| holder.id == system) {
         let next = entry.previous.pop();
-        changed.push(entry.change_to(next, SlotChangedReason::HolderDespawned));
+        updates.push(entry.change_to(next, SlotChangedReason::HolderDespawned));
+      } else if was_waiting {
+        updates.push(entry.update(None));
       }
     }
-    changed
+    updates
   }
 }
 
-/// A slot changed hands: the `SlotChanged` to broadcast, and what to tell tracers
+/// A slot changed: the `SlotChanged` to broadcast if it changed hands, and what to tell tracers
 pub(crate) struct SlotUpdate {
-  pub(crate) changed: EventBox,
-  /// The slot's holder, sent the way a state's value is, so the console lists it with the states
+  /// `None` when only the systems waiting to get it back changed
+  pub(crate) changed: Option<EventBox>,
   pub(crate) trace: TraceEvent,
 }
 
@@ -337,11 +338,24 @@ impl SlotEntry {
   /// Gives the slot to `to`
   fn change_to(&mut self, to: Option<SlotHolder>, reason: SlotChangedReason) -> SlotUpdate {
     let from = std::mem::replace(&mut self.holder, to);
+    self.update(Some((self.changed)(from, to, reason)))
+  }
+
+  /// Takes `system` off the systems waiting to get the slot back. Returns whether it was one.
+  fn forget_previous(&mut self, system: u64) -> bool {
+    let waiting = self.previous.len();
+    self.previous.retain(|previous| previous.id != system);
+    self.previous.len() < waiting
+  }
+
+  /// The slot as it is now, for tracers, with `changed` to broadcast
+  fn update(&self, changed: Option<EventBox>) -> SlotUpdate {
     SlotUpdate {
-      changed: (self.changed)(from, to, reason),
-      trace: TraceEvent::StateChange {
+      changed,
+      trace: TraceEvent::SlotChange {
         name: self.name,
-        value: to.and_then(|holder| serde_json::to_value(holder).ok()),
+        holder: self.holder,
+        previous: self.previous.clone(),
       },
     }
   }
@@ -472,6 +486,36 @@ mod tests {
     assert_eq!(changes(&mut context), [], "who holds it didn't change");
     slots(&context, b).release::<Mode>();
     assert_eq!(slots(&context, b).holder::<Mode>(), None);
+  }
+
+  #[test]
+  fn tracers_hear_every_change_to_who_gets_the_slot_back() {
+    let (mut context, a, b) = two();
+    slots(&context, a).claim::<Mode>().unwrap();
+    slots(&context, b).take_over::<Mode>();
+    slots(&context, a).release::<Mode>();
+    let traced: Vec<_> = context
+      .traces()
+      .into_iter()
+      .filter_map(|trace| match trace {
+        TraceEvent::SlotChange {
+          holder, previous, ..
+        } => Some((
+          holder.map(|holder| holder.id),
+          previous.iter().map(|holder| holder.id).collect::<Vec<_>>(),
+        )),
+        _ => None,
+      })
+      .collect();
+    assert_eq!(
+      traced,
+      [
+        (Some(a.id), vec![]),
+        (Some(b.id), vec![a.id]),
+        (Some(b.id), vec![]),
+      ],
+      "the last, a previous holder giving up, changes no hands"
+    );
   }
 
   #[test]

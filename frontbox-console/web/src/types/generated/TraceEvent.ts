@@ -8,6 +8,7 @@ import type { DriverState } from "./DriverState";
 import type { Rgb } from "./Rgb";
 import type { RoutineCompletion } from "./RoutineCompletion";
 import type { RoutineSkipReason } from "./RoutineSkipReason";
+import type { SlotHolder } from "./SlotHolder";
 import type { StepEnding } from "./StepEnding";
 import type { SwitchState } from "./SwitchState";
 import type { JsonValue } from "./serde_json/JsonValue";
@@ -32,4 +33,12 @@ public: boolean,
 /**
  * What it's for, from [`System::description`](crate::systems::System::description)
  */
-description: string | null, } } | { "SystemDependenciesChecked": { id: number, dependencies: Array<CheckedDependency>, } } | { "SystemDespawned": { id: number, cause: DespawnCause, } } | { "SystemActiveStateChange": { id: number, active: boolean, cause: ActivityCause, } } | { "StateChange": { name: string, value: JsonValue | null, } } | { "DriverStateChange": { driver_id: number, state: DriverState, } } | { "DriverModeChange": { driver_id: number, mode: DriverMode, } } | { "SwitchStateChange": { switch_id: number, state: SwitchState, } } | { "LedsRGBChange": { expansion: number, breakout: number | null, states: Array<[number, Rgb]>, } } | { "ConfigsInUse": { configs: Array<ConfigView>, } } | { "ConfigChange": { config: ConfigView, } } | { "RoutineStarted": { routine: string, origin: number, } } | { "RoutineRejected": { routine: string, origin: number, running_origin: number, } } | { "RoutineStep": { routine: string, participant: number, } } | { "RoutineSkipped": { routine: string, participant: string, reason: RoutineSkipReason, } } | { "RoutinePaused": { routine: string, } } | { "RoutineResumed": { routine: string, } } | { "RoutineStepEnded": { routine: string, participant: number, ending: StepEnding, } } | { "RoutineHalted": { routine: string, participant: number, } } | { "RoutineCompleted": { routine: string, origin: number, completion: RoutineCompletion, } } | { "RoutineAbandoned": { routine: string, origin: number, } } | { "SystemStatusReported": { id: number, status: JsonValue, } };
+description: string | null, } } | { "SystemDependenciesChecked": { id: number, dependencies: Array<CheckedDependency>, } } | { "SystemDespawned": { id: number, cause: DespawnCause, } } | { "SystemActiveStateChange": { id: number, active: boolean, cause: ActivityCause, } } | { "StateChange": { name: string, value: JsonValue | null, } } | { "SlotChange": { 
+/**
+ * The slot type's name
+ */
+name: string, holder: SlotHolder | null, 
+/**
+ * The systems that get it back, most recent last
+ */
+previous: Array<SlotHolder>, } } | { "DriverStateChange": { driver_id: number, state: DriverState, } } | { "DriverModeChange": { driver_id: number, mode: DriverMode, } } | { "SwitchStateChange": { switch_id: number, state: SwitchState, } } | { "LedsRGBChange": { expansion: number, breakout: number | null, states: Array<[number, Rgb]>, } } | { "ConfigsInUse": { configs: Array<ConfigView>, } } | { "ConfigChange": { config: ConfigView, } } | { "RoutineStarted": { routine: string, origin: number, } } | { "RoutineRejected": { routine: string, origin: number, running_origin: number, } } | { "RoutineStep": { routine: string, participant: number, } } | { "RoutineSkipped": { routine: string, participant: string, reason: RoutineSkipReason, } } | { "RoutinePaused": { routine: string, } } | { "RoutineResumed": { routine: string, } } | { "RoutineStepEnded": { routine: string, participant: number, ending: StepEnding, } } | { "RoutineHalted": { routine: string, participant: number, } } | { "RoutineCompleted": { routine: string, origin: number, completion: RoutineCompletion, } } | { "RoutineAbandoned": { routine: string, origin: number, } } | { "SystemStatusReported": { id: number, status: JsonValue, } };

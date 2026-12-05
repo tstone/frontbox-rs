@@ -236,9 +236,9 @@ impl RunLoop {
 
     for update in self.base.slots.forget(handle.id) {
       self.tracers.send(update.trace);
-      let _ = self
-        .app_sender
-        .send(EmitEvent(Some(handle.id), update.changed));
+      if let Some(changed) = update.changed {
+        let _ = self.app_sender.send(EmitEvent(Some(handle.id), changed));
+      }
     }
 
     for state in clear_states_owned_by(&mut self.groups, handle) {

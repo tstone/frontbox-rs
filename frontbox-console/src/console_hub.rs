@@ -833,6 +833,21 @@ fn apply(snapshot: &mut Snapshot, record: &TraceRecord) {
       // not logged: the `StateChanged` event it comes with is
       return;
     }
+    TraceEvent::SlotChange {
+      name,
+      holder,
+      previous,
+    } => {
+      snapshot.slots.insert(
+        name,
+        SlotView {
+          holder: *holder,
+          previous: previous.clone(),
+        },
+      );
+      // not logged: the `SlotChanged` event it comes with is, when it changed hands
+      return;
+    }
     TraceEvent::SystemSpawned {
       id,
       name,

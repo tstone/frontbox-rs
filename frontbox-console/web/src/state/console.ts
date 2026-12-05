@@ -42,6 +42,7 @@ const [state, setState] = createStore<ConsoleState>({
   hardware: null,
   systems: [],
   states: {},
+  slots: {},
   switches: {},
   drivers: {},
   driver_modes: {},
@@ -86,7 +87,7 @@ export function sendToMachine(message: ClientMessage) {
 function handleMessage(message: ServerMessage) {
   switch (message.type) {
     case 'Init': {
-      const { hardware, systems, states, switches, drivers, driver_modes, game, planes, displays, led_colors, configs, macros, log } =
+      const { hardware, systems, states, slots, switches, drivers, driver_modes, game, planes, displays, led_colors, configs, macros, log } =
         message
       // Hardware rarely changes between snapshots (they also arrive on every game start and end, and when a client
       // falls behind), so reconcile it and the LED colors into what's already there instead of replacing them, which
@@ -95,7 +96,7 @@ function handleMessage(message: ServerMessage) {
         setState('hardware', reconcile(hardware))
         setState('led_colors', reconcile(led_colors))
         setState('configs', reconcile(configs))
-        setState({ systems, states, switches, drivers, driver_modes, game, planes, displays, macros, log })
+        setState({ systems, states, slots, switches, drivers, driver_modes, game, planes, displays, macros, log })
       })
       break
     }
@@ -193,6 +194,11 @@ function applyTrace(s: ConsoleState, record: TraceRecord) {
     if (value === null) delete s.states[name]
     else s.states[name] = value
     // not logged: the `StateChanged` event it comes with is
+    return
+  } else if ('SlotChange' in event) {
+    const { name, holder, previous } = event.SlotChange
+    s.slots[name] = { holder, previous }
+    // not logged: the `SlotChanged` event it comes with is, when it changed hands
     return
   } else if ('SystemSpawned' in event) {
     const { id, name, parent, active, group, description } = event.SystemSpawned

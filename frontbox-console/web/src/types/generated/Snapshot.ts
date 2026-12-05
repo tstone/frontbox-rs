@@ -9,6 +9,7 @@ import type { MacroStatus } from "./MacroStatus";
 import type { PlaneView } from "./PlaneView";
 import type { Rgb } from "./Rgb";
 import type { RoutineProgress } from "./RoutineProgress";
+import type { SlotView } from "./SlotView";
 import type { SwitchState } from "./SwitchState";
 import type { System } from "./System";
 import type { TraceRecord } from "./TraceRecord";
@@ -26,7 +27,11 @@ systems: Array<System>,
 /**
  * Every state that's set, by type name, as JSON. States have one value for the whole machine.
  */
-states: { [key in string]: JsonValue }, switches: { [key in number]: SwitchState }, drivers: { [key in number]: DriverState }, 
+states: { [key in string]: JsonValue }, 
+/**
+ * Every slot that's been claimed, by type name, including ones no one holds now
+ */
+slots: { [key in string]: SlotView }, switches: { [key in number]: SwitchState }, drivers: { [key in number]: DriverState }, 
 /**
  * Modes drivers were re-configured with while running, by id. A driver not here is in its defined mode.
  */

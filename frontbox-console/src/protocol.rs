@@ -3,6 +3,7 @@ use frontbox_core::prelude::ConfigDomainValue;
 use frontbox_core::prelude::DriverMode;
 use frontbox_core::prelude::Hardware;
 use frontbox_core::prelude::Rgb;
+use frontbox_core::prelude::SlotHolder;
 use frontbox_core::prelude::SwitchState;
 use frontbox_core::prelude::app_tracer::{
   ActivityCause, ConfigView, DespawnCause, DriverState, StepEnding, TraceEvent,
@@ -49,6 +50,8 @@ pub struct Snapshot {
   pub systems: Vec<System>,
   /// Every state that's set, by type name, as JSON. States have one value for the whole machine.
   pub states: BTreeMap<&'static str, serde_json::Value>,
+  /// Every slot that's been claimed, by type name, including ones no one holds now
+  pub slots: BTreeMap<&'static str, SlotView>,
   pub switches: BTreeMap<usize, SwitchState>,
   pub drivers: BTreeMap<usize, DriverState>,
   /// Modes drivers were re-configured with while running, by id. A driver not here is in its defined mode.
@@ -68,6 +71,14 @@ pub struct Snapshot {
   pub macros: MacroStatus,
   #[ts(as = "Vec<TraceRecord>")]
   pub log: VecDeque<TraceRecord>, // oldest first
+}
+
+/// Who holds a slot, and who gets it back
+#[derive(Clone, serde::Serialize, TS)]
+pub struct SlotView {
+  pub holder: Option<SlotHolder>,
+  /// The systems that get it back, most recent last
+  pub previous: Vec<SlotHolder>,
 }
 
 /// What the macro player is doing
