@@ -45,13 +45,20 @@ const MIN_BEATS: usize = 4;
 const BEATS_PER_BAR: f32 = 4.0;
 
 /// The straight grid nearest `beats`, in seconds: the length of its beats, and where one of them is. Each beat is
-/// numbered by how many of `period`, a first guess at a beat's length, it is from the first, so one that's missed
-/// leaves a gap rather than throwing the count off. A least-squares line through them then gives both.
+/// numbered by how many of `period`, a first guess at a beat's length, it is from the beat before, so one that's
+/// missed leaves a gap rather than throwing the count off, and a guess that's a little out doesn't add up to a
+/// miscount by the end of a long sound. A least-squares line through them then gives both.
 fn fit_grid(beats: &[f32], period: f32) -> (f32, f32) {
   let first = beats[0];
+  let mut number = 0.0;
+  let mut last = first;
   let points: Vec<(f64, f64)> = beats
     .iter()
-    .map(|beat| (((beat - first) / period).round() as f64, *beat as f64))
+    .map(|beat| {
+      number += f64::from(((beat - last) / period).round());
+      last = *beat;
+      (number, f64::from(*beat))
+    })
     .collect();
   let count = points.len() as f64;
   let mean_x = points.iter().map(|(x, _)| x).sum::<f64>() / count;
@@ -118,5 +125,14 @@ mod tests {
     let (period, phase) = fit_grid(&beats, 0.5);
     assert!((period - 0.5).abs() < 0.005, "{period}");
     assert!((phase - 1.0).abs() < 0.01, "{phase}");
+  }
+
+  #[test]
+  fn a_first_guess_thats_a_little_out_doesnt_miscount_a_long_sound() {
+    // 400 beats at 0.5s, guessed at 1% long: counted from the first, the guess is a whole beat out by the 100th
+    let beats: Vec<f32> = (0..400).map(|beat| 1.0 + beat as f32 * 0.5).collect();
+    let (period, phase) = fit_grid(&beats, 0.505);
+    assert!((period - 0.5).abs() < 1e-4, "{period}");
+    assert!((phase - 1.0).abs() < 1e-3, "{phase}");
   }
 }

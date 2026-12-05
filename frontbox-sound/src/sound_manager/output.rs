@@ -380,8 +380,8 @@ impl Output {
     });
     let until = Instant::now() + fade;
     for track in &mut self.music_clock.tracks {
-      if track.followed_until.is_none() {
-        track.followed_until = Some(until);
+      if track.heard_until.is_none() {
+        track.heard_until = Some(until);
         track.fade_out = fade;
       }
     }
@@ -401,7 +401,7 @@ impl Output {
       return;
     };
     let (position, ahead) = music.place(&self.clock);
-    if ahead > 0.0 || clocked.followed_until.is_some() {
+    if ahead > 0.0 || clocked.heard_until.is_some() {
       return;
     }
     let length = clocked.loop_end - clocked.loop_start;
@@ -435,11 +435,11 @@ impl Output {
       false => at,
     };
     let tracks = &mut self.music_clock.tracks;
-    tracks.retain(|clocked| clocked.followed_until.is_none_or(|until| until > now));
+    tracks.retain(|clocked| clocked.heard_until.is_none_or(|until| until > now));
     // what's playing fades out over the crossfade, and is followed until halfway through it
     for clocked in tracks.iter_mut() {
-      if clocked.followed_until.is_none() {
-        clocked.followed_until = Some(followed_from.max(now + crossfade));
+      if clocked.heard_until.is_none() {
+        clocked.heard_until = Some(followed_from.max(now + crossfade));
         clocked.fade_out = crossfade;
       }
     }
@@ -453,7 +453,7 @@ impl Output {
       bpm: track.details.bpm,
       first_beat: track.details.first_beat.unwrap_or(0.0),
       followed_from,
-      followed_until: None,
+      heard_until: None,
       fade_in,
       fade_out: Duration::ZERO,
       analysis: analysis.map(LoadedAnalysis),

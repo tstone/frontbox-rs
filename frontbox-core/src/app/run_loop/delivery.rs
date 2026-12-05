@@ -277,7 +277,6 @@ mod tests {
   use std::cell::{Cell, RefCell};
   use std::rc::Rc;
 
-
   use super::*;
   use crate::app::run_loop::test_support::*;
 

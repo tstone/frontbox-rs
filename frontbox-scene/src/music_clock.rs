@@ -51,7 +51,7 @@ impl MusicClock {
         .map(|track| ClockedTrack {
           at: track.at + by,
           followed_from: track.followed_from + by,
-          followed_until: track.followed_until.map(|until| until + by),
+          heard_until: track.heard_until.map(|until| until + by),
           ..track.clone()
         })
         .collect(),
@@ -80,11 +80,11 @@ pub struct ClockedTrack {
   pub followed_from: Instant,
   /// When it's no longer heard, once it's faded out. `None` while it plays on.
   #[serde(skip)]
-  pub followed_until: Option<Instant>,
+  pub heard_until: Option<Instant>,
   /// How long it takes to fade in, from `at`
   #[serde(skip)]
   pub fade_in: Duration,
-  /// How long it takes to fade out, up to `followed_until`
+  /// How long it takes to fade out, up to `heard_until`
   #[serde(skip)]
   pub fade_out: Duration,
   /// Its analysis, for following its loudness. `None` for one that hasn't been analyzed, or whose analysis is out of
@@ -95,7 +95,7 @@ pub struct ClockedTrack {
 
 impl ClockedTrack {
   pub fn is_followed(&self, now: Instant) -> bool {
-    self.followed_from <= now && self.followed_until.is_none_or(|until| now < until)
+    self.followed_from <= now && self.heard_until.is_none_or(|until| now < until)
   }
 
   /// Where it is at `now`, in seconds into the track: as far past `position` as `now` is past `at`, going back to its
@@ -118,7 +118,7 @@ impl ClockedTrack {
     };
     let fading_in = faded(seconds_between(self.at, now), self.fade_in);
     let fading_out = self
-      .followed_until
+      .heard_until
       .map_or(1.0, |until| faded(seconds_between(now, until), self.fade_out));
     fading_in * fading_out
   }
@@ -168,7 +168,7 @@ mod tests {
       bpm: Some(120.0),
       first_beat: 0.0,
       followed_from: at,
-      followed_until: None,
+      heard_until: None,
       fade_in: Duration::ZERO,
       fade_out: Duration::ZERO,
       analysis: None,
@@ -200,7 +200,7 @@ mod tests {
       tracks: vec![track("a", 0.0, start + seconds(0.05))],
     };
     assert_eq!(position(&clock, start), None);
-    clock.tracks[0].followed_until = Some(start + seconds(1.0));
+    clock.tracks[0].heard_until = Some(start + seconds(1.0));
     assert!(position(&clock, start + seconds(0.5)).is_some());
     assert_eq!(position(&clock, start + seconds(1.0)), None);
     assert_eq!(MusicClock::default().time(start), None);
@@ -210,7 +210,7 @@ mod tests {
   fn through_a_crossfade_the_incoming_track_is_followed_from_halfway() {
     let start = Instant::now();
     let mut outgoing = track("a", 20.0, start);
-    outgoing.followed_until = Some(start + seconds(2.0));
+    outgoing.heard_until = Some(start + seconds(2.0));
     let incoming = ClockedTrack {
       followed_from: start + seconds(1.0),
       ..track("b", 0.0, start)
@@ -228,7 +228,7 @@ mod tests {
   fn each_track_is_heard_as_loud_as_its_fades_have_it() {
     let start = Instant::now();
     let mut outgoing = track("a", 20.0, start);
-    outgoing.followed_until = Some(start + seconds(2.0));
+    outgoing.heard_until = Some(start + seconds(2.0));
     outgoing.fade_out = seconds(2.0);
     let incoming = ClockedTrack {
       followed_from: start + seconds(1.0),

@@ -139,16 +139,18 @@ impl System for SceneSystem {
     for playback in self.stopped.drain(..) {
       ctx.emit(ScenePlaybackStopped { playback });
     }
-    self.music = ctx.states.get::<MusicClock>().time(Instant::now());
-    for held in &mut self.playbacks {
-      held.playback.set_music(self.music.clone());
-    }
     for held in self.playbacks.iter_mut().filter(|held| held.owner_active) {
       let was_complete = held.playback.is_complete();
       held.playback.advance(delta);
       if !was_complete && held.playback.is_complete() {
         ctx.emit(ScenePlaybackCompleted { playback: held.id });
       }
+    }
+    // after its clock has moved on to now, so one aligned to beats is put where the music is now, rather than moved
+    // on from there by a tick it has already counted
+    self.music = ctx.states.get::<MusicClock>().time(Instant::now());
+    for held in &mut self.playbacks {
+      held.playback.set_music(self.music.clone());
     }
     self.playbacks.retain(|held| held.playback.is_shown());
   }
@@ -238,6 +240,46 @@ mod tests {
     let mut context = TestContext::default();
     context.insert_system(SceneSystem::new());
     context
+  }
+
+  #[test]
+  fn a_playback_aligned_to_beats_is_where_the_music_is_after_a_tick() {
+    use frontbox_gfx::scene::MusicTime;
+
+    // a state is kept with the system that set it, so it's set as one that's there
+    let mut context = TestContext::default();
+    let handle = context.insert_system(SceneSystem::new());
+    let now = Instant::now();
+    context.svc_ctx().for_system(handle).states.set(MusicClock {
+      tracks: vec![ClockedTrack {
+        track: "music/test.mp3".into(),
+        position: 0.0,
+        at: now,
+        loop_start: 0.0,
+        loop_end: 600.0,
+        bpm: Some(120.0),
+        first_beat: 0.0,
+        followed_from: now,
+        heard_until: None,
+        fade_in: Duration::ZERO,
+        fade_out: Duration::ZERO,
+        analysis: None,
+      }],
+    });
+    context.apply_states();
+    let aligned = Timing::new(4.0, Cycle::Forever).tempo(120.0).aligned_to_beats();
+    let id = start(&context, OWNER, PlayableScene::new(Scene::new(vec![]).timing(aligned)));
+    for _ in 0..3 {
+      tick(&context, Duration::from_millis(200));
+      let (time, music) = with_scenes(&context, |scenes| {
+        let (_, playback) = scenes.shown().find(|(shown, _)| *shown == id).unwrap();
+        let moment = playback.moment();
+        (moment.time, moment.music.and_then(MusicTime::beats).unwrap())
+      });
+      // a beat is half a second, and the music has only played for as long as the test has run
+      let off = f64::from(time) - music / 2.0;
+      assert!(off.abs() < 0.05, "{off}s ahead of the music, not a tick of 0.2s");
+    }
   }
 
   #[test]

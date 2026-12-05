@@ -349,7 +349,6 @@ pub(crate) fn shown_scene(source: SceneSource) -> Result<(Scene, String), String
   Ok((shown, ron))
 }
 
-/// The scene, and what to draw in its place if it's only being previewed
 /// The music an editor's preview plays under a scene: the track's settings and analysis, and where in it the scene starts
 pub(crate) struct PlayedMusic {
   pub(crate) track: String,
@@ -392,6 +391,7 @@ impl PlayedMusic {
   }
 }
 
+/// The scene, and what to draw in its place if it's only being previewed
 fn read(source: SceneSource) -> Result<(Scene, Option<Scene>), String> {
   match source {
     SceneSource::Ron(ron) => Ok((Scene::load(&ron).map_err(|err| err.to_string())?, None)),

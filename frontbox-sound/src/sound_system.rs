@@ -640,7 +640,7 @@ mod tests {
       bpm: Some(120.0),
       first_beat: 0.0,
       followed_from: start,
-      followed_until: None,
+      heard_until: None,
       fade_in: Duration::ZERO,
       fade_out: Duration::ZERO,
       analysis: None,

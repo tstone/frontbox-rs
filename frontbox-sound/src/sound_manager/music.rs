@@ -164,9 +164,10 @@ impl Music {
     }
   }
 
-  /// Seconds into the track where its loop goes back to, and where it goes back from
+  /// Seconds into the track where its loop goes back to, and where it goes back from. With a crossfade longer than
+  /// the loop start is in, it goes back to `crossfade` in, where the next pass has faded in.
   pub fn loop_region(&self) -> (f64, f64) {
-    (self.loop_start, self.loop_end)
+    (self.pass_from + self.crossfade, self.loop_end)
   }
 
   /// Schedule the pass after the one playing to start as its last `crossfade` up to the loop end begins, and the
