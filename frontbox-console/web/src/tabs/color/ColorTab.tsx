@@ -162,7 +162,7 @@ function Tuning() {
   createEffect(() => {
     if (!machinePreviewRunning() || machine.connection !== 'connected') return
     const ron = patternScene(pattern(), current(), shownLights(), displaysMatchLights(), machine.displays)
-    showOnMachine({ source: { Ron: ron }, time: 0, cycle: null, seed: 0, playing: false })
+    showOnMachine({ source: { Ron: ron }, time: 0, cycle: null, seed: 0, playing: false, music: null })
   })
 
   return (

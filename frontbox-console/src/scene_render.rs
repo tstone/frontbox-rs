@@ -351,9 +351,10 @@ pub(crate) fn shown_scene(source: SceneSource) -> Result<(Scene, String), String
 
 /// The scene, and what to draw in its place if it's only being previewed
 /// The music an editor's preview plays under a scene: the track's settings and analysis, and where in it the scene starts
-struct PlayedMusic {
-  track: String,
-  from: f64,
+pub(crate) struct PlayedMusic {
+  pub(crate) track: String,
+  /// Seconds into the track where the scene starts
+  pub(crate) from: f64,
   bpm: Option<f64>,
   first_beat: f64,
   analysis: Option<Arc<SoundAnalysis>>,
@@ -362,7 +363,7 @@ struct PlayedMusic {
 impl PlayedMusic {
   /// Reads the track's settings and its analysis. Its analysis is taken as it's kept, without reading the track to check
   /// it's current, as a preview asks for one moment after another.
-  fn load(music: Option<PreviewMusic>, resources: &Resources) -> Option<Self> {
+  pub(crate) fn load(music: Option<PreviewMusic>, resources: &Resources) -> Option<Self> {
     let PreviewMusic { track, from } = music?;
     let settings = Track::of(&track, resources);
     Some(Self {
@@ -375,7 +376,7 @@ impl PlayedMusic {
   }
 
   /// Where the music is `time` seconds after the scene started, playing on from where the scene starts in it
-  fn at(&self, time: f32) -> MusicTime {
+  pub(crate) fn at(&self, time: f32) -> MusicTime {
     let position = self.from + f64::from(time);
     MusicTime {
       track: self.track.clone(),

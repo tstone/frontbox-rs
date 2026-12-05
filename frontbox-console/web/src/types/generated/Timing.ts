@@ -24,4 +24,11 @@ end?: EndBehavior,
  * plays faster or slower to match it, so what's on a beat stays on the beat. Its sounds start where they're placed
  * on that faster or slower timeline, and play as recorded. Without music, or without this, it plays as written.
  */
-tempo?: number, };
+tempo?: number, 
+/**
+ * For one that repeats and has a tempo: while music with a tempo plays, where it is in its cycle is taken from how
+ * many beats the music is past its first, rather than from when it started. Its cycles start every so many beats of
+ * the music, as many as a cycle is long, so its first bar lands on a bar of the music however late it started,
+ * joining its cycle partway. Without music, it plays from its start as written.
+ */
+aligned_to_beats?: boolean, };

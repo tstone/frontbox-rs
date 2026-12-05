@@ -33,6 +33,7 @@
 //!   size: Default::default(),
 //!   surface: Surface::Sequence,
 //!   visits: None,
+//!   music: None,
 //! };
 //! let colors: Vec<Rgba<u8>> = line.samples().map(|s| layer.sample(&s, &frame)).collect();
 //! # assert_eq!(colors[0], Rgba::red());

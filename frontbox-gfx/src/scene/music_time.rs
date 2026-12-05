@@ -28,6 +28,23 @@ impl MusicTime {
     Some((self.position - self.first_beat) * bpm / 60.0)
   }
 
+  /// Where it is `seconds` later, each track having played on without looping or fading, as music played along with a
+  /// scene from its start is
+  pub fn later(&self, seconds: f64) -> Self {
+    Self {
+      position: self.position + seconds,
+      heard: self
+        .heard
+        .iter()
+        .map(|heard| HeardMusic {
+          position: heard.position + seconds,
+          ..heard.clone()
+        })
+        .collect(),
+      ..self.clone()
+    }
+  }
+
   /// How loud the music is by `analysis`, gated and slewed by `dynamics`: each track heard, as loud as its fade has it,
   /// added together, from 0 to 1. A track without an analysis adds nothing.
   pub fn envelope(&self, analysis: Analysis, dynamics: Dynamics) -> f32 {

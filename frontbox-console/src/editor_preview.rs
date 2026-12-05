@@ -1,7 +1,11 @@
 use std::sync::{Arc, LazyLock};
 
 use frontbox_core::prelude::*;
-use frontbox_scene::{Scene, ScenePlayer};
+use std::time::Instant;
+
+use frontbox_gfx::scene::MusicTime;
+use frontbox_scene::{MusicClock, Scene, ScenePlayer};
+use frontbox_sound::MusicSystem;
 
 use crate::console_hub::ConsoleHub;
 
@@ -84,7 +88,7 @@ impl EditorPreviewSystem {
     // an edit plays from the top, as does one that completed and went
     if !same_scene {
       self.clear(ctx);
-      self.player = Some(ScenePlayer::started(preview.scene, ctx));
+      self.player = Some(ScenePlayer::started(preview.scene.clone(), ctx));
     }
     let Some(player) = &self.player else {
       return;
@@ -95,10 +99,36 @@ impl EditorPreviewSystem {
     } else {
       player.pause(ctx);
     }
+    player.set_music_along(preview.music.as_ref().map(|music| music.along.clone()), ctx);
     player.seek(Duration::from_secs_f32(preview.time.max(0.0)), ctx);
+    Self::play_music(&preview, ctx);
+  }
+
+  /// Plays the preview track from where the scene is while it plays, as the editor does, and stops it while the scene
+  /// is held or has none. Music already there, near enough, is left to play on.
+  fn play_music(preview: &MachineScene, ctx: &SystemContext) {
+    let wanted = preview
+      .music
+      .as_ref()
+      .filter(|_| preview.playing)
+      .map(|music| (music.track.as_str(), music.from + f64::from(preview.time.max(0.0))));
+    let heard = ctx.states.get::<MusicClock>().time(Instant::now());
+    ctx.systems.with::<MusicSystem, _>(|music| match wanted {
+      Some((track, from)) => {
+        let in_place = music.previewing() == Some(track)
+          && heard
+            .as_ref()
+            .is_some_and(|heard| heard.track == track && (heard.position - from).abs() < MOST_OFF_TRACK);
+        if !in_place {
+          music.preview(track, from);
+        }
+      }
+      None => music.end_preview(),
+    });
   }
 
   fn clear(&mut self, ctx: &SystemContext) {
+    ctx.systems.with::<MusicSystem, _>(MusicSystem::end_preview);
     if let Some(mut player) = self.player.take() {
       player.stop(ctx);
     }
@@ -162,7 +192,22 @@ pub(crate) struct MachineScene {
   /// Whether its clock runs on from there
   pub playing: bool,
   pub seed: u32,
+  /// The editor's preview track, if it has one
+  pub music: Option<MachineMusic>,
 }
+
+/// The editor's preview track, for a scene to follow and the machine to play
+pub(crate) struct MachineMusic {
+  /// Where it is as the scene starts
+  pub along: MusicTime,
+  /// Its name as music
+  pub track: String,
+  /// Seconds into it where the scene starts
+  pub from: f64,
+}
+
+/// Seconds the track the machine plays can be from where the scene is before it's moved there
+const MOST_OFF_TRACK: f64 = 0.25;
 
 #[cfg(test)]
 mod tests {
@@ -171,7 +216,7 @@ mod tests {
   use frontbox_scene::SceneSystem;
 
   use super::*;
-  use crate::protocol::SceneSource;
+  use crate::protocol::{PreviewMusic, SceneSource};
 
   const TROUGH: [&str; 2] = ["trough_1", "trough_2"];
   const EJECT: &str = "trough_eject";
@@ -244,7 +289,7 @@ mod tests {
   fn show(hub: &ConsoleHub, source: SceneSource, time: f32, cycle: Option<u32>, playing: bool) {
     tokio::runtime::Runtime::new()
       .unwrap()
-      .block_on(hub.show_on_machine(source, time, cycle, 7, playing));
+      .block_on(hub.show_on_machine(source, time, cycle, 7, playing, None));
   }
 
   fn turn(s: &mut Scenario, on: bool) {
@@ -307,6 +352,28 @@ mod tests {
     show(&hub, scene(1.0), 0.5, None, false);
     s.advance(Duration::from_millis(100));
     assert_eq!(shown(&mut s), [(1.5, 7)], "out of a play, it's a cycle in");
+  }
+
+  #[test]
+  fn the_scene_follows_the_editors_preview_track_where_its_clock_is() {
+    let (mut s, hub) = start();
+    turn(&mut s, true);
+    let music = PreviewMusic {
+      track: "music/theme.mp3".into(),
+      from: 2.0,
+    };
+    tokio::runtime::Runtime::new()
+      .unwrap()
+      .block_on(hub.show_on_machine(scene(1.0), 0.5, Some(1), 7, false, Some(music)));
+    s.advance(Duration::from_millis(100));
+    let positions: Vec<_> = s.act(|ctx| {
+      let scenes = ctx.systems.get::<SceneSystem>().unwrap();
+      scenes
+        .shown()
+        .map(|(_, playback)| playback.moment().music.map(|music| (music.track.clone(), music.position)))
+        .collect()
+    });
+    assert_eq!(positions, [Some(("music/theme.mp3".to_string(), 3.5))], "a cycle and a half past its start");
   }
 
   #[test]

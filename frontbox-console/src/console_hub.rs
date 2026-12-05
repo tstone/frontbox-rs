@@ -1,7 +1,7 @@
 use axum::body::Bytes;
 use axum::extract::ws::{Message, Utf8Bytes};
 use frontbox_core::prelude::app_tracer::{
-  ConfigView, DriverState, SoundPreviewRequested, StepEnding, TraceEvent, TracerControlEvent,
+  ConfigView, DriverState, MusicPreviewRequested, SoundPreviewRequested, StepEnding, TraceEvent, TracerControlEvent,
 };
 use frontbox_core::prelude::{
   AppPlane, ConfigDomainValue, DEFAULT_LIGHT_RADIUS, Hardware, Resources, Rgb, RoutineCompleted,
@@ -17,11 +17,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::sync::{broadcast, mpsc};
 
-use crate::editor_preview::{MachinePreview, MachineScene};
+use crate::editor_preview::{MachineMusic, MachinePreview, MachineScene};
 use crate::macro_player::{Observed, PlayerInput};
 use crate::macros::short_name;
 use crate::protocol::*;
-use crate::scene_render::{PreviewMachine, render_clip, render_scene, shown_scene, with_assets};
+use crate::scene_render::{PlayedMusic, PreviewMachine, render_clip, render_scene, shown_scene, with_assets};
 
 const LOG_CAPACITY: usize = 2500;
 const RECENT_EVENTS_PER_SYSTEM: usize = 10;
@@ -216,6 +216,18 @@ impl ConsoleHub {
     let _ = control.send(TracerControlEvent::PlaySound(request));
   }
 
+  /// Play a music track in the app from a time, over its music, or stop the one played this way with `None`
+  pub fn play_music(&self, request: Option<MusicPreviewRequested>) {
+    let state = self.state.lock().unwrap();
+    let Some(control) = &state.control else {
+      return;
+    };
+    let _ = control.send(match request {
+      Some(request) => TracerControlEvent::PlayMusic(request),
+      None => TracerControlEvent::StopMusic,
+    });
+  }
+
   /// Read every power filter board in the app now. What they report comes back in the `PowerFilters` state.
   pub fn read_power_filters(&self) {
     let state = self.state.lock().unwrap();
@@ -288,7 +300,8 @@ impl ConsoleHub {
   }
 
   /// Has the machine show a moment of a scene, for `EditorPreviewSystem` to take. Only the newest waits. Reading the
-  /// scene's assets runs off the runtime. A scene that can't be drawn changes nothing, as the editor says why.
+  /// scene's assets runs off the runtime. A scene that can't be drawn changes nothing, as the editor says why. With
+  /// `music`, the scene follows that track, played along from its start, and the machine plays it while it plays.
   pub async fn show_on_machine(
     &self,
     source: SceneSource,
@@ -296,17 +309,19 @@ impl ConsoleHub {
     cycle: Option<u32>,
     seed: u32,
     playing: bool,
+    music: Option<PreviewMusic>,
   ) {
     let resources = self.resources();
     let last = self.state.lock().unwrap().machine_scene.clone();
     let read = tokio::task::spawn_blocking(move || {
       let (scene, ron) = shown_scene(source)?;
+      let music = PlayedMusic::load(music, &resources);
       match last {
-        Some((last_ron, scene)) if last_ron == ron => Ok((ron, scene)),
-        _ => Ok((ron, Arc::new(with_assets(scene, &resources)?))),
+        Some((last_ron, scene)) if last_ron == ron => Ok((ron, scene, music)),
+        _ => Ok((ron, Arc::new(with_assets(scene, &resources)?), music)),
       }
     });
-    let (ron, scene) = match read.await {
+    let (ron, scene, music) = match read.await {
       Ok(Ok(read)) => read,
       Ok(Err::<_, String>(error)) => {
         log::debug!(target: "frontbox::console", "A scene can't be shown on the machine: {error}");
@@ -328,6 +343,11 @@ impl ConsoleHub {
       time,
       playing,
       seed,
+      music: music.map(|music| MachineMusic {
+        along: music.at(0.0),
+        track: music.track,
+        from: music.from,
+      }),
     }));
   }
 

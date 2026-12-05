@@ -626,6 +626,10 @@ pub enum ClientMessage {
     seed: u32,
     /// Whether the machine plays on from there, or holds that moment
     playing: bool,
+    /// The editor's preview track, as for `RenderScene`. The scene follows it wherever its clock is, and the machine
+    /// plays it while the scene plays.
+    #[serde(default)]
+    music: Option<PreviewMusic>,
   },
   /// Take the scene shown with `ShowOnMachine` off the machine
   ClearMachinePreview,
@@ -644,6 +648,11 @@ pub enum ClientMessage {
     #[serde(default)]
     volumes: Vec<(f32, f32)>,
   },
+  /// Play a music track on the machine from `from` seconds in, over the game's music, as the track editor does to hear
+  /// its loop go round. Nothing plays if the app has no music system.
+  PlayMusic { track: String, from: f64 },
+  /// Stop the track from `PlayMusic`, and go back to the game's music
+  StopMusic,
   /// Queue a macro from the content folder, by its name there, to play after any playing or queued
   PlayMacro { name: String },
   /// Stop the macro playing and empty the queue

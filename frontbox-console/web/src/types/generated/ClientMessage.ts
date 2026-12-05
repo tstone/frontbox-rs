@@ -67,9 +67,14 @@ seed: number,
 /**
  * Whether the machine plays on from there, or holds that moment
  */
-playing: boolean, } | { "type": "ClearMachinePreview" } | { "type": "TryPalette", colors: Array<string> | null, } | { "type": "PlaySound", sound: string, volume: number, skip: number, length: number | null, 
+playing: boolean, 
+/**
+ * The editor's preview track, as for `RenderScene`. The scene follows it wherever its clock is, and the machine
+ * plays it while the scene plays.
+ */
+music: PreviewMusic | null, } | { "type": "ClearMachinePreview" } | { "type": "TryPalette", colors: Array<string> | null, } | { "type": "PlaySound", sound: string, volume: number, skip: number, length: number | null, 
 /**
  * Its volume at times after it starts, each in seconds, followed in a line from one to the next. Empty keeps
  * `volume`.
  */
-volumes: Array<[number, number]>, } | { "type": "PlayMacro", name: string, } | { "type": "StopMacros" } | { "type": "ReadPowerFilters" };
+volumes: Array<[number, number]>, } | { "type": "PlayMusic", track: string, from: number, } | { "type": "StopMusic" } | { "type": "PlayMacro", name: string, } | { "type": "StopMacros" } | { "type": "ReadPowerFilters" };

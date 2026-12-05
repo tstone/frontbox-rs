@@ -120,7 +120,7 @@ export default function PalettePanel() {
     const lit = current()
     if (!machinePreviewRunning() || machine.connection !== 'connected' || !lit) return
     const ron = paletteScene(shown().map((at) => colors()[at]), lit, machine.displays)
-    showOnMachine({ source: { Ron: ron }, time: 0, cycle: null, seed: 0, playing: false })
+    showOnMachine({ source: { Ron: ron }, time: 0, cycle: null, seed: 0, playing: false, music: null })
   })
 
   /** The palettes listed: the game's first, then those being tried, then the rest */

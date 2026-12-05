@@ -28,8 +28,8 @@ pub(crate) enum SoundManagerMessage {
   PlayCallout(CalloutRequest),
   /// The operator's volumes
   SetVolumes(Volumes),
-  /// A music track, crossfading into it and between its loops over the time given
-  PlayMusic(MusicTrack, Duration),
+  /// A music track from seconds into it, crossfading into it and between its loops over the time given
+  PlayMusic(MusicTrack, Duration, f64),
   StopMusic(Duration),
   /// Fade the music out over the time given, keeping where it was to pick up from
   PauseMusic(Duration),

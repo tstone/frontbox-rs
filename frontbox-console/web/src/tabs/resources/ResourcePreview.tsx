@@ -3,7 +3,7 @@ import { createEffect, createMemo, createResource, createSignal, For, Match, on,
 import { createStore, reconcile } from 'solid-js/store'
 import { Portal } from 'solid-js/web'
 import * as icons from '../../components/icons'
-import { machine } from '../../state/console'
+import { machine, sendToMachine } from '../../state/console'
 import { contentImageInfo, contentImageUrl } from '../../state/contentImages'
 import { addFontFromGallery, fontCredit, fontFamily, fontPreviewSize, refreshContentFonts } from '../../state/contentFonts'
 import { readContentScene } from '../../state/contentScenes'
@@ -625,6 +625,29 @@ function TrackEditor(props: { name: string }) {
   const loop = useLoopAudition(() => decoded())
   useStopWhenDisconnected(() => loop.stop())
 
+  // the loop as the machine plays it, crossfade and all, over the game's music until it's stopped
+  const [onMachine, setOnMachine] = createSignal(false)
+  const stopOnMachine = () => {
+    if (onMachine()) sendToMachine({ type: 'StopMusic' })
+    setOnMachine(false)
+  }
+  const playOnMachine = async () => {
+    loop.stop()
+    audio?.pause()
+    // the machine plays what's saved, so a change still waiting is written first
+    clearTimeout(pending)
+    pending = undefined
+    await save()
+    const end = Math.min(draft.loop_end ?? Infinity, decoded()?.duration ?? Infinity)
+    if (!Number.isFinite(end)) return
+    // the next pass fades in over the crossfade before the loop end, so it starts a few seconds before that
+    const from = Math.max(draft.loop_start ?? 0, end - (draft.crossfade ?? 0) - SEAM_LEAD, 0)
+    sendToMachine({ type: 'PlayMusic', track: props.name, from })
+    setOnMachine(true)
+  }
+  createEffect(on(() => machine.connection === 'connected', (connected) => connected || setOnMachine(false), { defer: true }))
+  onCleanup(stopOnMachine)
+
   const [analysis, { refetch: readAgain }] = createResource(() => props.name, readAnalysis)
   const [analyzing, setAnalyzing] = createSignal(false)
   const [analysisError, setAnalysisError] = createSignal<string | null>(null)
@@ -664,10 +687,20 @@ function TrackEditor(props: { name: string }) {
             class="resource-button"
             classList={{ active: loop.playing() }}
             disabled={!decoded()}
-            onClick={() => (loop.playing() ? loop.stop() : (audio?.pause(), loop.play(draft)))}
-            title="Plays from a few seconds before the loop end, round to the loop start, and on"
+            onClick={() => (loop.playing() ? loop.stop() : (stopOnMachine(), audio?.pause(), loop.play(draft)))}
+            title="Plays from a few seconds before the loop end, round to the loop start, and on, here with no gap"
           >
             {loop.playing() ? 'Stop the loop' : decoded.loading ? 'Loading…' : 'Hear the loop'}
+          </button>
+          <button
+            type="button"
+            class="resource-button"
+            classList={{ active: onMachine() }}
+            disabled={machine.connection !== 'connected' || (!decoded() && draft.loop_end === undefined)}
+            onClick={() => (onMachine() ? stopOnMachine() : playOnMachine())}
+            title="Plays it on the machine's speakers from a few seconds before the loop end, so the crossfade into the loop start is heard as a game hears it. It plays over the game's music until it's stopped."
+          >
+            {onMachine() ? 'Stop on the machine' : 'Hear on the machine'}
           </button>
         </div>
         <audio ref={audio} class="resource-audio" controls preload="metadata" src={musicUrl(props.name)} />
@@ -687,7 +720,7 @@ function TrackEditor(props: { name: string }) {
         />
         <p class="resource-hint">
           Space plays it. Scroll on the waveform to zoom, drag to move along it, and drag a marker to set it; loop points snap to the beat unless Alt is
-          held. The loop goes round here with no gap; a crossfade between loops is only heard on the machine.
+          held. The loop goes round here with no gap; hear it on the machine for the crossfade between loops.
         </p>
       </section>
       <section class="resource-card">

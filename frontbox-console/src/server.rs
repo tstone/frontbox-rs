@@ -5,7 +5,7 @@ use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, HeaderName, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::get;
-use frontbox_core::prelude::app_tracer::SoundPreviewRequested;
+use frontbox_core::prelude::app_tracer::{MusicPreviewRequested, SoundPreviewRequested};
 use frontbox_core::prelude::{Found, Resource, ResourceError, Resources};
 use frontbox_gfx::scene::{GeneratorFrame, GeneratorSetting, ImageGenerator, ShapeGenerator};
 use frontbox_scene::{
@@ -229,8 +229,8 @@ async fn client_session(mut socket: WebSocket, hub: ConsoleHub) {
               });
             }
             // awaited, so they reach the machine in the order they were sent
-            Ok(ClientMessage::ShowOnMachine { source, time, cycle, seed, playing }) => {
-              hub.show_on_machine(source, time, cycle, seed, playing).await;
+            Ok(ClientMessage::ShowOnMachine { source, time, cycle, seed, playing, music }) => {
+              hub.show_on_machine(source, time, cycle, seed, playing, music).await;
             }
             Ok(message) => held.handle(message),
             Err(err) => log::warn!(target: "frontbox::console", "Ignoring a message from a console client: {err}"),
@@ -1179,6 +1179,8 @@ impl HeldByClient {
         length,
         volumes,
       }),
+      ClientMessage::PlayMusic { track, from } => self.hub.play_music(Some(MusicPreviewRequested { track, from })),
+      ClientMessage::StopMusic => self.hub.play_music(None),
       ClientMessage::ReadPowerFilters => self.hub.read_power_filters(),
       ClientMessage::ClearMachinePreview => self.hub.clear_machine_preview(),
       ClientMessage::TryPalette { colors } => {

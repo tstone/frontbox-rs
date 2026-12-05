@@ -877,7 +877,8 @@ function TimingFields(props: { lens: Lens<Timing>; playback: Playback; previewTr
 
   /** Keeps time with the music, at the preview track's tempo if it has one, or stops keeping time with it */
   const setUnit = async (unit: 'seconds' | 'beats') => {
-    if (unit === 'seconds') return field(props.lens, 'tempo').set(undefined)
+    // without a tempo, there's no counting its cycles in the music's beats
+    if (unit === 'seconds') return props.lens.set({ ...props.lens.get(), tempo: undefined, aligned_to_beats: undefined })
     const fromTrack = props.previewTrack.name() ? await props.previewTrack.choose(props.previewTrack.name()) : undefined
     field(props.lens, 'tempo').set(fromTrack ?? DEFAULT_TEMPO)
   }
@@ -978,6 +979,18 @@ function TimingFields(props: { lens: Lens<Timing>; playback: Playback; previewTr
             </Show>
           </label>
         )}
+      </Show>
+      <Show when={tempo() && kind() !== 'Once'}>
+        <label
+          title="On the machine, it joins its cycle where the music is, so its first bar lands on a bar of the music however late it starts. Its cycles start every so many beats of the track, as many as a cycle is long, counted from the track's first beat. Without music, it plays from its start."
+        >
+          <input
+            type="checkbox"
+            checked={props.lens.get().aligned_to_beats ?? false}
+            onChange={(e) => field(props.lens, 'aligned_to_beats').set(e.currentTarget.checked ? true : undefined)}
+          />
+          Aligned to beats
+        </label>
       </Show>
     </>
   )

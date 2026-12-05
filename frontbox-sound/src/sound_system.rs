@@ -33,8 +33,8 @@ pub struct SoundSystem {
   content_loaded: HashSet<String>,
   /// Sounds from the app's resources asked for before the system spawned and had them
   load_on_spawn: Vec<String>,
-  /// Music asked for before the system spawned and had the app's resources, and its crossfade
-  music_on_spawn: Option<(String, Duration)>,
+  /// Music asked for before the system spawned and had the app's resources, its crossfade, and where it starts
+  music_on_spawn: Option<(String, Duration, f64)>,
   /// How far each playback's sounds have been sent, so each start is played once
   playback_times: HashMap<PlaybackId, SentThrough>,
   /// The volume last sent for each sound layer that has played, so a change is sent once
@@ -139,9 +139,15 @@ impl SoundSystem {
   /// A game asks [`MusicSystem`](crate::MusicSystem) for music rather than calling this, as it calls this itself and
   /// expects to be the only one that does.
   pub fn play_music(&mut self, name: &str, crossfade: Duration) {
+    self.play_music_from(name, crossfade, 0.0);
+  }
+
+  /// [`play_music`](Self::play_music) from `from` seconds into the track, as when someone wants to hear a part of it.
+  /// Picked up partway in, it fades in briefly rather than clicking.
+  pub fn play_music_from(&mut self, name: &str, crossfade: Duration, from: f64) {
     if self.manager_channels.is_some() {
       // the app's resources aren't known until it spawns
-      self.music_on_spawn = Some((name.to_string(), crossfade));
+      self.music_on_spawn = Some((name.to_string(), crossfade, from));
       return;
     }
     match self.resources.find::<Music>(name) {
@@ -156,7 +162,7 @@ impl SoundSystem {
           details,
           resources: self.resources.clone(),
         };
-        let _ = self.tx.send(PlayMusic(track, crossfade));
+        let _ = self.tx.send(PlayMusic(track, crossfade, from.max(0.0)));
       }
       Err(err) => log::error!(target: "frontbox::sound", "🎵 Can't play music: {}", err),
     }
@@ -391,8 +397,8 @@ impl System for SoundSystem {
     {
       self.load_from_content(&name);
     }
-    if let Some((name, crossfade)) = self.music_on_spawn.take() {
-      self.play_music(&name, crossfade);
+    if let Some((name, crossfade, from)) = self.music_on_spawn.take() {
+      self.play_music_from(&name, crossfade, from);
     }
     let device = match ctx.platform {
       PlatformKind::Hardware => OutputDevice::Named(self.device_name),
@@ -1024,7 +1030,7 @@ mod tests {
       sound.play_music("music/missing.mp3", Duration::ZERO);
       sound.play_music("sounds/a.wav", Duration::ZERO);
     });
-    let Ok(PlayMusic(track, crossfade)) = rx.try_recv() else {
+    let Ok(PlayMusic(track, crossfade, _)) = rx.try_recv() else {
       panic!("the track is played");
     };
     assert_eq!(track.name, "music/theme.mp3");
@@ -1042,7 +1048,7 @@ mod tests {
     sound.play_music("music/theme.mp3", Duration::ZERO);
     assert_eq!(
       sound.music_on_spawn,
-      Some(("music/theme.mp3".to_string(), Duration::ZERO))
+      Some(("music/theme.mp3".to_string(), Duration::ZERO, 0.0))
     );
     sound.stop_music(Duration::ZERO);
     assert_eq!(sound.music_on_spawn, None, "unless it's stopped first");

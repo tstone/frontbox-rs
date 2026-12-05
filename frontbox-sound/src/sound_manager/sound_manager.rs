@@ -130,7 +130,7 @@ impl SoundManager {
       }
       SoundManagerMessage::PlayCallout(request) => self.play_callout(request),
       SoundManagerMessage::SetVolumes(volumes) => self.set_volumes(volumes),
-      SoundManagerMessage::PlayMusic(path, crossfade) => self.play_music(path, crossfade),
+      SoundManagerMessage::PlayMusic(path, crossfade, from) => self.play_music(path, crossfade, from),
       SoundManagerMessage::StopMusic(crossfade) => self.stop_music(crossfade),
       SoundManagerMessage::PauseMusic(fade) => self.pause_music(fade),
       SoundManagerMessage::ResumeMusic => self.resume_music(),
@@ -391,14 +391,14 @@ impl SoundManager {
     }
   }
 
-  fn play_music(&mut self, track: MusicTrack, crossfade: Duration) {
+  fn play_music(&mut self, track: MusicTrack, crossfade: Duration, from: f64) {
     let music = MusicRequest {
       track,
       crossfade,
-      from: 0.0,
+      from,
     };
     if self.music_paused {
-      // plays from its start once resumed
+      // plays from there once resumed
       self.music = Some(music);
     } else if let Connection::Connected(_) = self.connection {
       self.start_music(music);

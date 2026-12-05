@@ -241,7 +241,7 @@ export default function SceneEditor(props: {
   // the scene changes and when play starts, pauses, or is moved, and keeps its own time while playing.
   createEffect(() => {
     if (!machinePreviewRunning() || machine.connection !== 'connected') return
-    showOnMachine({ source: sent(), time: moment(), cycle: momentCycle(), seed: untrack(scenePreviewSeed), playing: playback.playing() })
+    showOnMachine({ source: sent(), time: moment(), cycle: momentCycle(), seed: untrack(scenePreviewSeed), playing: playback.playing(), music: music() })
   })
   onCleanup(clearMachinePreview)
 

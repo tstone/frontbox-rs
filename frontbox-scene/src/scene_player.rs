@@ -1,6 +1,6 @@
 use frontbox_core::prelude::*;
 use frontbox_gfx::animation::Curve;
-use frontbox_gfx::scene::Value;
+use frontbox_gfx::scene::{MusicTime, Value};
 
 use crate::*;
 
@@ -155,6 +155,12 @@ impl<C> ScenePlayer<C> {
   /// has a seed of its own again.
   pub fn set_seed(&self, seed: u32, ctx: &SystemContext) {
     self.with_playback(ctx, |playback| playback.set_seed(seed));
+  }
+
+  /// Has the playback follow music played along from its start, if it's started. See [`Playback::set_music_along`].
+  /// The next start follows the music being heard again.
+  pub fn set_music_along(&self, music: Option<MusicTime>, ctx: &SystemContext) {
+    self.with_playback(ctx, |playback| playback.set_music_along(music));
   }
 
   /// Whether its playback is still held by the [`SceneSystem`]: it was started, and hasn't been stopped or completed
