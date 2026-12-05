@@ -487,10 +487,27 @@ function GeneratorPreview(props: { settings: GeneratorSettingInfo[] | undefined;
 }
 
 /**
+ * Calls `stop` when the connection to the machine is lost, for something playing in the browser: the disconnected
+ * overlay covers its controls, so it couldn't be stopped otherwise
+ */
+function useStopWhenDisconnected(stop: () => void) {
+  createEffect(
+    on(
+      () => machine.connection === 'connected',
+      (connected) => {
+        if (!connected) stop()
+      },
+      { defer: true },
+    ),
+  )
+}
+
+/**
  * Space plays or pauses `audio` while nothing that takes typing or pressing has the focus, so a sound can be tried while
- * moving through the list
+ * moving through the list. It's paused when the machine is lost.
  */
 function useSpaceToPlay(audio: () => HTMLAudioElement | undefined) {
+  useStopWhenDisconnected(() => audio()?.pause())
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== ' ' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
     const target = e.target as HTMLElement | null
@@ -522,8 +539,8 @@ function SoundPlayer(props: { src: string }) {
 
 /** A track's settings, each a field left empty for one it doesn't have */
 const TEXT_FIELDS = [
-  { key: 'title', label: 'Title' },
   { key: 'artist', label: 'Artist' },
+  { key: 'title', label: 'Title' },
 ] as const
 
 /** Times are seconds into the track, which the playhead can set */
@@ -603,6 +620,7 @@ function TrackEditor(props: { name: string }) {
   })
 
   const loop = useLoopAudition(props.name)
+  useStopWhenDisconnected(() => loop.stop())
 
   const reading = () => (read.error ? <p class="resource-error">{String(read.error)}</p> : <p class="resource-hint">Reading the track…</p>)
 
