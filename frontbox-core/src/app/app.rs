@@ -1,10 +1,10 @@
+use crate::app::app_sender::AppSender;
 use crate::app::app_tracer::AppTracer;
 use crate::app::emergency_stop::EmergencyStop;
 use crate::app::run_loop;
 use crate::machine::*;
 use crate::metrics::MetricsDb;
 use crate::operator_config::ConfigCollection;
-use crate::prelude::app_message::AppMessage;
 use crate::prelude::app_tracer::TracerControlEvent;
 use crate::prelude::*;
 use crate::provided::{DependencyCheckSystem, PowerFilterSystem, WatchdogSystem};
@@ -141,7 +141,7 @@ impl App {
       resources: Arc::new(std::mem::take(&mut self.resources)),
       ..AppConfig::from_boot_config(&self.boot_config)
     };
-    let (app_sender, app_receiver) = mpsc::unbounded_channel::<AppMessage>();
+    let (app_sender, app_receiver) = AppSender::channel();
     let (tracer_ctl_sender, tracer_ctl_receiver) = mpsc::unbounded_channel::<TracerControlEvent>();
 
     self.configs.app_sender = Some(app_sender.clone());
@@ -222,7 +222,7 @@ impl App {
     let emergency_stop = EmergencyStop::new(machine_sender.clone(), &app_state);
 
     // These systems need to appear first because other systems expect them to be present on startup
-    let bridge = SystemContainer::new(MachineSystem::new(machine_sender, app_sender.clone()));
+    let bridge = SystemContainer::new(MachineSystem::new(machine_sender));
     let machine_system_id = bridge.id();
     self.systems.insert(0, bridge);
     self

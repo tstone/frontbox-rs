@@ -1,6 +1,10 @@
+use std::cell::Cell;
+use std::time::Instant;
+
 use fast_protocol::SwitchState;
 use tokio::sync::mpsc;
 
+use crate::app::app_sender::Attribution;
 use crate::metrics::MetricsDb;
 use crate::prelude::*;
 
@@ -14,7 +18,86 @@ pub trait AppTracer {
     tx: mpsc::UnboundedSender<TracerControlEvent>,
     metrics: Option<MetricsDb>,
   );
-  fn sender(&self) -> mpsc::UnboundedSender<TraceEvent>;
+  fn sender(&self) -> mpsc::UnboundedSender<TracerMessage>;
+}
+
+/// What a tracer is sent
+#[derive(Debug, Clone)]
+pub enum TracerMessage {
+  Trace(Trace),
+  /// Sent once for each unit of work the run loop handles, after it's handled, including every tick
+  WorkHandled(HandledWork),
+}
+
+/// A [`TraceEvent`], and where it came from
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Trace {
+  /// The id of the work it happened during (see [`HandledWork`]), or `None` outside of any, as at boot
+  pub work: Option<u64>,
+  /// The system that sent the trace itself, through its context: a status report, a driver or LED change, or anything
+  /// else sent with `ctx.trace`. `None` for traces the run loop sends, such as activity changes, spawns and events; the
+  /// system the work was for is the `by` of its [`HandledWork`].
+  pub system: Option<u64>,
+  /// When it was sent, in microseconds since the run loop started
+  pub loop_us: u64,
+  pub event: TraceEvent,
+}
+
+/// An event with no work, system or time, as for a tracer's own tests
+impl From<TraceEvent> for Trace {
+  fn from(event: TraceEvent) -> Self {
+    Self {
+      work: None,
+      system: None,
+      loop_us: 0,
+      event,
+    }
+  }
+}
+
+/// One unit of work the run loop handled: a message from its queue, a tick, a timer firing, or a tracer's command. What
+/// it caused names its `id`: messages queued while it was handled have it as their `cause`, and traces sent then have
+/// it as their `work`. A message passing a trace on (`AppMessage::TracerEvent`) isn't work of its own, so has no record.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct HandledWork {
+  /// Unique among all work
+  pub id: u64,
+  /// The work being handled when this was queued. `None` for a root: from the machine, a tracer, a tick, or a timer.
+  pub cause: Option<u64>,
+  /// The system that queued it, or whose timer fired
+  pub by: Option<u64>,
+  /// For a timer firing, the work that created the timer (its `CreateTimer`)
+  pub scheduled_by: Option<u64>,
+  /// What it was: a message's name (`EmitEvent`, `SetState`), `Tick`, `Timer`, or a tracer command's name
+  pub label: &'static str,
+  /// The type name of the event, state or routine it carried, if any
+  pub type_name: Option<&'static str>,
+  /// When handling started, in microseconds since the run loop started
+  pub loop_us: u64,
+  pub duration_us: u64,
+  /// Messages waiting in the queue as it was handled. 0 for a timer firing, which happens during a tick.
+  pub queue_depth: usize,
+  /// Systems that an event it delivered skipped as inactive, in groups that were active. Their children were skipped
+  /// too. Empty when no tracer is attached.
+  pub skipped: Vec<u64>,
+}
+
+impl HandledWork {
+  /// The record of work `id`, with nothing else known yet
+  pub(crate) fn new(id: u64, label: &'static str) -> Self {
+    Self {
+      id,
+      cause: None,
+      by: None,
+      scheduled_by: None,
+      label,
+      type_name: None,
+      loop_us: 0,
+      duration_us: 0,
+      queue_depth: 0,
+      skipped: Vec::new(),
+    }
+  }
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -144,6 +227,46 @@ pub enum TraceEvent {
     id: u64,
     status: serde_json::Value,
   },
+  /// A system started a timer (`ctx.timers`). `timer` is the id `ctx.timers` returned for it.
+  TimerCreated {
+    system: u64,
+    timer: u64,
+    /// The type name of each event it sends, in the order it sends them
+    signals: Vec<&'static str>,
+    /// Milliseconds before each firing. 0 for `Timer::Now`.
+    interval_ms: u64,
+    /// How many times it fires, or `None` for one that fires until it's cancelled
+    fires: Option<u16>,
+  },
+  TimerCancelled {
+    system: u64,
+    timer: u64,
+  },
+  /// Time stops counting toward the timer until it's resumed
+  TimerPaused {
+    system: u64,
+    timer: u64,
+  },
+  TimerResumed {
+    system: u64,
+    timer: u64,
+  },
+  /// The timer sent its system `signal`, by type name. The system's handling is the work this trace names.
+  TimerFired {
+    system: u64,
+    timer: u64,
+    signal: &'static str,
+  },
+  /// The timer fired for the last time
+  TimerCompleted {
+    system: u64,
+    timer: u64,
+  },
+  /// The timer's system was despawned before the timer completed
+  TimerAbandoned {
+    system: u64,
+    timer: u64,
+  },
 }
 
 /// Why a routine participant didn't get a step
@@ -238,25 +361,88 @@ impl ConfigView {
   }
 }
 
+/// The tracers attached to the run loop. Only the run loop holds it, on its one thread.
 pub(crate) struct TracerSenders {
-  txs: Vec<mpsc::UnboundedSender<TraceEvent>>,
+  txs: Vec<mpsc::UnboundedSender<TracerMessage>>,
+  /// When the run loop started, which trace times count from
+  started: Instant,
+  /// The id of the work being handled, which a trace sent without its own attribution is given
+  work: Cell<Option<u64>>,
 }
 
 impl TracerSenders {
-  pub fn new(txs: Vec<mpsc::UnboundedSender<TraceEvent>>) -> Self {
-    Self { txs }
+  pub fn new(txs: Vec<mpsc::UnboundedSender<TracerMessage>>) -> Self {
+    Self {
+      txs,
+      started: Instant::now(),
+      work: Cell::default(),
+    }
   }
 
+  pub fn is_attached(&self) -> bool {
+    !self.txs.is_empty()
+  }
+
+  /// Send the event, attributed to the work being handled and to no system, as the run loop sends it
   pub fn send(&self, event: TraceEvent) {
-    for tracer in &self.txs {
-      tracer.send(event.clone()).ok();
+    let work = self.work.get();
+    self.send_attributed(
+      event,
+      Attribution {
+        cause: work,
+        by: None,
+      },
+    );
+  }
+
+  /// Send the event, attributed to `attribution`: the work it was sent during, and the system that sent it
+  pub fn send_attributed(&self, event: TraceEvent, attribution: Attribution) {
+    if !self.is_attached() {
+      return;
     }
+    let trace = Trace {
+      work: attribution.cause,
+      system: attribution.by,
+      loop_us: self.loop_us(Instant::now()),
+      event,
+    };
+    self.send_to_all(TracerMessage::Trace(trace));
   }
 
   /// Send the event `build` returns, calling it only when a tracer is attached. For events that are costly to build.
   pub fn send_lazy(&self, build: impl FnOnce() -> TraceEvent) {
-    if !self.txs.is_empty() {
+    if self.is_attached() {
       self.send(build());
+    }
+  }
+
+  /// Attribute traces sent from now on to the work `work`, returning the work they were attributed to before
+  pub fn set_work(&self, work: Option<u64>) -> Option<u64> {
+    self.work.replace(work)
+  }
+
+  /// Send the record of work that started at `started`, filling in its times
+  pub fn work_handled(&self, started: Instant, mut work: HandledWork) {
+    if !self.is_attached() {
+      return;
+    }
+    work.loop_us = self.loop_us(started);
+    work.duration_us = started.elapsed().as_micros() as u64;
+    self.send_to_all(TracerMessage::WorkHandled(work));
+  }
+
+  /// Microseconds from the run loop starting to `at`
+  fn loop_us(&self, at: Instant) -> u64 {
+    at.saturating_duration_since(self.started).as_micros() as u64
+  }
+
+  fn send_to_all(&self, message: TracerMessage) {
+    if let [tracer] = self.txs.as_slice() {
+      tracer.send(message).ok();
+      return;
+    }
+    for tracer in &self.txs {
+      tracer.send(message.clone()).ok();
     }
   }
 }
@@ -287,6 +473,21 @@ pub enum TracerControlEvent {
   /// Read every power filter board now, rather than at its next reading. Sent on to systems as
   /// [`PowerFilterReadRequested`].
   ReadPowerFilters,
+}
+
+impl TracerControlEvent {
+  /// The variant's name, for [`HandledWork::label`]
+  pub(crate) fn label(&self) -> &'static str {
+    match self {
+      TracerControlEvent::CloseSwitch { .. } => "CloseSwitch",
+      TracerControlEvent::OpenSwitch { .. } => "OpenSwitch",
+      TracerControlEvent::SetConfig { .. } => "SetConfig",
+      TracerControlEvent::PlaySound(_) => "PlaySound",
+      TracerControlEvent::AuditionMusic(_) => "AuditionMusic",
+      TracerControlEvent::EndAudition => "EndAudition",
+      TracerControlEvent::ReadPowerFilters => "ReadPowerFilters",
+    }
+  }
 }
 
 /// A tracer asked for every power filter board to be read now. `PowerFilterSystem` reads them, and starts reading any

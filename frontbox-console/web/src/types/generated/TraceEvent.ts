@@ -41,4 +41,16 @@ name: string, holder: SlotHolder | null,
 /**
  * The systems that get it back, most recent last
  */
-previous: Array<SlotHolder>, } } | { "DriverStateChange": { driver_id: number, state: DriverState, } } | { "DriverModeChange": { driver_id: number, mode: DriverMode, } } | { "SwitchStateChange": { switch_id: number, state: SwitchState, } } | { "LedsRGBChange": { expansion: number, breakout: number | null, states: Array<[number, Rgb]>, } } | { "ConfigsInUse": { configs: Array<ConfigView>, } } | { "ConfigChange": { config: ConfigView, } } | { "RoutineStarted": { routine: string, origin: number, } } | { "RoutineRejected": { routine: string, origin: number, running_origin: number, } } | { "RoutineStep": { routine: string, participant: number, } } | { "RoutineSkipped": { routine: string, participant: string, reason: RoutineSkipReason, } } | { "RoutinePaused": { routine: string, } } | { "RoutineResumed": { routine: string, } } | { "RoutineStepEnded": { routine: string, participant: number, ending: StepEnding, } } | { "RoutineHalted": { routine: string, participant: number, } } | { "RoutineCompleted": { routine: string, origin: number, completion: RoutineCompletion, } } | { "RoutineAbandoned": { routine: string, origin: number, } } | { "SystemStatusReported": { id: number, status: JsonValue, } };
+previous: Array<SlotHolder>, } } | { "DriverStateChange": { driver_id: number, state: DriverState, } } | { "DriverModeChange": { driver_id: number, mode: DriverMode, } } | { "SwitchStateChange": { switch_id: number, state: SwitchState, } } | { "LedsRGBChange": { expansion: number, breakout: number | null, states: Array<[number, Rgb]>, } } | { "ConfigsInUse": { configs: Array<ConfigView>, } } | { "ConfigChange": { config: ConfigView, } } | { "RoutineStarted": { routine: string, origin: number, } } | { "RoutineRejected": { routine: string, origin: number, running_origin: number, } } | { "RoutineStep": { routine: string, participant: number, } } | { "RoutineSkipped": { routine: string, participant: string, reason: RoutineSkipReason, } } | { "RoutinePaused": { routine: string, } } | { "RoutineResumed": { routine: string, } } | { "RoutineStepEnded": { routine: string, participant: number, ending: StepEnding, } } | { "RoutineHalted": { routine: string, participant: number, } } | { "RoutineCompleted": { routine: string, origin: number, completion: RoutineCompletion, } } | { "RoutineAbandoned": { routine: string, origin: number, } } | { "SystemStatusReported": { id: number, status: JsonValue, } } | { "TimerCreated": { system: number, timer: number, 
+/**
+ * The type name of each event it sends, in the order it sends them
+ */
+signals: Array<string>, 
+/**
+ * Milliseconds before each firing. 0 for `Timer::Now`.
+ */
+interval_ms: number, 
+/**
+ * How many times it fires, or `None` for one that fires until it's cancelled
+ */
+fires: number | null, } } | { "TimerCancelled": { system: number, timer: number, } } | { "TimerPaused": { system: number, timer: number, } } | { "TimerResumed": { system: number, timer: number, } } | { "TimerFired": { system: number, timer: number, signal: string, } } | { "TimerCompleted": { system: number, timer: number, } } | { "TimerAbandoned": { system: number, timer: number, } };

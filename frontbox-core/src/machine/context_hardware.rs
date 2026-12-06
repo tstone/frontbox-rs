@@ -6,10 +6,8 @@
 use std::ops::Deref;
 use std::time::Duration;
 
-use tokio::sync::mpsc;
-
 use crate::app::ROOT_GROUP;
-use crate::prelude::app_message::AppMessage;
+use crate::app::app_sender::AttributedSender;
 use crate::prelude::*;
 
 /// `ctx.drivers`: look up drivers (through [`DriverLookup`]), and configure, activate, and deactivate them
@@ -22,7 +20,7 @@ impl<'a> ContextDrivers<'a> {
   pub(crate) fn new(
     base: &'a AppState,
     groups: &'a Groups,
-    app_sender: &'a mpsc::UnboundedSender<AppMessage>,
+    app_sender: AttributedSender<'a>,
   ) -> Self {
     Self {
       machine: MachineAccess {
@@ -83,7 +81,7 @@ impl<'a> ContextSwitches<'a> {
   pub(crate) fn new(
     base: &'a AppState,
     groups: &'a Groups,
-    app_sender: &'a mpsc::UnboundedSender<AppMessage>,
+    app_sender: AttributedSender<'a>,
   ) -> Self {
     Self {
       machine: MachineAccess {
@@ -130,7 +128,7 @@ impl<'a> ContextLights<'a> {
   pub(crate) fn new(
     base: &'a AppState,
     groups: &'a Groups,
-    app_sender: &'a mpsc::UnboundedSender<AppMessage>,
+    app_sender: AttributedSender<'a>,
   ) -> Self {
     Self {
       machine: MachineAccess {
@@ -157,7 +155,7 @@ impl<'a> ContextLights<'a> {
       .collect();
     self
       .machine
-      .with(|machine, _| machine.set_leds(address, led_states));
+      .with(|machine, ctx| machine.set_leds(address, led_states, ctx));
   }
 
   /// Set the LEDs at `indexes` on a port/breakout to the same color (RB). LEDs that are sent it differently (another
@@ -171,9 +169,9 @@ impl<'a> ContextLights<'a> {
         base.lights.wire_color(address, index, color, &corrections),
       )
     }));
-    self.machine.with(|machine, _| {
+    self.machine.with(|machine, ctx| {
       for (wire, indexes) in groups {
-        machine.set_multiple_leds(address, wire, indexes);
+        machine.set_multiple_leds(address, wire, indexes, ctx);
       }
     });
   }
@@ -197,10 +195,10 @@ impl<'a> ContextLights<'a> {
       .map(|(wire, _)| *wire)
       .unwrap_or_else(|| wire_color(u8::MAX));
 
-    self.machine.with(|machine, _| {
+    self.machine.with(|machine, ctx| {
       machine.set_all_leds(address, all);
       for (wire, indexes) in groups.into_iter().skip(1) {
-        machine.set_multiple_leds(address, wire, indexes);
+        machine.set_multiple_leds(address, wire, indexes, ctx);
       }
     });
   }
@@ -240,7 +238,7 @@ impl Deref for ContextLights<'_> {
 struct MachineAccess<'a> {
   base: &'a AppState,
   groups: &'a Groups,
-  app_sender: &'a mpsc::UnboundedSender<AppMessage>,
+  app_sender: AttributedSender<'a>,
 }
 
 impl MachineAccess<'_> {

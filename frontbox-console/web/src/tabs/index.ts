@@ -3,6 +3,7 @@ import MachineTab from './machine/MachineTab'
 import SystemsTab from './systems/SystemsTab'
 import StatesTab from './states/StatesTab'
 import EventsTab from './events/EventsTab'
+import ReactionsTab from './reactions/ReactionsTab'
 import ConfigTab from './config/ConfigTab'
 import ColorTab from './color/ColorTab'
 import MetricsTab from './metrics/MetricsTab'
@@ -19,13 +20,14 @@ const machine: TabDefinition = { id: 'machine', label: 'Machine', component: Mac
 const systems: TabDefinition = { id: 'systems', label: 'Systems', component: SystemsTab }
 const states: TabDefinition = { id: 'states', label: 'States', component: StatesTab }
 const events: TabDefinition = { id: 'events', label: 'Events', component: EventsTab }
+const reactions: TabDefinition = { id: 'reactions', label: 'Reactions', component: ReactionsTab }
 const config: TabDefinition = { id: 'config', label: 'Config', component: ConfigTab }
 const color: TabDefinition = { id: 'color', label: 'Color Calibration', component: ColorTab }
 const metrics: TabDefinition = { id: 'metrics', label: 'Metrics', component: MetricsTab }
 const resources: TabDefinition = { id: 'resources', label: 'Resources', component: ResourcesTab }
 
 /** Every tab. The first is the default. */
-export const tabs: TabDefinition[] = [machine, systems, states, events, config, color, metrics, resources]
+export const tabs: TabDefinition[] = [machine, systems, states, events, reactions, config, color, metrics, resources]
 
 /** An item in a menu: a tab, or one with only a label, which is shown but can't be chosen yet */
 export type MenuItem = TabDefinition | { label: string }
@@ -49,7 +51,7 @@ export type NavGroup = 'live' | 'authoring' | 'history' | 'setup'
 export const nav: { group: NavGroup; entries: NavEntry[] }[] = [
   {
     group: 'live',
-    entries: [machine, { label: 'Status', items: [systems, states, events] }],
+    entries: [machine, { label: 'Status', items: [systems, states, events, reactions] }],
   },
   { group: 'authoring', entries: [resources] },
   { group: 'history', entries: [metrics] },

@@ -21,6 +21,13 @@ use crate::macros::Macro;
 pub enum ServerMessage {
   Init(Snapshot),
   Trace(TraceRecord),
+  /// Work the app's run loop handled, other than ticks, which are summed up by `TickLoop` and `TickStats`. Work a
+  /// tick caused is sent when it changed something.
+  Work(WorkRecord),
+  /// The tick loop's members changed. Its `series` is empty: clients add to theirs from `TickStats`.
+  TickLoop(TickLoopView),
+  /// The tick loop's rates and durations, about once a second while it runs
+  TickStats(TickStats),
   Leds(LedColors),
   Configs(ConfigList),
   /// Sent only to the client that asked, in reply to `QueryMetrics`
@@ -71,6 +78,11 @@ pub struct Snapshot {
   pub macros: MacroStatus,
   #[ts(as = "Vec<TraceRecord>")]
   pub log: VecDeque<TraceRecord>, // oldest first
+  /// The work sent to clients (`ServerMessage::Work`), oldest first. Cleared with the log.
+  #[ts(as = "Vec<WorkRecord>")]
+  pub work: VecDeque<WorkRecord>,
+  /// The tick loop as it is now. Its history is cleared with the log.
+  pub tick_loop: TickLoopView,
 }
 
 /// Who holds a slot, and who gets it back
@@ -130,6 +142,131 @@ pub struct TraceRecord {
   pub at_ms: u64,
   pub game: Option<GameState>,
   pub event: TraceEvent,
+  /// The id of the run loop's work it happened during, which names what caused that work in turn. `None` outside of
+  /// any, as at boot.
+  pub work: Option<u64>,
+  /// The system that sent the trace itself, through its context. `None` for traces from the run loop.
+  pub system: Option<u64>,
+  /// When the app sent it, in microseconds since its run loop started. Unlike `at_ms`, this is the app's own clock.
+  pub loop_us: u64,
+}
+
+/// One unit of work the app's run loop handled: a queued message, a tick, a timer firing, or a console command. What it
+/// caused names its `id`: work queued while it was handled has it as `cause`, and traces sent then have it as `work`.
+/// See `HandledWork` in frontbox-core.
+#[derive(Clone, serde::Serialize, TS)]
+pub struct WorkRecord {
+  /// Unique among all work
+  pub id: u64,
+  /// The work being handled when this was queued. `None` for a root: from the machine, the console, a tick, or a
+  /// timer.
+  pub cause: Option<u64>,
+  /// The system that queued it, or whose timer fired. `None` for work the run loop queued itself.
+  pub by: Option<u64>,
+  /// For a timer firing, the work that created the timer
+  pub scheduled_by: Option<u64>,
+  /// Whether a tick caused it, so `cause` is a tick, which isn't sent
+  pub on_tick: bool,
+  /// The work at the top of what caused it: following `cause` up until there's none, or up to a tick. Its own id for
+  /// a root. Shared by everything in one tree, so a record names its tree even when its cause isn't held.
+  pub root: u64,
+  /// What it was: a message's name (`EmitEvent`, `SetState`), `Tick`, `Timer`, or a console command's name
+  pub label: &'static str,
+  /// The type name of the event, state, or routine it carried, if any
+  pub type_name: Option<&'static str>,
+  /// When the console got its record, in milliseconds since the console started (as `TraceRecord::at_ms`)
+  pub at_ms: u64,
+  pub game: Option<GameState>,
+  /// When handling started, in microseconds since the app's run loop started (as `TraceRecord::loop_us`)
+  pub loop_us: u64,
+  pub duration_us: u64,
+  /// Messages waiting in the run loop's queue as it was handled
+  pub queue_depth: usize,
+  /// Systems an event it delivered skipped as inactive. Their children were skipped too.
+  pub skipped: Vec<u64>,
+}
+
+/// The shape of the app's tick loop: which systems do what on ticks, how often, and how that's changed. Only what a
+/// system's tick sent a trace for, or queued work for, is seen.
+#[derive(Clone, Default, serde::Serialize, TS)]
+pub struct TickLoopView {
+  /// In the order they joined
+  pub members: Vec<TickMember>,
+  /// Newest first: changes in members, and the steady stretches between them. The stretch in progress is
+  /// `TickStats::stretch`.
+  pub history: Vec<TickLoopEntry>,
+  pub stats: TickStats,
+  /// Ticks summed up over short spans of time, oldest first, for the last few minutes. Cleared with the history.
+  pub series: Vec<TickBucket>,
+}
+
+/// The ticks that started in one span of the run loop's time (`TICK_BUCKET_US` long)
+#[derive(Clone, Debug, serde::Serialize, TS)]
+pub struct TickBucket {
+  /// When the span starts, in microseconds since the run loop started (as `WorkRecord::loop_us`)
+  pub from_us: u64,
+  pub ticks: u32,
+  pub duration_avg_us: u32,
+  pub duration_max_us: u32,
+  /// The most messages waiting in the run loop's queue as one of its ticks started
+  pub queue_depth_max: u32,
+}
+
+/// A system, and something it does on ticks
+#[derive(Clone, serde::Serialize, TS)]
+pub struct TickMember {
+  /// Unique among members, so their rates can be matched up (`TickStats::member_rates`)
+  pub id: u32,
+  /// `None` for what the run loop does itself, or what no system is known to have done, as drawing a display
+  pub system: Option<u64>,
+  /// What it does, ignoring values, ids, and times: "set LEDs", "emitted BallSearchStarted"
+  pub effect: String,
+  /// Whether what it does changes nothing, as setting a state to the value it had. Such a member joining or leaving
+  /// isn't a change to the loop's shape.
+  pub no_effect: bool,
+  /// Ticks a second it's done on, over the last few seconds
+  pub per_second: f32,
+}
+
+/// Rates and durations over the last few seconds of ticks
+#[derive(Clone, Default, serde::Serialize, TS)]
+pub struct TickStats {
+  pub ticks_per_second: f32,
+  pub duration_avg_us: u32,
+  pub duration_max_us: u32,
+  /// Messages waiting in the run loop's queue as a tick started
+  pub queue_depth_avg: f32,
+  /// The members as they are now, each with its ticks a second
+  pub members: Vec<TickMember>,
+  /// The stretch of ticks since the members last changed, a `TickLoopEntry::Steady` with no end. `None` until it has
+  /// a tick.
+  pub stretch: Option<TickLoopEntry>,
+  /// Spans of ticks summed up since the last `TickStats`, oldest first, to add to `TickLoopView::series`
+  pub buckets: Vec<TickBucket>,
+}
+
+/// A change in the tick loop's members, or a stretch of ticks with none
+#[derive(Clone, serde::Serialize, TS)]
+#[serde(tag = "kind")]
+pub enum TickLoopEntry {
+  Changed {
+    at_ms: u64,
+    /// When, in the run loop's time (as `WorkRecord::loop_us`)
+    at_us: u64,
+    joined: Vec<TickMember>,
+    left: Vec<TickMember>,
+  },
+  Steady {
+    from_ms: u64,
+    /// `None` for the stretch in progress
+    to_ms: Option<u64>,
+    /// The same span in the run loop's time (as `WorkRecord::loop_us`)
+    from_us: u64,
+    to_us: Option<u64>,
+    ticks: u64,
+    duration_avg_us: u32,
+    duration_max_us: u32,
+  },
 }
 
 #[derive(Clone, Default, serde::Serialize, TS)]

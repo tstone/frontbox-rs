@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use itertools::Itertools;
 
+use crate::app::app_sender::AppSender;
 use crate::machine::driver_triggers::DriverTriggers;
 use crate::machine::neuron::BootError;
 use crate::machine::neuron::boot::{self, NeuronSetup};
@@ -18,7 +19,7 @@ pub struct Neuron {
   exp_port: SerialInterface,
   /// To bring the hardware up again after the connection is lost
   setup: NeuronSetup,
-  app_sender: mpsc::UnboundedSender<AppMessage>,
+  app_sender: AppSender,
   machine_sender: mpsc::UnboundedSender<MachineMessage>,
   machine_receiver: mpsc::UnboundedReceiver<MachineMessage>,
   watchdog_interval: Duration,
@@ -199,7 +200,7 @@ impl Neuron {
     Ok(PowerFilterReading { voltages, fuses })
   }
 
-  fn handle_event(app_sender: &mpsc::UnboundedSender<AppMessage>, event: EventResponse) {
+  fn handle_event(app_sender: &AppSender, event: EventResponse) {
     match event {
       EventResponse::Switch { switch_id, state } => {
         app_sender
@@ -413,10 +414,7 @@ impl Machine for Neuron {
 impl MachineBoot for Neuron {
   type Machine = Neuron;
 
-  async fn boot(
-    boot_config: BootConfig,
-    app_sender: mpsc::UnboundedSender<AppMessage>,
-  ) -> (Neuron, Hardware)
+  async fn boot(boot_config: BootConfig, app_sender: AppSender) -> (Neuron, Hardware)
   where
     Self: Sized,
   {

@@ -1,8 +1,7 @@
 use std::ops::Deref;
 
-use tokio::sync::mpsc;
-
-use crate::prelude::app_message::{AppMessage, ShutdownScope};
+use crate::app::app_sender::AttributedSender;
+use crate::prelude::app_message::ShutdownScope;
 use crate::prelude::app_tracer::TraceEvent;
 use crate::prelude::*;
 
@@ -53,9 +52,10 @@ impl<'a> SystemContext<'a> {
     base: &'a AppState,
     handle: SystemHandle,
     groups: &'a Groups,
-    app_sender: &'a mpsc::UnboundedSender<AppMessage>,
+    app_sender: AttributedSender<'a>,
   ) -> Self {
-    let ctx = ServiceContext::new(base, groups, app_sender);
+    // what it sends names this system
+    let ctx = ServiceContext::new(base, groups, app_sender.by(handle.id));
     Self {
       handle,
       ctx,
@@ -132,6 +132,11 @@ impl<'a> SystemContext<'a> {
   /// Send something to tracers only
   pub(crate) fn trace(&self, event: TraceEvent) {
     self.ctx.trace(event);
+  }
+
+  /// The same context, for what's done while handling `work`, as a timer firing during a tick
+  pub(crate) fn during_work(&self, work: u64) -> SystemContext<'a> {
+    self.ctx.during_work(work).for_system(self.handle)
   }
 
   /// Whether a tracer is attached, so a reported status would be seen

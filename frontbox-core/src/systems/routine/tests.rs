@@ -5,6 +5,8 @@ use std::rc::Rc;
 
 use tokio::sync::mpsc;
 
+use crate::app::app_sender::{AppSender, QueuedMessage};
+
 use super::*;
 
 /// What these tests call the top level, which this harness keeps as a group of its own
@@ -129,8 +131,8 @@ struct Harness {
   base: AppState,
   groups: Groups,
   routines: Routines,
-  tx: mpsc::UnboundedSender<AppMessage>,
-  rx: mpsc::UnboundedReceiver<AppMessage>,
+  tx: AppSender,
+  rx: mpsc::UnboundedReceiver<QueuedMessage>,
   tracers: TracerSenders,
   log: Log,
   /// Groups by name, so tests can refer to them that way
@@ -139,7 +141,7 @@ struct Harness {
 
 impl Harness {
   fn new(definition: RoutineDefinition) -> Self {
-    let (tx, rx) = mpsc::unbounded_channel();
+    let (tx, rx) = AppSender::channel();
     let mut groups = Groups::new();
     groups.insert(ROOT_GROUP, SystemGroup::new());
 
@@ -197,13 +199,13 @@ impl Harness {
   }
 
   fn ctx(&self, handle: SystemHandle) -> SystemContext<'_> {
-    SystemContext::new(&self.base, handle, &self.groups, &self.tx)
+    SystemContext::new(&self.base, handle, &self.groups, self.tx.during(None))
   }
 
   /// Process routine messages and events the way the run loop does, until there are none left
   fn pump(&mut self) {
-    while let Ok(message) = self.rx.try_recv() {
-      match message {
+    while let Ok(queued) = self.rx.try_recv() {
+      match queued.message {
         AppMessage::StartRoutine(start) => {
           let type_id = start.type_id;
           if let Some(started) = self.routines.start(start, &self.groups, &self.tracers) {
@@ -211,54 +213,62 @@ impl Harness {
             let _ = self.tx.send(AppMessage::BeginRoutine(type_id));
           }
         }
-        AppMessage::BeginRoutine(type_id) => {
-          self
-            .routines
-            .begin(type_id, &self.groups, &self.base, &self.tx, &self.tracers)
-        }
+        AppMessage::BeginRoutine(type_id) => self.routines.begin(
+          type_id,
+          &self.groups,
+          &self.base,
+          self.tx.during(None),
+          &self.tracers,
+        ),
         AppMessage::EmitEvent(_, event) => self.broadcast(event.event.as_ref()),
-        AppMessage::EmitEventOriginFirst(origin, event) => emit_event_to_origin(
-          origin,
-          event,
-          &self.groups,
-          &self.base,
-          &self.tx,
-          &self.tracers,
-        ),
-        AppMessage::EmitEventToOthers(origin, event) => emit_event_to_others(
-          origin,
-          event,
-          &self.groups,
-          &self.base,
-          &self.tx,
-          &self.tracers,
-        ),
+        AppMessage::EmitEventOriginFirst(origin, event) => {
+          emit_event_to_origin(
+            origin,
+            event,
+            &self.groups,
+            &self.base,
+            self.tx.during(None),
+            &self.tracers,
+          );
+        }
+        AppMessage::EmitEventToOthers(origin, event) => {
+          emit_event_to_others(
+            origin,
+            event,
+            &self.groups,
+            &self.base,
+            self.tx.during(None),
+            &self.tracers,
+          );
+        }
         AppMessage::CompleteRoutineStep(caller, type_id) => self.routines.complete_step(
           caller,
           type_id,
           &self.groups,
           &self.base,
-          &self.tx,
+          self.tx.during(None),
           &self.tracers,
         ),
-        AppMessage::CancelRoutine(caller, routine_id) => {
-          self
-            .routines
-            .cancel(caller, routine_id, &self.groups, &self.tx, &self.tracers)
-        }
+        AppMessage::CancelRoutine(caller, routine_id) => self.routines.cancel(
+          caller,
+          routine_id,
+          &self.groups,
+          self.tx.during(None),
+          &self.tracers,
+        ),
         AppMessage::HaltRoutine(caller, type_id) => self.routines.halt(
           caller,
           type_id,
           &self.groups,
           &self.base,
-          &self.tx,
+          self.tx.during(None),
           &self.tracers,
         ),
         AppMessage::SystemActivityChanged(handle) => self.routines.system_activation_changed(
           &[handle],
           &self.groups,
           &self.base,
-          &self.tx,
+          self.tx.during(None),
           &self.tracers,
         ),
         _ => {}
@@ -270,7 +280,7 @@ impl Harness {
     apply_to_systems(
       &self.groups,
       &self.base,
-      &self.tx,
+      self.tx.during(None),
       &self.tracers,
       |system, ctx| {
         system.on_event(event, ctx);
@@ -284,7 +294,7 @@ impl Harness {
       handles,
       &self.groups,
       &self.base,
-      &self.tx,
+      self.tx.during(None),
       &self.tracers,
     );
     self.pump();
@@ -296,7 +306,7 @@ impl Harness {
       handle,
       &self.groups,
       &self.base,
-      &self.tx,
+      self.tx.during(None),
       &self.tracers,
       |_, _| (),
     );
@@ -338,9 +348,13 @@ impl Harness {
 
   /// Time passes, as the run loop's tick tells routines
   fn tick(&mut self, delta: Duration) {
-    self
-      .routines
-      .tick(delta, &self.groups, &self.base, &self.tx, &self.tracers);
+    self.routines.tick(
+      delta,
+      &self.groups,
+      &self.base,
+      self.tx.during(None),
+      &self.tracers,
+    );
     self.pump();
   }
 

@@ -12,6 +12,7 @@ import type { DriverMode } from '../types/generated/DriverMode'
 import { receiveMetricBars, receiveMetricTotals } from './metricsQuery'
 import { BINARY_CLIP, BINARY_DISPLAY_FRAME, receiveDisplayFrame } from './displays'
 import { receiveSceneClip, receiveSceneClipFailed, receiveSceneRender } from './sceneRender'
+import { receiveReactionTrace, receiveTickBuckets, receiveWork, resetReactions } from './reactions'
 import { type Connection, connect, type ConnectionStatus } from './socket'
 
 /** How many trace records the log keeps. Mirrors the hub; LED color changes aren't logged. */
@@ -24,7 +25,8 @@ const HISTORY_PER_SYSTEM = 300
 /** Despawned systems kept to look back at. Mirrors the hub */
 const DESPAWNED_KEPT = 50
 
-export type ConsoleState = Snapshot & {
+/** The snapshot's work is held in `reactions` instead */
+export type ConsoleState = Omit<Snapshot, 'work'> & {
   connection: ConnectionStatus
   /** Drivers that were fired within the last `FIRED_DISPLAY_MS`, by id */
   firing: Record<number, boolean>
@@ -55,6 +57,7 @@ const [state, setState] = createStore<ConsoleState>({
   clear_on_game_start: true,
   macros: { playing: null, queued: [], stopped: null },
   log: [],
+  tick_loop: { members: [], history: [], stats: { ticks_per_second: 0, duration_avg_us: 0, duration_max_us: 0, queue_depth_avg: 0, members: [], stretch: null, buckets: [] }, series: [] },
   firing: {},
 })
 
@@ -87,8 +90,9 @@ export function sendToMachine(message: ClientMessage) {
 function handleMessage(message: ServerMessage) {
   switch (message.type) {
     case 'Init': {
-      const { hardware, systems, states, slots, switches, drivers, driver_modes, game, planes, displays, led_colors, configs, macros, log } =
+      const { hardware, systems, states, slots, switches, drivers, driver_modes, game, planes, displays, led_colors, configs, macros, log, work, tick_loop } =
         message
+      resetReactions(work, log, tick_loop.series)
       // Hardware rarely changes between snapshots (they also arrive on every game start and end, and when a client
       // falls behind), so reconcile it and the LED colors into what's already there instead of replacing them, which
       // would rebuild everything that reads them.
@@ -96,7 +100,7 @@ function handleMessage(message: ServerMessage) {
         setState('hardware', reconcile(hardware))
         setState('led_colors', reconcile(led_colors))
         setState('configs', reconcile(configs))
-        setState({ systems, states, slots, switches, drivers, driver_modes, game, planes, displays, macros, log })
+        setState({ systems, states, slots, switches, drivers, driver_modes, game, planes, displays, macros, log, tick_loop: { ...tick_loop, series: [] } })
       })
       break
     }
@@ -106,7 +110,28 @@ function handleMessage(message: ServerMessage) {
         markFired(message.event.DriverStateChange.driver_id)
       }
       for (const listener of traceListeners) listener(message)
+      receiveReactionTrace(message)
       break
+    case 'Work':
+      receiveWork(message)
+      break
+    case 'TickLoop': {
+      const { type: _, ...tickLoop } = message
+      setState('tick_loop', tickLoop)
+      break
+    }
+    case 'TickStats': {
+      const { type: _, buckets, ...rest } = message
+      // the series is kept in `reactions`, as plain data
+      receiveTickBuckets(buckets)
+      const stats = { ...rest, buckets: [] }
+      batch(() => {
+        setState('tick_loop', 'stats', stats)
+        // members that change nothing come and go without a `TickLoop`, so the list comes with the stats too
+        setState('tick_loop', 'members', reconcile(stats.members, { key: 'id' }))
+      })
+      break
+    }
     case 'Macros': {
       const { type: _, ...macros } = message
       setState('macros', macros)
@@ -287,13 +312,18 @@ function applyTrace(s: ConsoleState, record: TraceRecord) {
   } else if ('LedsRGBChange' in event || 'ConfigsInUse' in event || 'ConfigChange' in event) {
     // never sent as traces: the hub keeps LEDs and configs as current state and sends them as `Leds` and `Configs`
     return
-  } else if (event.Event.sender !== null) {
-    const sys = running(event.Event.sender)
+  } else if ('Event' in event) {
+    const { sender, type_name } = event.Event
+    const sys = sender === null ? undefined : running(sender)
     if (sys) {
       sys.recent_events.push(record)
       if (sys.recent_events.length > RECENT_EVENTS_PER_SYSTEM) sys.recent_events.shift()
-      pushHistory(sys, { kind: 'Emitted', at_ms, seq: record.seq, event: event.Event.type_name })
+      pushHistory(sys, { kind: 'Emitted', at_ms, seq: record.seq, event: type_name })
     }
+  } else {
+    // Timer traces, and kinds added later: the hub sends them for the Reactions tree but doesn't log them, so neither
+    // does this. Mirror of the hub's `apply`.
+    return
   }
 
   s.game = record.game

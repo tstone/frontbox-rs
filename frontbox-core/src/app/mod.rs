@@ -59,6 +59,7 @@
 mod app;
 pub(crate) mod app_config;
 pub(crate) mod app_message;
+pub(crate) mod app_sender;
 mod app_state;
 pub mod app_tracer;
 mod boot_config;

@@ -114,7 +114,7 @@ impl RunLoop {
         target: "frontbox::systems",
         "🌐 Spawned system {} ({})", system.name(), system.id());
 
-      let ctx = SystemContext::new(&self.base, handle, &self.groups, &self.app_sender);
+      let ctx = SystemContext::new(&self.base, handle, &self.groups, self.sender());
       system.retire_on_panic(&ctx, |system| system.initialize(&ctx, parent_active));
 
       self.tracers.send(TraceEvent::SystemSpawned {
@@ -146,7 +146,7 @@ impl RunLoop {
     };
 
     let event = SystemSpawned::new(system_id);
-    let _ = self.app_sender.send(EmitEvent(None, EventBox::new(event)));
+    let _ = self.sender().send(EmitEvent(None, EventBox::new(event)));
 
     for child in children {
       self.spawn_system(child, Some(handle));
@@ -217,7 +217,7 @@ impl RunLoop {
         DespawnCause::Itself if system.is_faulted() => DespawnCause::Panicked,
         cause => cause,
       };
-      let ctx = SystemContext::new(&self.base, handle, &self.groups, &self.app_sender);
+      let ctx = SystemContext::new(&self.base, handle, &self.groups, self.sender());
       // already removed, so a panic here only needs logging
       system.catch_panic(|system| system.on_despawn(&ctx));
 
@@ -225,19 +225,25 @@ impl RunLoop {
         target: "frontbox::systems",
         "🌐 Despawned system {} ({})", system.name(), system.id());
 
+      for timer in system.timer_ids() {
+        self.tracers.send(TraceEvent::TimerAbandoned {
+          system: handle.id,
+          timer,
+        });
+      }
       self.tracers.send(TraceEvent::SystemDespawned {
         id: handle.id,
         cause,
       });
 
       let event = SystemDespawned::new(handle.id);
-      let _ = self.app_sender.send(EmitEvent(None, EventBox::new(event)));
+      let _ = self.sender().send(EmitEvent(None, EventBox::new(event)));
     }
 
     for update in self.base.slots.forget(handle.id) {
       self.tracers.send(update.trace);
       if let Some(changed) = update.changed {
-        let _ = self.app_sender.send(EmitEvent(Some(handle.id), changed));
+        let _ = self.sender().send(EmitEvent(Some(handle.id), changed));
       }
     }
 
@@ -247,7 +253,7 @@ impl RunLoop {
         value: None,
       });
       if let Some(changed) = state.changed_to_default() {
-        let _ = self.app_sender.send(EmitEvent(Some(handle.id), changed));
+        let _ = self.sender().send(EmitEvent(Some(handle.id), changed));
       }
     }
 
@@ -311,7 +317,7 @@ impl RunLoop {
         .map(|parent| parent.id)
         .unwrap_or_default(),
     };
-    let ctx = SystemContext::new(&self.base, handle, &self.groups, &self.app_sender);
+    let ctx = SystemContext::new(&self.base, handle, &self.groups, self.sender());
     let check = system.retire_on_panic(&ctx, |system| {
       system.check_activity(parent_active, cause, &ctx, &self.tracers)
     });
@@ -319,7 +325,7 @@ impl RunLoop {
 
     match check {
       Some(check) if check.changed => {
-        emit_activity_changed(handle, check.active, &self.app_sender);
+        emit_activity_changed(handle, check.active, self.sender());
         let mut changed = vec![handle];
         changed.extend(cascade_activity(
           handle,
@@ -327,7 +333,7 @@ impl RunLoop {
           handle.id,
           &self.groups,
           &self.base,
-          &self.app_sender,
+          self.sender(),
           &self.tracers,
         ));
         changed
@@ -961,14 +967,14 @@ mod cause_tests {
   use std::cell::Cell;
   use std::rc::Rc;
 
-  use tokio::sync::mpsc::UnboundedReceiver;
-
   use super::*;
   use crate::app::run_loop::test_support::*;
 
   /// Each activity change traced since the last call, as `(system, active, cause)`
-  fn activity(traces: &mut UnboundedReceiver<TraceEvent>) -> Vec<(u64, bool, ActivityCause)> {
-    std::iter::from_fn(|| traces.try_recv().ok())
+  fn activity(traces: &mut TracerReceiver) -> Vec<(u64, bool, ActivityCause)> {
+    traces
+      .events()
+      .into_iter()
       .filter_map(|trace| match trace {
         TraceEvent::SystemActiveStateChange { id, active, cause } => Some((id, active, cause)),
         _ => None,
@@ -977,8 +983,10 @@ mod cause_tests {
   }
 
   /// Each despawn traced since the last call, as `(system, cause)`
-  fn despawns(traces: &mut UnboundedReceiver<TraceEvent>) -> Vec<(u64, DespawnCause)> {
-    std::iter::from_fn(|| traces.try_recv().ok())
+  fn despawns(traces: &mut TracerReceiver) -> Vec<(u64, DespawnCause)> {
+    traces
+      .events()
+      .into_iter()
       .filter_map(|trace| match trace {
         TraceEvent::SystemDespawned { id, cause } => Some((id, cause)),
         _ => None,
@@ -1103,8 +1111,10 @@ mod cause_tests {
   }
 
   /// Each spawn traced since the last call, as `(system, description)`
-  fn descriptions(traces: &mut UnboundedReceiver<TraceEvent>) -> Vec<(u64, Option<&'static str>)> {
-    std::iter::from_fn(|| traces.try_recv().ok())
+  fn descriptions(traces: &mut TracerReceiver) -> Vec<(u64, Option<&'static str>)> {
+    traces
+      .events()
+      .into_iter()
       .filter_map(|trace| match trace {
         TraceEvent::SystemSpawned {
           id, description, ..

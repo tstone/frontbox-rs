@@ -109,6 +109,11 @@ use std::any::Any;
 pub trait Event: Any + Send + Sync {
   fn as_any(&self) -> &dyn Any;
   fn to_json(&self) -> Option<serde_json::Value>;
+
+  /// The event's type name, as [`std::any::type_name`] gives it, for an event held as `dyn Event`
+  fn type_name(&self) -> &'static str {
+    std::any::type_name::<Self>()
+  }
 }
 
 pub trait EventExt {

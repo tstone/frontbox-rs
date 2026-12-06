@@ -1,0 +1,378 @@
+/*
+ * What's drawn over what, bottom to top:
+ * 1. the canvas (`.timeline-canvas`), drawn in this order: grid lines, routine bands, the tick loop's strip and its
+ *    change lines, game divider lines, then the axis and its marks
+ * 2. labels: operations, clusters, bursts, routine pills, divider labels, change labels, each opaque
+ * 3. what's shown on hover or click: tooltips, the tick loop's readout, change details (z-index 3 and up)
+ */
+.timeline {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.timeline-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem 1rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.8125rem;
+}
+
+.timeline-controls button {
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.timeline-controls button.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.timeline-note {
+  color: var(--muted);
+}
+
+.timeline-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.timeline-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---- labels, to the left of the axis, right-aligned against it ---- */
+
+.timeline-labels {
+  position: absolute;
+  top: 0;
+  height: 100%;
+}
+
+.timeline-label {
+  position: absolute;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.timeline-body.morphing .timeline-labels {
+  pointer-events: none;
+}
+
+.timeline-controls button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.timeline-note.warn {
+  color: var(--warn);
+}
+
+.timeline-entry,
+.timeline-cluster,
+.timeline-burst {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: 100%;
+  padding: 0 0.375rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* every label is opaque, so no line drawn beneath runs through its text */
+.timeline-entry,
+.timeline-cluster,
+.timeline-change {
+  background: var(--bg);
+}
+
+.timeline-entry:hover,
+.timeline-cluster:hover {
+  background: var(--surface-hover);
+}
+
+.timeline-entry .what,
+.timeline-cluster .what {
+  flex: none;
+}
+
+.timeline-entry .summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+}
+
+.timeline-cluster {
+  border: 1px dashed var(--border);
+  color: var(--muted);
+}
+
+/* a burst is a stack of cards: several things folded into one, which open when clicked */
+.timeline-burst {
+  margin-right: 8px;
+  padding: 0 0.5rem;
+  border: 1px solid var(--accent);
+  background: var(--surface-selected);
+  box-shadow:
+    3px 3px 0 -1px var(--surface-selected),
+    3px 3px 0 0 var(--accent),
+    6px 6px 0 -1px var(--surface-selected),
+    6px 6px 0 0 var(--accent);
+  font-weight: 500;
+}
+
+.timeline-burst:hover {
+  filter: brightness(1.15);
+}
+
+.timeline-burst .what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.timeline-burst .others {
+  flex: none;
+  color: var(--muted);
+  font-weight: normal;
+}
+
+.timeline-burst svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.timeline-label .pips {
+  display: flex;
+  flex: none;
+  gap: 0.125rem;
+}
+
+/* ---- routines and game changes, at the far left ---- */
+
+.timeline-gutter,
+.timeline-dividers {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  pointer-events: none;
+}
+
+.timeline-gutter {
+  left: 0;
+  width: 180px;
+}
+
+/* game changes' labels, in a column of their own, each just above its line */
+.timeline-divider {
+  position: absolute;
+  left: 4px;
+  display: flex;
+  max-width: calc(100% - 10px);
+  padding: 0 0.25rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  align-items: center;
+  gap: 0.25rem;
+  height: 24px;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.timeline-divider .text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.timeline-divider .more {
+  position: absolute;
+  top: 22px;
+  left: 0;
+  z-index: 4;
+  display: none;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: normal;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+}
+
+.timeline-divider:hover .more {
+  display: block;
+}
+
+.timeline-routine {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 22px;
+  overflow: hidden;
+  padding: 0.125rem 0.5rem;
+  border: none;
+  border-left: 3px solid;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+}
+
+.timeline-routine .text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.timeline-routine:hover {
+  color: var(--accent);
+}
+
+
+
+/* ---- the tick loop, to the right of the axis ---- */
+
+.timeline-strip-heading {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.0625rem;
+  padding: 0.25rem 0.375rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.6875rem;
+  pointer-events: none;
+}
+
+.timeline-strip-heading strong {
+  font-size: 0.75rem;
+}
+
+.timeline-strip-heading .scale {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+}
+
+.timeline-change {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  overflow: hidden;
+  padding: 0 0.25rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.timeline-change span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.timeline-change .joined,
+.timeline-change-detail .joined {
+  color: var(--ok);
+}
+
+.timeline-change .left,
+.timeline-change-detail .left {
+  color: var(--danger);
+}
+
+.timeline-change-detail,
+.timeline-readout,
+.timeline-tooltip {
+  position: absolute;
+  z-index: 3;
+  max-width: 30rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: 0.8125rem;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+  cursor: default;
+}
+
+.timeline-readout {
+  width: 17rem;
+  pointer-events: none;
+}
+
+.timeline-tooltip .note {
+  margin: 0.125rem 0 0.375rem;
+  color: var(--muted);
+}
+
+.timeline-tooltip .choices {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.timeline-tooltip button {
+  padding: 0 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.timeline-tooltip button.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+

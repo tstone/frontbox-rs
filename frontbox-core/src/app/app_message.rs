@@ -51,6 +51,56 @@ pub enum AppMessage {
   TracerEvent(TraceEvent),
 }
 
+impl AppMessage {
+  /// The variant's name, for tracers
+  pub(crate) fn label(&self) -> &'static str {
+    match self {
+      AppMessage::EmitEvent(..) => "EmitEvent",
+      AppMessage::EmitEventOriginFirst(..) => "EmitEventOriginFirst",
+      AppMessage::EmitEventToOthers(..) => "EmitEventToOthers",
+      AppMessage::Shutdown(_) => "Shutdown",
+      AppMessage::SwitchStateChange(..) => "SwitchStateChange",
+      AppMessage::SyncSwitchStates(_) => "SyncSwitchStates",
+      AppMessage::MachineDisconnected => "MachineDisconnected",
+      AppMessage::MachineReconnected(_) => "MachineReconnected",
+      AppMessage::ConfigChanged(_) => "ConfigChanged",
+      AppMessage::DriverModeChange(..) => "DriverModeChange",
+      AppMessage::SpawnSystem(..) => "SpawnSystem",
+      AppMessage::SpawnPublicSystem(..) => "SpawnPublicSystem",
+      AppMessage::ReplaceSystem(..) => "ReplaceSystem",
+      AppMessage::DespawnSystem(_) => "DespawnSystem",
+      AppMessage::ActivateChild(..) => "ActivateChild",
+      AppMessage::DeactivateChild(..) => "DeactivateChild",
+      AppMessage::DespawnChild(..) => "DespawnChild",
+      AppMessage::CreateTimer(..) => "CreateTimer",
+      AppMessage::CancelTimer(..) => "CancelTimer",
+      AppMessage::SetTimerPaused(..) => "SetTimerPaused",
+      AppMessage::StartRoutine(_) => "StartRoutine",
+      AppMessage::CancelRoutine(..) => "CancelRoutine",
+      AppMessage::CompleteRoutineStep(..) => "CompleteRoutineStep",
+      AppMessage::HaltRoutine(..) => "HaltRoutine",
+      AppMessage::BeginRoutine(_) => "BeginRoutine",
+      AppMessage::SystemActivityChanged(_) => "SystemActivityChanged",
+      AppMessage::SetState(_) => "SetState",
+      AppMessage::TracerEvent(_) => "TracerEvent",
+    }
+  }
+
+  /// The type name of the event, state or routine it carries, if it carries one
+  pub(crate) fn type_name(&self) -> Option<&'static str> {
+    match self {
+      AppMessage::EmitEvent(_, event)
+      | AppMessage::EmitEventOriginFirst(_, event)
+      | AppMessage::EmitEventToOthers(_, event) => Some(event.type_name),
+      AppMessage::StartRoutine(start) => Some(start.name),
+      AppMessage::SetState(state) => Some(state.name),
+      // the first it sends. For a running timer, the run loop looks it up.
+      AppMessage::CreateTimer(_, _, _, signals) => signals.first().map(|signal| signal.type_name()),
+      _ => None,
+    }
+  }
+}
+
 impl Debug for AppMessage {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     match self {

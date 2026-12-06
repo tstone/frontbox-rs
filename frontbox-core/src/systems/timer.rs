@@ -100,6 +100,18 @@ pub enum Timer {
   Forever(Duration),
 }
 
+impl Timer {
+  /// The time before each firing, and how many times it fires (`None` until it's cancelled)
+  pub(crate) fn interval_and_fires(&self) -> (Duration, Option<u16>) {
+    match *self {
+      Timer::Now => (Duration::ZERO, Some(1)),
+      Timer::Once(interval) => (interval, Some(1)),
+      Timer::Times(times, interval) => (interval, Some(times)),
+      Timer::Forever(interval) => (interval, None),
+    }
+  }
+}
+
 /// A running timer: how far it is through its interval, how many times it has left to fire, and which of its signals
 /// goes next
 #[derive(Clone)]
@@ -113,16 +125,13 @@ pub(crate) struct TimerAccumulator {
   next_signal: usize,
   /// While paused, time passing doesn't count toward the timer
   paused: bool,
+  /// The id of the work that created it, for tracers. See [`HandledWork::scheduled_by`](crate::app::app_tracer::HandledWork::scheduled_by).
+  scheduled_by: Option<u64>,
 }
 
 impl TimerAccumulator {
-  pub(crate) fn new(timer: Timer, signals: Vec<Box<dyn Event>>) -> Self {
-    let (interval, remaining) = match timer {
-      Timer::Now => (Duration::ZERO, Some(1)),
-      Timer::Once(interval) => (interval, Some(1)),
-      Timer::Times(times, interval) => (interval, Some(times)),
-      Timer::Forever(interval) => (interval, None),
-    };
+  pub(crate) fn new(timer: Timer, signals: Vec<Box<dyn Event>>, scheduled_by: Option<u64>) -> Self {
+    let (interval, remaining) = timer.interval_and_fires();
 
     Self {
       interval,
@@ -131,11 +140,27 @@ impl TimerAccumulator {
       signals: Arc::new(signals),
       next_signal: 0,
       paused: false,
+      scheduled_by,
     }
   }
 
-  pub(crate) fn set_paused(&mut self, paused: bool) {
+  pub(crate) fn scheduled_by(&self) -> Option<u64> {
+    self.scheduled_by
+  }
+
+  /// Returns whether that changed it
+  pub(crate) fn set_paused(&mut self, paused: bool) -> bool {
+    let changed = self.paused != paused;
     self.paused = paused;
+    changed
+  }
+
+  /// The type name of the signal its next firing sends
+  pub(crate) fn next_signal_name(&self) -> Option<&'static str> {
+    self
+      .signals
+      .get(self.next_signal)
+      .map(|signal| signal.type_name())
   }
 
   /// Move the timer forward in time, calling `fire` with the signal for each time it came due, in order. A timer with
@@ -201,7 +226,7 @@ mod test {
 
   #[test]
   fn once_fires_when_its_interval_is_up_and_then_never_again() {
-    let mut timer = TimerAccumulator::new(Timer::Once(ms(1000)), events![Signal]);
+    let mut timer = TimerAccumulator::new(Timer::Once(ms(1000)), events![Signal], None);
 
     assert!(advance(&mut timer, ms(999)).is_empty());
     assert_eq!(advance(&mut timer, ms(1)), ["Signal"]);
@@ -211,7 +236,7 @@ mod test {
 
   #[test]
   fn once_fires_when_a_tick_overshoots_its_interval() {
-    let mut timer = TimerAccumulator::new(Timer::Once(ms(1000)), events![Signal]);
+    let mut timer = TimerAccumulator::new(Timer::Once(ms(1000)), events![Signal], None);
 
     assert_eq!(advance(&mut timer, ms(1100)), ["Signal"]);
     assert!(timer.is_complete());
@@ -219,7 +244,7 @@ mod test {
 
   #[test]
   fn now_fires_on_the_first_tick_even_with_no_time_passed() {
-    let mut timer = TimerAccumulator::new(Timer::Now, events![Signal]);
+    let mut timer = TimerAccumulator::new(Timer::Now, events![Signal], None);
 
     assert_eq!(advance(&mut timer, Duration::ZERO), ["Signal"]);
     assert!(timer.is_complete());
@@ -227,7 +252,7 @@ mod test {
 
   #[test]
   fn times_fires_that_many_times_then_completes() {
-    let mut timer = TimerAccumulator::new(Timer::Times(3, ms(1000)), events![Signal]);
+    let mut timer = TimerAccumulator::new(Timer::Times(3, ms(1000)), events![Signal], None);
 
     for _ in 0..2 {
       assert_eq!(advance(&mut timer, ms(1000)), ["Signal"]);
@@ -240,7 +265,7 @@ mod test {
 
   #[test]
   fn zero_times_is_complete_from_the_start() {
-    let mut timer = TimerAccumulator::new(Timer::Times(0, ms(1000)), events![Signal]);
+    let mut timer = TimerAccumulator::new(Timer::Times(0, ms(1000)), events![Signal], None);
 
     assert!(timer.is_complete());
     assert!(advance(&mut timer, ms(1000)).is_empty());
@@ -248,7 +273,7 @@ mod test {
 
   #[test]
   fn forever_keeps_firing() {
-    let mut timer = TimerAccumulator::new(Timer::Forever(ms(1000)), events![Signal]);
+    let mut timer = TimerAccumulator::new(Timer::Forever(ms(1000)), events![Signal], None);
 
     for _ in 0..10 {
       assert_eq!(advance(&mut timer, ms(1000)), ["Signal"]);
@@ -258,7 +283,8 @@ mod test {
 
   #[test]
   fn multiple_signals_cycle_in_order() {
-    let mut timer = TimerAccumulator::new(Timer::Times(3, ms(1000)), events![Signal, Signal2]);
+    let mut timer =
+      TimerAccumulator::new(Timer::Times(3, ms(1000)), events![Signal, Signal2], None);
 
     assert!(advance(&mut timer, ms(500)).is_empty());
     assert_eq!(advance(&mut timer, ms(500)), ["Signal"]);
@@ -269,7 +295,7 @@ mod test {
 
   #[test]
   fn a_long_tick_fires_every_interval_that_came_due() {
-    let mut timer = TimerAccumulator::new(Timer::Forever(ms(100)), events![Signal, Signal2]);
+    let mut timer = TimerAccumulator::new(Timer::Forever(ms(100)), events![Signal, Signal2], None);
 
     assert_eq!(
       advance(&mut timer, ms(350)),
@@ -281,7 +307,7 @@ mod test {
 
   #[test]
   fn a_long_tick_fires_times_no_more_than_its_count() {
-    let mut timer = TimerAccumulator::new(Timer::Times(2, ms(100)), events![Signal]);
+    let mut timer = TimerAccumulator::new(Timer::Times(2, ms(100)), events![Signal], None);
 
     assert_eq!(advance(&mut timer, ms(1000)), ["Signal", "Signal"]);
     assert!(timer.is_complete());
@@ -289,7 +315,7 @@ mod test {
 
   #[test]
   fn a_paused_timer_holds_its_progress_until_resumed() {
-    let mut timer = TimerAccumulator::new(Timer::Once(ms(1000)), events![Signal]);
+    let mut timer = TimerAccumulator::new(Timer::Once(ms(1000)), events![Signal], None);
 
     assert!(advance(&mut timer, ms(600)).is_empty());
     timer.set_paused(true);
@@ -303,7 +329,7 @@ mod test {
 
   #[test]
   fn a_paused_now_timer_waits_for_resume() {
-    let mut timer = TimerAccumulator::new(Timer::Now, events![Signal]);
+    let mut timer = TimerAccumulator::new(Timer::Now, events![Signal], None);
     timer.set_paused(true);
 
     assert!(advance(&mut timer, Duration::ZERO).is_empty());
@@ -313,7 +339,7 @@ mod test {
 
   #[test]
   fn a_paused_cycling_timer_resumes_on_its_next_signal() {
-    let mut timer = TimerAccumulator::new(Timer::Forever(ms(100)), events![Signal, Signal2]);
+    let mut timer = TimerAccumulator::new(Timer::Forever(ms(100)), events![Signal, Signal2], None);
 
     assert_eq!(advance(&mut timer, ms(100)), ["Signal"]);
     timer.set_paused(true);
@@ -324,7 +350,7 @@ mod test {
 
   #[test]
   fn a_zero_interval_fires_once_per_tick() {
-    let mut timer = TimerAccumulator::new(Timer::Forever(Duration::ZERO), events![Signal]);
+    let mut timer = TimerAccumulator::new(Timer::Forever(Duration::ZERO), events![Signal], None);
 
     assert_eq!(advance(&mut timer, ms(100)), ["Signal"]);
     assert_eq!(advance(&mut timer, Duration::ZERO), ["Signal"]);

@@ -6,4 +6,17 @@ export type TraceRecord = {
 /**
  * Message number, unique per console server
  */
-seq: number, at_ms: number, game: GameState | null, event: TraceEvent, };
+seq: number, at_ms: number, game: GameState | null, event: TraceEvent, 
+/**
+ * The id of the run loop's work it happened during, which names what caused that work in turn. `None` outside of
+ * any, as at boot.
+ */
+work: number | null, 
+/**
+ * The system that sent the trace itself, through its context. `None` for traces from the run loop.
+ */
+system: number | null, 
+/**
+ * When the app sent it, in microseconds since its run loop started. Unlike `at_ms`, this is the app's own clock.
+ */
+loop_us: number, };

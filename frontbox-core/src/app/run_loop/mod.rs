@@ -6,6 +6,8 @@
 //! - `switches`: switch state changes, from the machine or a tracer
 //! - `timing`: ticks, the tick timer and timers
 
+#[cfg(test)]
+mod attribution_tests;
 mod delivery;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) mod harness;
@@ -17,6 +19,7 @@ mod timing;
 
 use fast_protocol::SwitchState;
 use std::any::TypeId;
+use std::cell::RefCell;
 use std::ops::ControlFlow;
 
 use tokio::sync::{mpsc, watch};
@@ -24,7 +27,10 @@ use tokio::time::{Duration, Instant};
 
 use crate::app::GroupsExt;
 use crate::app::app_message::AppMessage::EmitEvent;
-use crate::app::app_tracer::{AppTracer, TraceEvent};
+use crate::app::app_sender::{
+  AppSender, AttributedSender, Attribution, QueuedMessage, next_work_id,
+};
+use crate::app::app_tracer::{AppTracer, HandledWork, TraceEvent};
 use crate::metrics;
 use crate::prelude::app_message::*;
 use crate::prelude::app_tracer::*;
@@ -48,16 +54,20 @@ use timing::{spawn_system_ticker, tick_delta};
 pub(crate) struct RunLoop {
   base: AppState,
   groups: Groups,
-  app_sender: mpsc::UnboundedSender<AppMessage>,
+  app_sender: AppSender,
   tracers: TracerSenders,
   routines: Routines,
   machine_system_id: u64,
+  /// The id of the work being handled, which what the loop sends meanwhile is attributed to
+  work: Option<u64>,
+  /// Systems an event skipped as inactive during the work being handled, for its record
+  skipped: RefCell<Vec<u64>>,
 }
 
 impl RunLoop {
   fn new(
     base: AppState,
-    app_sender: mpsc::UnboundedSender<AppMessage>,
+    app_sender: AppSender,
     tracers: TracerSenders,
     routines: Routines,
     machine_system_id: u64,
@@ -72,6 +82,8 @@ impl RunLoop {
       tracers,
       routines,
       machine_system_id,
+      work: None,
+      skipped: RefCell::default(),
     }
   }
 
@@ -80,8 +92,8 @@ impl RunLoop {
     base: AppState,
     initial_systems: Vec<SystemContainer>,
     app_tracers: Vec<Box<dyn AppTracer>>,
-    app_sender: mpsc::UnboundedSender<AppMessage>,
-    mut app_receiver: mpsc::UnboundedReceiver<AppMessage>,
+    app_sender: AppSender,
+    mut app_receiver: mpsc::UnboundedReceiver<QueuedMessage>,
     mut tracer_ctl_receiver: mpsc::UnboundedReceiver<TracerControlEvent>,
     machine_system_id: u64,
     routines: Routines,
@@ -125,22 +137,11 @@ impl RunLoop {
 
     let shutdown_scope = loop {
       tokio::select! {
-        Some(message) = app_receiver.recv() => {
+        Some(queued) = app_receiver.recv() => {
           log::trace!(target: "frontbox::run_loop", "Run loop: AppMessage queue depth: {}", app_receiver.len());
-          log::trace!(target: "frontbox::run_loop", "Run loop: Now handling {:?}", message);
-          let message_text = format!("{:?}", message);
-          let start = std::time::Instant::now();
+          log::trace!(target: "frontbox::run_loop", "Run loop: Now handling {:?}", queued.message);
 
-          let flow = run_loop.handle(message);
-
-          let duration = start.elapsed().as_micros();
-          if duration > 1000 {
-            log::warn!(target: "frontbox::run_loop", "Run loop Took {}μ to process {}", duration, message_text);
-          } else {
-            log::trace!(target: "frontbox::run_loop", "Run loop: Took {}μ", duration);
-          }
-
-          if let ControlFlow::Break(scope) = flow {
+          if let ControlFlow::Break(scope) = run_loop.handle(queued, app_receiver.len()) {
             break scope;
           }
         }
@@ -149,7 +150,7 @@ impl RunLoop {
           let now = Instant::now();
           let delta = tick_delta(now - last_tick, run_loop.base.system_interval);
           last_tick = now;
-          run_loop.tick(delta);
+          run_loop.tick(delta, app_receiver.len());
         }
 
         _ = metrics_flush.tick() => {
@@ -157,7 +158,7 @@ impl RunLoop {
         }
 
         Some(command) = tracer_ctl_receiver.recv() => {
-          run_loop.handle_tracer_control(command);
+          run_loop.handle_tracer_control(command, app_receiver.len());
         }
       }
     };
@@ -166,31 +167,104 @@ impl RunLoop {
     shutdown_scope
   }
 
-  /// Handle one message. Breaks when the message asks for a shutdown.
-  fn handle(&mut self, message: AppMessage) -> ControlFlow<ShutdownScope> {
+  /// Handle one queued message, with `queue_depth` more waiting behind it. Breaks when the message asks for a
+  /// shutdown.
+  fn handle(&mut self, queued: QueuedMessage, queue_depth: usize) -> ControlFlow<ShutdownScope> {
+    let QueuedMessage {
+      id,
+      cause,
+      by,
+      message,
+    } = queued;
+
+    // a trace is attributed to what queued it, so passing it on isn't work of its own
+    let message = match message {
+      AppMessage::TracerEvent(event) => {
+        self
+          .tracers
+          .send_attributed(event, Attribution { cause, by });
+        return ControlFlow::Continue(());
+      }
+      message => message,
+    };
+
+    let work = HandledWork {
+      cause,
+      by,
+      type_name: message
+        .type_name()
+        .or_else(|| self.timer_signal_name(&message)),
+      queue_depth,
+      ..HandledWork::new(id, message.label())
+    };
+    let started = self.begin_work(id);
+    let flow = self.handle_message(message);
+    self.end_work(started, work);
+    flow
+  }
+
+  /// Start handling the work `id`: what's sent and traced from now on is attributed to it. Returns when it started.
+  fn begin_work(&mut self, id: u64) -> std::time::Instant {
+    self.work = Some(id);
+    self.tracers.set_work(Some(id));
+    self.base.config.set_work(Some(id));
+    std::time::Instant::now()
+  }
+
+  /// Finish the work [`begin_work`](Self::begin_work) started, sending tracers its record
+  fn end_work(&mut self, started: std::time::Instant, mut work: HandledWork) {
+    let duration = started.elapsed().as_micros();
+    if duration > 1000 {
+      log::warn!(
+        target: "frontbox::run_loop",
+        "Run loop took {}μs to handle {} {}",
+        duration,
+        work.label,
+        work.type_name.unwrap_or_default()
+      );
+    } else {
+      log::trace!(target: "frontbox::run_loop", "Run loop: Took {}μs", duration);
+    }
+
+    work.skipped = std::mem::take(self.skipped.get_mut());
+    self.tracers.work_handled(started, work);
+
+    self.work = None;
+    self.tracers.set_work(None);
+    self.base.config.set_work(None);
+  }
+
+  /// The loop's sender, attributing what it sends to the work being handled
+  fn sender(&self) -> AttributedSender<'_> {
+    self.app_sender.during(self.work)
+  }
+
+  fn handle_message(&mut self, message: AppMessage) -> ControlFlow<ShutdownScope> {
     match message {
       AppMessage::EmitEvent(sender, event_box) => {
         self.emit_event(sender, event_box);
       }
       AppMessage::EmitEventOriginFirst(origin, event_box) => {
-        emit_event_to_origin(
+        let skipped = emit_event_to_origin(
           origin,
           event_box,
           &self.groups,
           &self.base,
-          &self.app_sender,
+          self.sender(),
           &self.tracers,
         );
+        self.skipped_inactive(skipped);
       }
       AppMessage::EmitEventToOthers(handled_by, event_box) => {
-        emit_event_to_others(
+        let skipped = emit_event_to_others(
           handled_by,
           event_box,
           &self.groups,
           &self.base,
-          &self.app_sender,
+          self.sender(),
           &self.tracers,
         );
+        self.skipped_inactive(skipped);
       }
       AppMessage::SwitchStateChange(id, state) => {
         self.switch_state_changed(Some(self.machine_system_id), id, state);
@@ -274,7 +348,10 @@ impl RunLoop {
         if let Some(started) = self.routines.start(start, &self.groups, &self.tracers) {
           // emitted here and the first step queued after it, so whatever its listeners emit lands first
           self.emit_event(Some(origin.id), started);
-          let _ = self.app_sender.send(AppMessage::BeginRoutine(type_id));
+          let _ = self
+            .sender()
+            .by(origin.id)
+            .send(AppMessage::BeginRoutine(type_id));
         }
       }
       AppMessage::CancelRoutine(handle, routine_id) => {
@@ -282,7 +359,7 @@ impl RunLoop {
           handle,
           routine_id,
           &self.groups,
-          &self.app_sender,
+          self.app_sender.during(self.work),
           &self.tracers,
         );
       }
@@ -291,7 +368,7 @@ impl RunLoop {
           type_id,
           &self.groups,
           &self.base,
-          &self.app_sender,
+          self.app_sender.during(self.work),
           &self.tracers,
         );
       }
@@ -301,7 +378,7 @@ impl RunLoop {
           type_id,
           &self.groups,
           &self.base,
-          &self.app_sender,
+          self.app_sender.during(self.work),
           &self.tracers,
         );
       }
@@ -311,7 +388,7 @@ impl RunLoop {
           type_id,
           &self.groups,
           &self.base,
-          &self.app_sender,
+          self.app_sender.during(self.work),
           &self.tracers,
         );
       }
@@ -332,6 +409,7 @@ impl RunLoop {
           self.emit_event(Some(owner.id), changed);
         }
       }
+      // `handle` passes these on before they get here
       AppMessage::TracerEvent(event) => {
         self.tracers.send(event);
       }
@@ -340,7 +418,19 @@ impl RunLoop {
     ControlFlow::Continue(())
   }
 
-  fn handle_tracer_control(&mut self, command: TracerControlEvent) {
+  /// Handle a command from a tracer, with `queue_depth` messages waiting on the queue
+  fn handle_tracer_control(&mut self, command: TracerControlEvent, queue_depth: usize) {
+    let id = next_work_id();
+    let work = HandledWork {
+      queue_depth,
+      ..HandledWork::new(id, command.label())
+    };
+    let started = self.begin_work(id);
+    self.handle_tracer_command(command);
+    self.end_work(started, work);
+  }
+
+  fn handle_tracer_command(&mut self, command: TracerControlEvent) {
     match command {
       TracerControlEvent::OpenSwitch { switch_id } => {
         if self
@@ -404,7 +494,7 @@ impl RunLoop {
           &self.base,
           SystemHandle::new(system.id(), *key),
           &self.groups,
-          &self.app_sender,
+          self.sender(),
         );
         system.catch_panic(|system| system.on_despawn(&ctx));
       }
@@ -417,7 +507,7 @@ impl RunLoop {
       handles,
       &self.groups,
       &self.base,
-      &self.app_sender,
+      self.app_sender.during(self.work),
       &self.tracers,
     );
   }

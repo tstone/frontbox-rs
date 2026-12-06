@@ -1,9 +1,10 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use tokio::sync::{mpsc, watch};
+use tokio::sync::watch;
 
+use crate::app::app_sender::AppSender;
 use crate::operator_config::{Config, ConfigDefinition, ConfigDomainValue, ConfigType};
 use crate::prelude::app_message::AppMessage;
 use crate::prelude::app_tracer::{ConfigView, TraceEvent};
@@ -15,7 +16,9 @@ pub struct ConfigCollection {
   /// Release builds only: definitions that conflict with the first one seen for their key
   isolated: RefCell<Vec<Entry>>,
   pending_disk: toml::Table, // raw until its key is first used
-  pub(crate) app_sender: Option<mpsc::UnboundedSender<AppMessage>>,
+  pub(crate) app_sender: Option<AppSender>,
+  /// The work the run loop is handling, which changes are attributed to. See [`set_work`](Self::set_work).
+  work: Cell<Option<u64>>,
   /// Hands the latest table to the task writing it to disk, when there's a file to save to
   saver: Option<watch::Sender<toml::Table>>,
 }
@@ -53,6 +56,12 @@ impl ConfigCollection {
     if let Some(saver) = &self.saver {
       saver.send_replace(self.to_table());
     }
+  }
+
+  /// Attribute changes from now on to `work`, the work the run loop is handling, returning what they were attributed
+  /// to before. Config is set through `ctx.config`, which has no context of its own to attribute them by.
+  pub(crate) fn set_work(&self, work: Option<u64>) -> Option<u64> {
+    self.work.replace(work)
   }
 
   /// What's actually written to disk. Only values changed since loading are rewritten; the rest stay as they were
@@ -141,10 +150,14 @@ impl ConfigCollection {
     if let Some(view) = changed
       && let Some(app_sender) = &self.app_sender
     {
-      let _ = app_sender.send(AppMessage::ConfigChanged(config.key));
-      let _ = app_sender.send(AppMessage::TracerEvent(TraceEvent::ConfigChange {
-        config: view,
-      }));
+      let _ = app_sender
+        .during(self.work.get())
+        .send(AppMessage::ConfigChanged(config.key));
+      let _ = app_sender
+        .during(self.work.get())
+        .send(AppMessage::TracerEvent(TraceEvent::ConfigChange {
+          config: view,
+        }));
     }
   }
 
@@ -164,9 +177,11 @@ impl ConfigCollection {
       let result = f(entry);
       // tracers learn of configs as they're used, since nothing lists them ahead of time
       if first_use && let Some(app_sender) = &self.app_sender {
-        let _ = app_sender.send(AppMessage::TracerEvent(TraceEvent::ConfigChange {
-          config: entry.view(),
-        }));
+        let _ = app_sender
+          .during(self.work.get())
+          .send(AppMessage::TracerEvent(TraceEvent::ConfigChange {
+            config: entry.view(),
+          }));
       }
       return result;
     }

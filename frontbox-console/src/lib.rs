@@ -7,6 +7,7 @@ pub mod macros;
 pub mod protocol;
 mod scene_render;
 mod server;
+mod tick_loop;
 mod tracer;
 
 pub use console_display::*;

@@ -12,7 +12,9 @@ import type { RoutineProgress } from "./RoutineProgress";
 import type { SlotView } from "./SlotView";
 import type { SwitchState } from "./SwitchState";
 import type { System } from "./System";
+import type { TickLoopView } from "./TickLoopView";
 import type { TraceRecord } from "./TraceRecord";
+import type { WorkRecord } from "./WorkRecord";
 import type { JsonValue } from "./serde_json/JsonValue";
 
 export type Snapshot = { 
@@ -55,4 +57,12 @@ configs: { [key in string]: ConfigView },
 /**
  * Whether a game starting clears the history, as `ClientMessage::ClearHistory` does
  */
-clear_on_game_start: boolean, macros: MacroStatus, log: Array<TraceRecord>, };
+clear_on_game_start: boolean, macros: MacroStatus, log: Array<TraceRecord>, 
+/**
+ * The work sent to clients (`ServerMessage::Work`), oldest first. Cleared with the log.
+ */
+work: Array<WorkRecord>, 
+/**
+ * The tick loop as it is now. Its history is cleared with the log.
+ */
+tick_loop: TickLoopView, };
