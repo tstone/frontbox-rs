@@ -221,6 +221,9 @@ pub struct TickMember {
   pub system: Option<u64>,
   /// What it does, ignoring values, ids, and times: "set LEDs", "emitted BallSearchStarted"
   pub effect: String,
+  /// Whether what it does changes nothing, as setting a state to the value it had. Such a member joining or leaving
+  /// isn't a change to the loop's shape.
+  pub no_effect: bool,
   /// Ticks a second it's done on, over the last few seconds
   pub per_second: f32,
 }
@@ -233,8 +236,8 @@ pub struct TickStats {
   pub duration_max_us: u32,
   /// Messages waiting in the run loop's queue as a tick started
   pub queue_depth_avg: f32,
-  /// Each member's ticks a second, by `TickMember::id`
-  pub member_rates: Vec<(u32, f32)>,
+  /// The members as they are now, each with its ticks a second
+  pub members: Vec<TickMember>,
   /// The stretch of ticks since the members last changed, a `TickLoopEntry::Steady` with no end. `None` until it has
   /// a tick.
   pub stretch: Option<TickLoopEntry>,

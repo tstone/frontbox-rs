@@ -1,6 +1,8 @@
 import { createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from 'solid-js'
 import { Portal } from 'solid-js/web'
+import Chip from '../../../components/Chip'
 import SystemLink from '../../../components/SystemLink'
+import { mergedCount } from '../merge'
 import { formatElapsed } from '../../../lib/format'
 import type { ReactionNode } from '../../../lib/reactionIndex'
 import { reactionsVersion } from '../../../state/reactions'
@@ -13,9 +15,9 @@ import './operation.css'
 
 /** The ways an operation can be shown. One that isn't available is planned, and shown as such. */
 const VIEWS = [
-  { id: 'tree', label: 'Tree', available: true },
   { id: 'flow', label: 'Flow', available: true },
   { id: 'waterfall', label: 'Waterfall', available: true },
+  { id: 'tree', label: 'Tree', available: true },
   // over many operations rather than one: which events fed which systems, and what those did
   { id: 'range', label: 'Over a time range (later)', available: false },
 ] as const
@@ -27,7 +29,7 @@ type ViewId = (typeof VIEWS)[number]['id']
  * Closes on Escape or a click outside.
  */
 export default function OperationModal(props: { root: ReactionNode; onClose: () => void }) {
-  const [view, setView] = createSignal<ViewId>('tree')
+  const [view, setView] = createSignal<ViewId>('flow')
   const operation = createMemo(() => {
     reactionsVersion()
     return operationWork(props.root)
@@ -55,9 +57,18 @@ export default function OperationModal(props: { root: ReactionNode; onClose: () 
               <strong>{work().by !== null ? <SystemLink id={work().by!} /> : rootSource(work())}</strong>{' '}
               {[description().what, description().subject, description().after].filter((part) => part).join(' ')}
             </div>
-            <div class="operation-facts mono">
-              {formatElapsed(work().at_ms)} · spans {formatDuration(Math.round(operation().toUs - operation().fromUs))} ·{' '}
-              {operation().work.length} pieces of work · {traceCount()} traces · {systems()} systems
+            <div class="operation-facts">
+              <span class="mono">{formatElapsed(work().at_ms)}</span>
+              <Chip title="From when it was handled to when the last thing it caused was">
+                spans {formatDuration(Math.round(operation().toUs - operation().fromUs))}
+              </Chip>
+              <Chip title="Everything it caused, at any depth, with records that are one thing counted once">
+                {mergedCount(props.root)} actions
+              </Chip>
+              <Chip title="Pieces of work, and traces systems sent">
+                {operation().work.length} work · {traceCount()} traces
+              </Chip>
+              <Chip title="Systems that did something in it">{systems()} systems</Chip>
             </div>
             <button type="button" class="operation-close" onClick={props.onClose} title="Close (Esc)">
               ×

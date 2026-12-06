@@ -1,6 +1,7 @@
 import type { ReactionNode } from '../../lib/reactionIndex'
 import { shortName, traceType } from '../../lib/format'
 import { traceSummary } from '../../components/TraceRow'
+import { absorbedTraces, isUnchangedState, mergedEffects } from './merge'
 import { machine, systemName } from '../../state/console'
 import type { TraceEvent } from '../../types/generated/TraceEvent'
 import type { TraceRecord } from '../../types/generated/TraceRecord'
@@ -130,6 +131,20 @@ function describe(node: ReactionNode): WorkDescription {
     ...parts,
   })
 
+  // an event the run loop sent for something a trace from its cause already said (see `merge.ts`)
+  const absorbed = absorbedTraces(node)
+  for (const trace of absorbed) {
+    if ('SystemActiveStateChange' in trace.event) {
+      const { id, active } = trace.event.SystemActiveStateChange
+      if (events[0]) own.add(events[0].record)
+      return description({ what: active ? 'became active:' : 'became inactive:', subject: systemName(id), body: eventBody(events[0]?.record) })
+    }
+    if ('SlotChange' in trace.event) {
+      if (events[0]) own.add(events[0].record)
+      return description({ what: 'changed who holds', subject: shortName(trace.event.SlotChange.name), body: eventBody(events[0]?.record) })
+    }
+  }
+
   switch (work.label) {
     case 'EmitEvent':
     case 'EmitEventOriginFirst':
@@ -209,8 +224,13 @@ function describe(node: ReactionNode): WorkDescription {
               : 'activity changed'
       return description({ what, subject: change ? systemName(change.data.id) : null, body: change?.data })
     }
-    case 'StartRoutine':
-      return description({ what: 'started', subject: shortName(work.type_name ?? 'a routine') })
+    case 'StartRoutine': {
+      // the `RoutineStarted` trace, and the `RoutineStarted<…>` event sent as it starts, say the same
+      for (const started of tracesOf(node, 'RoutineStarted')) own.add(started.record)
+      const event = events.find((e) => e.data.type_name.includes('RoutineStarted<'))
+      if (event) own.add(event.record)
+      return description({ what: 'started', subject: shortName(work.type_name ?? 'a routine'), body: eventBody(event?.record) })
+    }
     // the event a timer signals is named by apps that trace timers
     case 'Timer': {
       for (const fired of tracesOf(node, 'TimerFired')) own.add(fired.record)
@@ -261,8 +281,9 @@ export const isWork = (effect: Effect): effect is ReactionNode => 'children' in 
  * What `node` caused, by who did it, the run loop first and then each system in the order it first acted. Child work
  * goes under the system that queued it, and a trace under the system that sent it through its context.
  */
-export function effectGroups(node: ReactionNode, own: Set<TraceRecord>): Map<EffectGroupKey, Effect[]> {
-  const effects: Effect[] = [...node.traces.filter((record) => !own.has(record)), ...node.children]
+export function effectGroups(node: ReactionNode): Map<EffectGroupKey, Effect[]> {
+  const merged = mergedEffects(node)
+  const effects: Effect[] = [...merged.traces, ...merged.children, ...merged.unchanged]
   effects.sort((a, b) => loopUs(a) - loopUs(b))
   const groups = new Map<EffectGroupKey, Effect[]>([['run loop', []]])
   for (const effect of effects) {
@@ -297,7 +318,7 @@ export function signature(node: ReactionNode): string {
   const description = describeWork(node)
   const work = node.work
   let text = `${work.label}|${work.type_name ?? ''}|${work.by ?? ''}|${description.what}|${description.subject ?? ''}`
-  for (const [key, effects] of effectGroups(node, description.own)) {
+  for (const [key, effects] of effectGroups(node)) {
     text += `[${key}:`
     for (const effect of effects) text += isWork(effect) ? `(${signature(effect)})` : `<${traceShape(effect)}>`
     text += ']'
@@ -316,23 +337,22 @@ function traceShape(record: TraceRecord): string {
 
 const loopUs = (effect: Effect) => (isWork(effect) ? effect.work.loop_us : effect.loop_us)
 
-/** How many effects `node` had, not counting the traces that say what it was */
-export function effectCount(node: ReactionNode, own: Set<TraceRecord>): number {
-  return node.children.length + node.traces.length - own.size
+/** How many effects `node` had, as people see them (see `merge.ts`) */
+export function effectCount(node: ReactionNode): number {
+  const merged = mergedEffects(node)
+  return merged.children.length + merged.traces.length
 }
 
 /**
  * Whether `node` changed nothing: no traces beyond the ones that say what it was, and no work other than setting a
  * state to the value it had. A switch change no system reacted to, or a tick where a system only set a state again.
  */
-export function changedNothing(node: ReactionNode, own: Set<TraceRecord>): boolean {
+export function changedNothing(node: ReactionNode): boolean {
   // sent only when it changed something
   if (node.work.on_tick) return false
-  return node.traces.length === own.size && node.children.every(isUnchangedState)
+  const merged = mergedEffects(node)
+  return merged.traces.length === 0 && merged.children.length === 0
 }
-
-/** Setting a state to the value it has, which sends no traces */
-const isUnchangedState = (node: ReactionNode) => node.work.label === 'SetState' && node.traces.length === 0
 
 /** A duration in microseconds, as µs, ms, or s */
 export function formatDuration(us: number): string {
@@ -361,7 +381,8 @@ const SUMMARY_EFFECTS = 2
 export function effectSummary(node: ReactionNode): string {
   const cached = summaries.get(node)
   if (cached && cached.revision === node.revision) return cached.summary
-  const effects = [...effectGroups(node, describeWork(node).own).values()].flat()
+  // setting a state to the value it had isn't something it did, in short
+  const effects = [...effectGroups(node).values()].flat().filter((effect) => !isWork(effect) || !isUnchangedState(effect))
   const named = effects.slice(0, SUMMARY_EFFECTS).map(effectPhrase)
   if (effects.length > SUMMARY_EFFECTS) named.push(`+${effects.length - SUMMARY_EFFECTS} more`)
   const summary = named.join(', ')

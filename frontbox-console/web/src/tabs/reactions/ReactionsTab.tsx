@@ -9,6 +9,7 @@ import { changedNothing, describeWork, effectSummary, rootKind, signature } from
 import WorkRow, { sameItems, type TreeControls } from './WorkRow'
 import TickLoopPanel from './TickLoopPanel'
 import TimelineView from './timeline/TimelineView'
+import { parseReactionsHash, reactionsHash } from './reactionsHash'
 import OperationModal from './operation/OperationModal'
 import { CategoryIcon, type RowCategory } from './categories'
 import './ReactionsTab.css'
@@ -52,16 +53,22 @@ export default function ReactionsTab() {
   const [opened, setOpened] = createSignal<ReactionNode | null>(null)
   const openOperation = (node: ReactionNode) => {
     const root = rootOf(node)
-    history.pushState(null, '', `${OPERATION_HASH}${root.work.id}`)
+    // its own history entry, beside the timeline's view, which Back closes
+    const hash = reactionsHash({ ...parseReactionsHash(location.hash), op: root.work.id })
+    history.pushState({ ...history.state, openedOperation: true }, '', hash)
     setOpened(root)
   }
   const closeOperation = () => {
     setOpened(null)
-    if (location.hash.startsWith(OPERATION_HASH)) history.replaceState(null, '', '#reactions')
+    if (parseReactionsHash(location.hash).op === null) return
+    // back to the entry it was opened from, so Back doesn't open it again; a link followed straight to it has none
+    if (history.state?.openedOperation) history.back()
+    else history.replaceState(history.state, '', reactionsHash({ ...parseReactionsHash(location.hash), op: null }))
   }
   const followHash = () => {
-    if (!location.hash.startsWith(OPERATION_HASH)) return setOpened(null)
-    const node = reactions.get(Number(location.hash.slice(OPERATION_HASH.length)))
+    const op = parseReactionsHash(location.hash).op
+    if (op === null) return setOpened(null)
+    const node = reactions.get(op)
     setOpened(node ? rootOf(node) : null)
   }
   followHash()
@@ -70,7 +77,7 @@ export default function ReactionsTab() {
   // a link followed before the records arrived opens once they have
   createEffect(
     on(reactionsVersion, () => {
-      if (!opened() && location.hash.startsWith(OPERATION_HASH)) followHash()
+      if (!opened() && parseReactionsHash(location.hash).op !== null) followHash()
     }),
   )
   const toggle = (list: string[], value: string, visible: boolean) =>
@@ -119,18 +126,13 @@ export default function ReactionsTab() {
     return reactions.roots.map((node) => ({
       node,
       kind: rootKind(node),
-      uneventful: changedNothing(node, describeWork(node).own),
+      uneventful: changedNothing(node),
     }))
   })
 
   // counted from the roots the toggle shows, so the counts match the list
   const shown = createMemo(() => (showUneventful() ? roots() : roots().filter((root) => !root.uneventful)))
-  const kindOptions = createMemo(() =>
-    countOptions(shown().map((root) => [root.kind, root.kind])).map((option) => ({
-      ...option,
-      icon: <CategoryIcon category={ROOT_KIND_CATEGORIES[option.value] ?? 'other'} />,
-    })),
-  )
+  const kindOptions = createMemo(() => countOptions(shown().map((root) => [root.kind, root.kind])))
   const playerOptions = createMemo(() =>
     countOptions(shown().map((root) => [playerKey(root.node), playerLabel(root.node.work.game?.player ?? null)])),
   )
@@ -284,6 +286,7 @@ export default function ReactionsTab() {
         <FilterList
           title="Started by"
           options={kindOptions()}
+          icon={(kind) => <CategoryIcon category={ROOT_KIND_CATEGORIES[kind] ?? 'other'} />}
           isChecked={(kind) => !hiddenKinds().includes(kind)}
           onChange={(kind, checked) => setHiddenKinds((hidden) => toggle(hidden, kind, checked))}
         />
@@ -301,8 +304,6 @@ export default function ReactionsTab() {
 type MainView = 'timeline' | 'list'
 
 const MAIN_VIEW_KEY = 'frontbox.reactions.view'
-/** The start of a URL hash naming an operation to show, followed by its root's work id */
-const OPERATION_HASH = '#reactions/op/'
 
 function storedMainView(): MainView {
   try {

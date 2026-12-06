@@ -1565,6 +1565,86 @@ mod tests {
   }
 
   #[test]
+  fn a_member_done_at_uneven_gaps_leaves_and_comes_back_once_at_most() {
+    let hub = ConsoleHub::new();
+    let mut subscription = hub.subscribe().unwrap();
+    // ticks every 33 ms for two minutes; the status is reported in bursts a second apart, then 13 s go by, again and
+    // again, as a system re-checking something now and then does
+    let mut reported = Vec::new();
+    let mut at = 0;
+    for _ in 0..8 {
+      for _ in 0..3 {
+        reported.push(at);
+        at += 1_000;
+      }
+      at += 13_000;
+    }
+    for id in 1..=(at / 33) {
+      let ms = id * 33;
+      if reported.iter().any(|report| (ms..ms + 33).contains(report)) {
+        hub.ingest(Trace {
+          work: Some(id),
+          system: Some(4),
+          loop_us: 0,
+          event: TraceEvent::SystemStatusReported {
+            id: 4,
+            status: serde_json::json!({}),
+          },
+        });
+      }
+      tick(&hub, id, ms);
+    }
+    let changes = sent(&mut subscription)
+      .into_iter()
+      .filter(|kind| kind == "TickLoop")
+      .count();
+    assert!(
+      changes <= 3,
+      "joins, may leave once after the first long gap and come back, then stays: {changes} changes"
+    );
+    assert_eq!(members(&hub), ["Some(4): reported its status"]);
+  }
+
+  #[test]
+  fn a_state_re_set_to_its_value_comes_and_goes_without_changing_the_shape() {
+    let hub = ConsoleHub::new();
+    let mut subscription = hub.subscribe().unwrap();
+    let re_set = |hub: &ConsoleHub, id: u64| {
+      hub.record_work(HandledWork {
+        type_name: Some("game::Phase"),
+        ..work(id, "SetState", Some(id - 1))
+      })
+    };
+    // a state re-set on every tick for a while, then not
+    for id in (1..=400).step_by(2) {
+      tick(&hub, id, id * 33);
+      if id < 200 {
+        re_set(&hub, id + 1);
+      }
+    }
+    let changes = sent(&mut subscription);
+    assert!(
+      !changes.iter().any(|kind| kind == "TickLoop"),
+      "no change to the shape"
+    );
+    let state = hub.state.lock().unwrap();
+    assert!(state.snapshot.tick_loop.history.is_empty());
+    drop(state);
+
+    // still listed, with its rate, while it's done
+    let hub = ConsoleHub::new();
+    for id in (1..=100).step_by(2) {
+      tick(&hub, id, id * 33);
+      re_set(&hub, id + 1);
+    }
+    hub.flush_tick_stats();
+    let state = hub.state.lock().unwrap();
+    let members = &state.snapshot.tick_loop.members;
+    assert_eq!(members.len(), 1);
+    assert!(members[0].no_effect && members[0].per_second > 0.0);
+  }
+
+  #[test]
   fn work_a_tick_caused_is_sent_when_it_changed_something() {
     let hub = ConsoleHub::new();
     tick(&hub, 1, 33);

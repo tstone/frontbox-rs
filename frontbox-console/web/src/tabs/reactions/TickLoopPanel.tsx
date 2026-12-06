@@ -12,6 +12,11 @@ const LIMITS =
   'long each system takes on a tick isn’t known yet, only how long the whole tick takes. LED changes are only traced ' +
   'in debug builds.'
 
+const NO_EFFECT =
+  'Setting a state to the value it already has changes nothing, so it isn’t a change in what the game is doing, ' +
+  'and these come and go without being marked on the timeline. Each set still queues a message for the run loop to ' +
+  'handle, so a system doing this every tick could remember what it last set and skip setting it again.'
+
 /**
  * The shape of the tick loop: which systems do what on ticks, and how often, with the tick rate and how long ticks
  * take, and the history of changes to it, newest first
@@ -34,17 +39,22 @@ export default function TickLoopPanel(props: { open: boolean }) {
       </summary>
       <div class="tick-loop-body">
         <section class="tick-loop-members">
-          <For each={loop().members} fallback={<p class="empty">No system has done anything on a tick yet.</p>}>
-            {(member) => (
-              <div class="tick-member">
-                <span class="who">
-                  <Who member={member} />
-                </span>
-                <span class="effect">{member.effect}</span>
-                <span class="rate mono">{rateText(member.per_second, stats().ticks_per_second)}</span>
-              </div>
-            )}
+          <For
+            each={loop().members.filter((member) => !member.no_effect)}
+            fallback={<p class="empty">No system has done anything on a tick yet.</p>}
+          >
+            {(member) => <MemberRow member={member} ticksPerSecond={stats().ticks_per_second} />}
           </For>
+          <Show when={loop().members.some((member) => member.no_effect)}>
+            <div class="tick-loop-no-effect">
+              <h4>
+                Does nothing: re-sets a state to the value it already has <InfoTip text={NO_EFFECT} />
+              </h4>
+              <For each={loop().members.filter((member) => member.no_effect)}>
+                {(member) => <MemberRow member={member} ticksPerSecond={stats().ticks_per_second} />}
+              </For>
+            </div>
+          </Show>
         </section>
         <ol class="tick-loop-history">
           <For each={history()}>
@@ -93,6 +103,18 @@ export default function TickLoopPanel(props: { open: boolean }) {
         </ol>
       </div>
     </details>
+  )
+}
+
+function MemberRow(props: { member: TickMember; ticksPerSecond: number }) {
+  return (
+    <div class="tick-member">
+      <span class="who">
+        <Who member={props.member} />
+      </span>
+      <span class="effect">{props.member.effect}</span>
+      <span class="rate mono">{rateText(props.member.per_second, props.ticksPerSecond)}</span>
+    </div>
   )
 }
 

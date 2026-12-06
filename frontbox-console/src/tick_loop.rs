@@ -20,6 +20,8 @@ const LEAVE_MIN_US: u64 = 3_000_000;
 const LEAVE_MAX_US: u64 = 60_000_000;
 /// Sightings kept beyond the stats window, to measure a member's gaps between them
 const GAPS_MEASURED: usize = 8;
+/// Members that left remembered, so one that comes back doesn't keep coming and going
+const DEPARTED_KEPT: usize = 64;
 /// Changes this close after the last one are folded into it, as when a mode starts several things over a few ticks
 const MERGE_US: u64 = 1_000_000;
 /// Entries kept in the history of changes
@@ -52,6 +54,9 @@ pub(crate) struct TickLoop {
   displays_drawn: Vec<String>,
   /// The latest tick: its id, and when it started (`HandledWork::loop_us`)
   latest: Option<(u64, u64)>,
+  /// Members that left, latest last, with the longest gap they'd been seen to leave and when they were last seen, so
+  /// one that comes back waits at least as long as the gap it was away before leaving again
+  departed: VecDeque<(MemberKey, u64)>,
   /// Members that joined and left since the shape was last taken (`take_change`)
   joined: Vec<TickMember>,
   left: Vec<TickMember>,
@@ -73,6 +78,7 @@ impl TickLoop {
       stretch: Stretch::default(),
       samples: VecDeque::new(),
       recent_ticks: VecDeque::new(),
+      departed: VecDeque::new(),
       waiting: VecDeque::new(),
       displays_drawn: Vec::new(),
       latest: None,
@@ -91,7 +97,7 @@ impl TickLoop {
       return;
     };
     if self.is_recent_tick(work) {
-      self.observe(system, effect, work);
+      self.observe(system, effect, false, work);
       return;
     }
     let waiting = match self.waiting.iter_mut().find(|(id, _)| *id == work) {
@@ -135,10 +141,10 @@ impl TickLoop {
     };
     let name = work.type_name.map(short_name).unwrap_or_default();
     if work.label == "SetState" && !waiting.changed_state {
-      self.observe(work.by, format!("re-set {name}, unchanged"), tick);
+      self.observe(work.by, format!("re-set {name}, unchanged"), true, tick);
       return WorkOrigin::TickNoChange;
     }
-    self.observe(work.by, work_effect(work.label, &name), tick);
+    self.observe(work.by, work_effect(work.label, &name), false, tick);
     WorkOrigin::TickChange
   }
 
@@ -196,11 +202,7 @@ impl TickLoop {
   pub fn view(&self) -> TickLoopView {
     let stats = self.stats();
     TickLoopView {
-      members: self
-        .members
-        .iter()
-        .map(|member| member.view(&stats))
-        .collect(),
+      members: stats.members.clone(),
       history: self.history.iter().rev().cloned().collect(),
       stats,
       series: self.series.iter().cloned().collect(),
@@ -241,16 +243,18 @@ impl TickLoop {
     }
 
     for (system, effect) in waiting.effects {
-      self.observe(system, effect, work.id);
+      self.observe(system, effect, false, work.id);
     }
     for display in std::mem::take(&mut self.displays_drawn) {
-      self.observe(None, format!("drew display {display}"), work.id);
+      self.observe(None, format!("drew display {display}"), false, work.id);
     }
     self.leave_unseen(work.loop_us);
   }
 
   /// Notes that the tick `tick` did `effect`, the member for it joining if it's new
-  fn observe(&mut self, system: Option<u64>, effect: String, tick: u64) {
+  /// Notes that the tick `tick` did `effect`, the member for it joining if it's new. `no_effect` is for what changes
+  /// nothing (a state set to the value it had), whose members come and go without a change to the loop's shape.
+  fn observe(&mut self, system: Option<u64>, effect: String, no_effect: bool, tick: u64) {
     let at_us = self.tick_start(tick);
     if let Some(member) = self
       .members
@@ -260,9 +264,25 @@ impl TickLoop {
       member.seen(tick, at_us);
       return;
     }
-    let member = Member::new(self.next_member, MemberKey { system, effect }, tick, at_us);
+    let key = MemberKey {
+      system,
+      effect,
+      no_effect,
+    };
+    let mut member = Member::new(self.next_member, key.clone(), tick, at_us);
+    // back after leaving: it's done this seldom, so it waits at least that long before leaving again
+    if let Some(index) = self
+      .departed
+      .iter()
+      .position(|(departed, _)| *departed == key)
+    {
+      let (_, last_seen) = self.departed.remove(index).unwrap();
+      member.longest_gap_us = at_us.saturating_sub(last_seen);
+    }
     self.next_member += 1;
-    self.joined.push(member.view(&TickStats::default()));
+    if !no_effect {
+      self.joined.push(member.view(at_us));
+    }
     self.members.push(member);
   }
 
@@ -271,7 +291,15 @@ impl TickLoop {
     while index < self.members.len() {
       if self.members[index].gone(now_us) {
         let member = self.members.remove(index);
-        self.left.push(member.view(&TickStats::default()));
+        if self.departed.len() >= DEPARTED_KEPT {
+          self.departed.pop_front();
+        }
+        self
+          .departed
+          .push_back((member.key.clone(), *member.sightings.back().unwrap()));
+        if !member.key.no_effect {
+          self.left.push(member.view(now_us));
+        }
       } else {
         index += 1;
       }
@@ -304,10 +332,10 @@ impl TickLoop {
         .unwrap_or(0) as u32,
       queue_depth_avg: self.samples.iter().map(|s| s.queue_depth).sum::<usize>() as f32
         / ticks.max(1) as f32,
-      member_rates: self
+      members: self
         .members
         .iter()
-        .map(|member| (member.id, member.per_second(now_us)))
+        .map(|member| member.view(now_us))
         .collect(),
       stretch: (self.stretch.ticks > 0).then(|| self.stretch.entry(None)),
       buckets: Vec::new(),
@@ -381,6 +409,8 @@ struct MemberKey {
   system: Option<u64>,
   /// What's done, ignoring values, ids, and times: "set LEDs", "emitted BallSearchStarted"
   effect: String,
+  /// Whether doing it changes nothing, as setting a state to the value it had
+  no_effect: bool,
 }
 
 struct Member {
@@ -391,6 +421,8 @@ struct Member {
   last_tick: u64,
   /// When it was seen, oldest first: those in the stats window, and at least the last few
   sightings: VecDeque<u64>,
+  /// The longest it's gone without being seen since it joined, or the gap it came back after if it had left
+  longest_gap_us: u64,
 }
 
 impl Member {
@@ -401,6 +433,7 @@ impl Member {
       since_us: at_us,
       last_tick: tick,
       sightings: VecDeque::from([at_us]),
+      longest_gap_us: 0,
     }
   }
 
@@ -410,6 +443,9 @@ impl Member {
       return;
     }
     self.last_tick = tick;
+    if let Some(last) = self.sightings.back() {
+      self.longest_gap_us = self.longest_gap_us.max(at_us.saturating_sub(*last));
+    }
     self.sightings.push_back(at_us);
     while self.sightings.len() > GAPS_MEASURED + 1
       && self
@@ -436,7 +472,8 @@ impl Member {
       .map(|pair| pair[0] - pair[1])
       .max()
       .unwrap_or(0);
-    let wait = (longest_gap * LEAVE_GAPS).clamp(LEAVE_MIN_US, LEAVE_MAX_US);
+    let wait =
+      (longest_gap.max(self.longest_gap_us) * LEAVE_GAPS).clamp(LEAVE_MIN_US, LEAVE_MAX_US);
     now_us.saturating_sub(last) > wait
   }
 
@@ -452,16 +489,14 @@ impl Member {
     }
   }
 
-  fn view(&self, stats: &TickStats) -> TickMember {
+  /// As clients are sent it, with how often it's been done up to `now_us`
+  fn view(&self, now_us: u64) -> TickMember {
     TickMember {
       id: self.id,
       system: self.key.system,
       effect: self.key.effect.clone(),
-      per_second: stats
-        .member_rates
-        .iter()
-        .find(|(id, _)| *id == self.id)
-        .map_or(0.0, |(_, rate)| *rate),
+      no_effect: self.key.no_effect,
+      per_second: self.per_second(now_us),
     }
   }
 }

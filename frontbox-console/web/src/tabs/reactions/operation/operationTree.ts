@@ -1,6 +1,6 @@
 import type { ReactionNode } from '../../../lib/reactionIndex'
 import type { TraceRecord } from '../../../types/generated/TraceRecord'
-import { describeWork, effectGroups, isWork } from '../describe'
+import { effectGroups, isWork } from '../describe'
 
 /** A piece of work in an operation, with where it sits in the tree */
 export type OperationWork = {
@@ -18,7 +18,7 @@ export function operationWork(root: ReactionNode): { work: OperationWork[]; from
   let fromUs = root.work.loop_us
   let toUs = root.work.loop_us + root.work.duration_us
   const visit = (node: ReactionNode, depth: number, cause: ReactionNode | null) => {
-    const groups = effectGroups(node, describeWork(node).own)
+    const groups = effectGroups(node)
     const effects = [...groups.values()].flat()
     const traces = effects.filter((effect): effect is TraceRecord => !isWork(effect))
     work.push({ node, depth, cause, traces })

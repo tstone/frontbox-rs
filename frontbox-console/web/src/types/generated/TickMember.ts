@@ -17,6 +17,11 @@ system: number | null,
  */
 effect: string, 
 /**
+ * Whether what it does changes nothing, as setting a state to the value it had. Such a member joining or leaving
+ * isn't a change to the loop's shape.
+ */
+no_effect: boolean, 
+/**
  * Ticks a second it's done on, over the last few seconds
  */
 per_second: number, };

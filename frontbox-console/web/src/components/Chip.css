@@ -1,0 +1,17 @@
+.chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-width: 1.25rem;
+  height: 1.125rem;
+  padding: 0 0.4375rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-hover);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.6875rem;
+  line-height: 1;
+  justify-content: center;
+  white-space: nowrap;
+}

@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, Show } from 'solid-js'
-import JsonView from '../../components/JsonView'
+import Chip from '../../components/Chip'
 import SystemLink from '../../components/SystemLink'
 import TraceRow from '../../components/TraceRow'
 import { ChevronDown, ChevronRight } from '../../components/icons'
@@ -8,6 +8,8 @@ import type { ReactionNode } from '../../lib/reactionIndex'
 import type { TraceRecord } from '../../types/generated/TraceRecord'
 import { systemName } from '../../state/console'
 import { reactions, reactionsVersion } from '../../state/reactions'
+import RecordBodies from './RecordBodies'
+import { isUnchangedState } from './merge'
 import { CategoryIcon, traceCategoryOf, workCategory } from './categories'
 import {
   describeWork,
@@ -71,7 +73,7 @@ export default function WorkRow(props: Props) {
   })
   const effects = createMemo(() => {
     reactionsVersion()
-    return effectCount(props.node, description().own)
+    return effectCount(props.node)
   })
   const count = () => props.repeats?.occurrences.length ?? 1
   // what a root caused, in short, so rows can be told apart without opening them
@@ -90,7 +92,7 @@ export default function WorkRow(props: Props) {
   const toggle = () => props.controls.setOpen(openKey(), !open())
 
   return (
-    <li class="work-row" classList={{ open: open() }} data-work={work().id} data-key={openKey()}>
+    <li class="work-row" classList={{ open: open(), unchanged: isUnchangedState(props.node) }} data-work={work().id} data-key={openKey()}>
       <div
         class="row"
         classList={{ highlighted: props.controls.highlighted() === work().id }}
@@ -111,9 +113,7 @@ export default function WorkRow(props: Props) {
         <span class="time mono">{formatElapsed(work().at_ms)}</span>
         <CategoryIcon category={workCategory(work())} />
         <Show when={count() > 1}>
-          <span class="repeats" title={`Happened ${count()} times in a row`}>
-            ({count()})
-          </span>
+          <Chip title={`Happened ${count()} times in a row`}>×{count()}</Chip>
         </Show>
         <Show when={props.root}>
           <Show when={work().on_tick}>
@@ -155,9 +155,7 @@ export default function WorkRow(props: Props) {
         </Show>
         <span class="fill" />
         <Show when={effects() > 0}>
-          <span class="effects">
-            {effects()} {effects() === 1 ? 'effect' : 'effects'}
-          </span>
+          <Chip title={`What it caused directly: ${effects()} ${effects() === 1 ? 'action' : 'actions'}`}>{effects()}</Chip>
         </Show>
         <span class="duration mono" title="How long the run loop took to handle it">
           {formatDuration(work().duration_us)}
@@ -168,7 +166,7 @@ export default function WorkRow(props: Props) {
       </div>
       <Show when={showBody() && hasBody()}>
         <div class="work-body">
-          <JsonView data={description().body} />
+          <RecordBodies node={props.node} />
         </div>
       </Show>
       <Show when={open()}>
@@ -217,7 +215,7 @@ function WorkDetail(props: { node: ReactionNode; own: Set<TraceRecord>; controls
   const work = () => props.node.work
   const groups = createMemo(() => {
     reactionsVersion()
-    return effectGroups(props.node, props.own)
+    return effectGroups(props.node)
   })
   // the same keys keep their groups drawn
   const keys = createMemo(() => [...groups().keys()], undefined, { equals: sameItems })

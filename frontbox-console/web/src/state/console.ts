@@ -57,7 +57,7 @@ const [state, setState] = createStore<ConsoleState>({
   clear_on_game_start: true,
   macros: { playing: null, queued: [], stopped: null },
   log: [],
-  tick_loop: { members: [], history: [], stats: { ticks_per_second: 0, duration_avg_us: 0, duration_max_us: 0, queue_depth_avg: 0, member_rates: [], stretch: null, buckets: [] }, series: [] },
+  tick_loop: { members: [], history: [], stats: { ticks_per_second: 0, duration_avg_us: 0, duration_max_us: 0, queue_depth_avg: 0, members: [], stretch: null, buckets: [] }, series: [] },
   firing: {},
 })
 
@@ -125,15 +125,11 @@ function handleMessage(message: ServerMessage) {
       // the series is kept in `reactions`, as plain data
       receiveTickBuckets(buckets)
       const stats = { ...rest, buckets: [] }
-      setState(
-        produce((s) => {
-          s.tick_loop.stats = stats
-          for (const [id, rate] of stats.member_rates) {
-            const member = s.tick_loop.members.find((m) => m.id === id)
-            if (member) member.per_second = rate
-          }
-        }),
-      )
+      batch(() => {
+        setState('tick_loop', 'stats', stats)
+        // members that change nothing come and go without a `TickLoop`, so the list comes with the stats too
+        setState('tick_loop', 'members', reconcile(stats.members, { key: 'id' }))
+      })
       break
     }
     case 'Macros': {

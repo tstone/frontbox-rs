@@ -4,6 +4,7 @@ import type { ReactionNode } from '../../../lib/reactionIndex'
 import { systemName } from '../../../state/console'
 import { CATEGORIES, traceCategoryOf, workCategory } from '../categories'
 import { describeWork, formatDuration, rootSource } from '../describe'
+import { isUnchangedState } from '../merge'
 import { operationWork } from './operationTree'
 
 const ROW_HEIGHT = 22
@@ -117,7 +118,7 @@ export default function WaterfallView(props: { root: ReactionNode }) {
             const causeRow = () => (item.cause ? rowOf(item.cause) : -1)
             return (
               <g>
-                <text class="waterfall-label" x={4 + item.depth * INDENT} y={y(index()) + 15}>
+                <text class="waterfall-label" classList={{ unchanged: isUnchangedState(item.node) }} x={4 + item.depth * INDENT} y={y(index()) + 15}>
                   <tspan class="who">
                     {work.by !== null ? systemName(work.by) : item.depth === 0 ? rootSource(work) : 'Run loop'}{' '}
                   </tspan>
