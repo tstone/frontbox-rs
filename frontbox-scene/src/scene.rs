@@ -337,6 +337,7 @@ impl Scene {
           volume: layer.volume_at(&frame),
           skip: layer.skip,
           length: layer.length(),
+          callout: layer.callout,
         }
       })
       .collect();
@@ -1074,7 +1075,8 @@ mod tests {
         time: 0.0,
         volume: 1.0,
         skip: 0.0,
-        length: None
+        length: None,
+        callout: false,
       }]
     );
   }
@@ -1109,7 +1111,8 @@ mod tests {
           time: 1.25,
           volume: 0.25,
           skip: 0.0,
-          length: None
+          length: None,
+          callout: false,
         },
         SoundStart {
           layer: 0,
@@ -1117,7 +1120,8 @@ mod tests {
           time: 1.5,
           volume: 0.5,
           skip: 0.125,
-          length: Some(0.25)
+          length: Some(0.25),
+          callout: false,
         },
       ]
     );
@@ -1323,6 +1327,15 @@ mod tests {
         layers: [Sound(name: "hit", sound: "hit.wav", start: 0.5)],
       )"#
     ))
+  }
+
+  #[test]
+  fn a_sounds_length_is_how_long_it_plays() {
+    let folder = Folder::new();
+    folder.write("hit.wav", &hit());
+    let resources = Resources::new(&folder.0);
+    let length = crate::sound_length(&resources, "hit.wav").unwrap();
+    assert!((length - 1.0).abs() < 0.02, "{length}");
   }
 
   #[test]

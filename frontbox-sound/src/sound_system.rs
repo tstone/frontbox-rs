@@ -1,25 +1,26 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Instant;
 
 use frontbox_core::prelude::app_tracer::SoundPreviewRequested;
 use frontbox_core::prelude::*;
 use frontbox_scene::{
-  Moment, MusicClock, PlaybackId, Scene, ScenePlaybackStopped, SceneSystem, Sounds,
+  Completes, Moment, MusicClock, PlayableScene, PlaybackId, Scene, ScenePlaybackStopped, SceneSystem, Sounds,
 };
 use tokio::sync::mpsc;
 
 use crate::callout::CalloutRequest;
 use crate::sound_manager::SoundManagerMessage::*;
 use crate::sound_manager::{
-  MusicTrack, OutputDevice, SceneSound, Sfx, SoundManager, SoundManagerMessage, Volumes,
+  LineReport, MusicTrack, OutputDevice, SceneSound, Sfx, SoundManager, SoundManagerMessage, Volumes,
 };
 use crate::{CalloutCompleted, Music, SoundKey, Track, configs};
 
 pub struct SoundSystem {
   device_name: &'static str,
   tx: mpsc::UnboundedSender<SoundManagerMessage>,
-  completed_rx: mpsc::UnboundedReceiver<CalloutCompleted>,
+  completed_rx: mpsc::UnboundedReceiver<LineReport>,
   clock_rx: mpsc::UnboundedReceiver<MusicClock>,
   /// The manager's ends of the channels, until the system spawns and knows which device to play on
   manager_channels: Option<ManagerChannels>,
@@ -27,6 +28,10 @@ pub struct SoundSystem {
   music_clock: MusicClock,
   /// Lines asked for that haven't been reported done with
   callouts_pending: usize,
+  /// The number the next line asked for is given, which the manager reports it by
+  next_line: u64,
+  /// Lines said by a scene that the manager has started, until their scene is over
+  scene_lines: Vec<SceneLine>,
   /// The app's, where sounds are found by name. Until the system spawns, it's an empty one.
   resources: Arc<Resources>,
   /// Sounds from the app's resources that have been asked to load, by name
@@ -66,6 +71,8 @@ impl SoundSystem {
       }),
       music_clock: MusicClock::default(),
       callouts_pending: 0,
+      next_line: 0,
+      scene_lines: Vec::new(),
       resources: Arc::default(),
       content_loaded: HashSet::new(),
       load_on_spawn: Vec::new(),
@@ -119,10 +126,14 @@ impl SoundSystem {
   }
 
   /// Play the wave AND duck any music that is currently playing, then restore the music volume after the sound finishes.
-  /// Lines play one at a time, and [`CalloutCompleted`] says when this one is done with.
+  /// Lines play one at a time, and [`CalloutCompleted`] says when this one is done with. A line said by a scene
+  /// ([`CalloutRequest::scene`]) is played on the `SceneSystem` when its turn comes.
   pub fn play_callout(&mut self, request: impl Into<CalloutRequest>) {
+    let mut request = request.into();
+    request.line = self.next_line;
+    self.next_line += 1;
     self.callouts_pending += 1;
-    let _ = self.tx.send(PlayCallout(request.into()));
+    let _ = self.tx.send(PlayCallout(request));
   }
 
   /// Whether a line is being said or waiting to be, to keep other sounds from talking over it. Known as of the last
@@ -280,6 +291,7 @@ impl SoundSystem {
           start.skip,
           start.length,
           from_now(start.time),
+          start.callout,
         ));
       }
 
@@ -336,18 +348,70 @@ impl SoundSystem {
       let _ = self.tx.send(CancelPendingSfx(playback));
     }
     // started first, so a sound started this tick takes the change too
-    for (layer, sound, volume, skip, length, delay) in started {
+    for (layer, sound, volume, skip, length, delay, callout) in started {
       self.play_from_content(Sfx {
         volume,
         skip: seconds(skip),
         length: length.map(seconds),
         delay,
         scene: Some(layer),
+        callout,
         ..Sfx::new(sound)
       });
     }
     for (layer, points) in changed {
       let _ = self.tx.send(SetSceneSoundVolume(layer, points));
+    }
+  }
+
+  /// Plays the scenes of lines the manager has started, once their lead-in has played, and tells it when one is over:
+  /// completed, stopped, or with no `SceneSystem` to play it
+  fn play_scene_lines(&mut self, ctx: &SystemContext) {
+    if self.scene_lines.is_empty() {
+      return;
+    }
+    let now = Instant::now();
+    let mut scenes = ctx.systems.get::<SceneSystem>();
+    let tx = &self.tx;
+    self.scene_lines.retain_mut(|line| {
+      let Some(scenes) = scenes.as_deref_mut() else {
+        log::warn!(target: "frontbox::sound", "🗣️ No SceneSystem to play the scene of a line");
+        let _ = tx.send(SceneLineEnded(line.line));
+        return false;
+      };
+      match line.playback {
+        None if now >= line.starts => {
+          line.playback = Some(scenes.play(&line.scene));
+          true
+        }
+        None => true,
+        Some(playback) if scenes.contains(playback) => true,
+        Some(_) => {
+          let _ = tx.send(SceneLineEnded(line.line));
+          false
+        }
+      }
+    });
+  }
+
+  /// Takes in what the manager reports about lines: emits [`CalloutCompleted`] for each one done with, and keeps the
+  /// scene of each one starting to play
+  fn take_line_reports(&mut self, ctx: &SystemContext) {
+    while let Ok(report) = self.completed_rx.try_recv() {
+      match report {
+        LineReport::SceneStarting { line, delay, scene } => self.scene_lines.push(SceneLine {
+          line,
+          starts: Instant::now() + delay,
+          scene,
+          playback: None,
+        }),
+        LineReport::Completed { line, key, played } => {
+          // a scene already playing plays on, as the output going lets go of a line it's saying
+          self.scene_lines.retain(|scene_line| scene_line.line != line);
+          self.callouts_pending = self.callouts_pending.saturating_sub(1);
+          ctx.emit(CalloutCompleted { key, played });
+        }
+      }
     }
   }
 
@@ -426,10 +490,7 @@ impl System for SoundSystem {
   }
 
   fn on_tick(&mut self, delta: Duration, ctx: &SystemContext) {
-    while let Ok(completed) = self.completed_rx.try_recv() {
-      self.callouts_pending = self.callouts_pending.saturating_sub(1);
-      ctx.emit(completed);
-    }
+    self.take_line_reports(ctx);
     let mut clock_changed = false;
     while let Ok(clock) = self.clock_rx.try_recv() {
       self.music_clock = clock;
@@ -438,6 +499,8 @@ impl System for SoundSystem {
     if clock_changed {
       self.publish_music_clock(ctx);
     }
+    // before the scenes' sounds are sent, so a line's scene that starts sends its first sounds this tick
+    self.play_scene_lines(ctx);
     self.play_scenes(delta, ctx);
   }
 
@@ -471,8 +534,19 @@ impl System for SoundSystem {
 /// The [`SoundManager`]'s ends of the channels to and from it
 struct ManagerChannels {
   rx: mpsc::UnboundedReceiver<SoundManagerMessage>,
-  completed_tx: mpsc::UnboundedSender<CalloutCompleted>,
+  completed_tx: mpsc::UnboundedSender<LineReport>,
   clock_tx: mpsc::UnboundedSender<MusicClock>,
+}
+
+/// A line said by a scene, which the manager has started
+struct SceneLine {
+  /// The number its request was given
+  line: u64,
+  /// When the scene starts, once the lead-in has played
+  starts: Instant,
+  scene: PlayableScene<Completes>,
+  /// Its scene's, once it's started
+  playback: Option<PlaybackId>,
 }
 
 /// `seconds` as a duration, none for a negative one
@@ -530,8 +604,19 @@ mod tests {
 
   /// A system as if spawned, with the manager's end of its channel to see what it asks for
   fn context() -> (TestContext, mpsc::UnboundedReceiver<SoundManagerMessage>) {
+    let (context, rx, _) = reporting_context();
+    (context, rx)
+  }
+
+  /// [`context`], with the manager's end of the channel it reports lines on
+  fn reporting_context() -> (
+    TestContext,
+    mpsc::UnboundedReceiver<SoundManagerMessage>,
+    mpsc::UnboundedSender<LineReport>,
+  ) {
     let mut sound = SoundSystem::new("test");
-    let rx = sound.manager_channels.take().unwrap().rx;
+    let channels = sound.manager_channels.take().unwrap();
+    let (rx, completed_tx) = (channels.rx, channels.completed_tx);
     let mut resources = Resources::new(content());
     resources.add::<Sounds>("frontbox/sounds/added.mp3", Arc::from(&b"added"[..]));
     resources.add::<Sounds>("sounds/b.wav", Arc::from(&b"replaced"[..]));
@@ -539,7 +624,7 @@ mod tests {
     let mut context = TestContext::default();
     context.insert_system(SceneSystem::new());
     context.insert_system(sound);
-    (context, rx)
+    (context, rx, completed_tx)
   }
 
   fn scene(cycle: Cycle) -> PlayableScene {
@@ -750,6 +835,65 @@ mod tests {
 
   fn names(rx: &mut mpsc::UnboundedReceiver<SoundManagerMessage>) -> Vec<String> {
     played(rx).into_iter().map(|(sound, ..)| sound).collect()
+  }
+
+  #[test]
+  fn a_line_said_by_a_scene_plays_it_once_its_turn_comes_and_is_over_with_it() {
+    let (context, mut rx, reports) = reporting_context();
+    let voice = Scene::new(vec![SoundLayer::new("sounds/a.wav").callout().into()])
+      .timing(Timing::new(1.0, Cycle::Once));
+    let scene = PlayableScene::completing(voice).unwrap();
+    context.sys_ctx().systems.with::<SoundSystem, _>(|sound| {
+      sound.play_callout("first");
+      sound.play_callout(CalloutRequest::new("line").scene(scene.clone()));
+    });
+    let lines: Vec<u64> = std::iter::from_fn(|| rx.try_recv().ok())
+      .filter_map(|message| match message {
+        PlayCallout(request) => Some(request.line),
+        _ => None,
+      })
+      .collect();
+    assert_eq!(lines, [0, 1], "each line is numbered for the manager to report it by");
+
+    // its turn comes, after a lead-in
+    reports
+      .send(LineReport::SceneStarting {
+        line: 1,
+        delay: Duration::from_millis(300),
+        scene,
+      })
+      .unwrap();
+    tick(&context, Duration::ZERO);
+    assert!(sent_sfx(&mut rx).is_empty(), "not during the lead-in");
+    std::thread::sleep(Duration::from_millis(300));
+    tick(&context, Duration::ZERO);
+    let sent = sent_sfx(&mut rx);
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].callout, "its voice is a callout");
+
+    tick(&context, Duration::from_millis(1100));
+    tick(&context, Duration::ZERO);
+    let ended: Vec<u64> = std::iter::from_fn(|| rx.try_recv().ok())
+      .filter_map(|message| match message {
+        SceneLineEnded(line) => Some(line),
+        _ => None,
+      })
+      .collect();
+    assert_eq!(ended, [1], "the line is over once its scene completes");
+
+    reports
+      .send(LineReport::Completed {
+        line: 1,
+        key: "line",
+        played: true,
+      })
+      .unwrap();
+    tick(&context, Duration::ZERO);
+    let pending = context
+      .sys_ctx()
+      .systems
+      .with::<SoundSystem, _>(|sound| sound.callouts_pending);
+    assert_eq!(pending, Some(1), "the first line is still to be reported");
   }
 
   #[test]

@@ -7,6 +7,9 @@ import type { Prop } from "./Prop";
  *
  * In RON: `Sound(sound: "sounds/zap.mp3", volume: Fixed(0.8), start: 0.5, skip: 0.1, end: 1.2)`. With no
  * `start`, it plays at the start of the cycle, and with no `skip`, from the beginning of the sound.
+ *
+ * A sound is an effect unless the layer is a `callout`: a voice, played at the operator's callout volume, with the
+ * music turned down under it while it plays.
  */
 export type SoundLayer = { name?: string, 
 /**
@@ -31,4 +34,8 @@ skip?: number,
  * Seconds into each cycle that it's cut off, if that's before it ends. It can be past the end of the cycle, as a sound
  * plays on past it.
  */
-end?: number, };
+end?: number, 
+/**
+ * A voice rather than an effect: played at the operator's callout volume, turning the music down while it plays
+ */
+callout?: boolean, };

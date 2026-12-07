@@ -1165,6 +1165,16 @@ function SoundFields(props: { lens: Lens<SoundLayer> }) {
           </div>
         )}
       </Show>
+      <FieldRow label="Callout">
+        <label title="A voice rather than an effect: on the machine, it plays at the operator's callout volume, and the music is turned down while it plays">
+          <input
+            type="checkbox"
+            checked={props.lens.get().callout ?? false}
+            onChange={(e) => field(props.lens, 'callout').set(e.currentTarget.checked ? true : undefined)}
+          />
+          A voice
+        </label>
+      </FieldRow>
     </>
   )
 }

@@ -16,6 +16,9 @@
 //! - Overlapping requests queue in the order they were asked for, unless a [`CalloutRequest`] says otherwise
 //! - Automatically lowers volume on music track when playing
 //! - [`CalloutCompleted`] says when a line is done with
+//! - A line can be said by a scene ([`CalloutRequest::scene`]), for one that's seen as well as heard, such as a
+//!   character whose light follows its voice. It waits its turn as any line does, and plays once the lead-in has. Its
+//!   sound layers marked `callout` are the voice.
 //!
 //! ## Scene sounds
 //!
@@ -27,6 +30,8 @@
 //! - Each plays at its layer's start time on the playback's clock, as an effect would. They're sent a tick ahead and
 //!   started on the audio clock, so a start isn't rounded to a tick. A layer's volume that moves with the clock
 //!   (keyframes, a modulator) is sent as points 10ms apart, and followed between them.
+//! - A layer marked `callout` is a voice rather than an effect: it plays at the operator's callout volume, and the
+//!   music is turned down while it plays
 //!
 //! ## Music
 //!

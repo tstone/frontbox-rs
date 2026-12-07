@@ -233,6 +233,14 @@ pub(crate) fn envelope(
   }
 }
 
+/// How many seconds sound `name` plays for, such as to fit a scene to a line before playing it. It comes from the
+/// sound's loudness, which an envelope following it in a scene shares, so the sound is only decoded once between them.
+/// Decodes the whole sound the first time, so don't call this mid-frame.
+pub fn sound_length(resources: &Resources, name: &str) -> Result<f32, ResourceError> {
+  let loudness = envelope(resources, name, Analysis::Rms)?;
+  Ok(loudness.values().len() as f32 / loudness.rate())
+}
+
 /// Sounds, each analyzed by [`Analysis::Rms`], which is quicker than taking all its octaves
 struct RmsEnvelopes;
 

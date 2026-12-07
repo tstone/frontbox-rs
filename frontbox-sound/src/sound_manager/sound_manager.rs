@@ -13,11 +13,11 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::MissedTickBehavior;
 
 use super::connection::Connection;
-use super::output::{ActiveCallout, Output};
+use super::output::{ActiveCallout, LineEnd, Output};
 use super::output_device::{Opened, OutputDevice};
-use super::sound_manager_message::{MusicTrack, SoundManagerMessage, Sfx, Volumes};
+use super::sound_manager_message::{LineReport, MusicTrack, SoundManagerMessage, Sfx, Volumes};
+use crate::SoundKey;
 use crate::callout::{CalloutQueue, CalloutRequest};
-use crate::{CalloutCompleted, SoundKey};
 
 /// How often the manager checks on callouts and the output
 const TICK: Duration = Duration::from_millis(100);
@@ -29,7 +29,7 @@ const TICK: Duration = Duration::from_millis(100);
 pub(crate) struct SoundManager {
   device: OutputDevice,
   rx: mpsc::UnboundedReceiver<SoundManagerMessage>,
-  completed_tx: mpsc::UnboundedSender<CalloutCompleted>,
+  completed_tx: mpsc::UnboundedSender<LineReport>,
   /// Where the music being heard is, sent to the game each time it changes
   clock_tx: mpsc::UnboundedSender<MusicClock>,
   clock_sent: MusicClock,
@@ -49,7 +49,7 @@ impl SoundManager {
   pub fn new(
     device: OutputDevice,
     rx: mpsc::UnboundedReceiver<SoundManagerMessage>,
-    completed_tx: mpsc::UnboundedSender<CalloutCompleted>,
+    completed_tx: mpsc::UnboundedSender<LineReport>,
     clock_tx: mpsc::UnboundedSender<MusicClock>,
   ) -> Self {
     Self {
@@ -129,6 +129,7 @@ impl SoundManager {
         }
       }
       SoundManagerMessage::PlayCallout(request) => self.play_callout(request),
+      SoundManagerMessage::SceneLineEnded(line) => self.scene_line_ended(line),
       SoundManagerMessage::SetVolumes(volumes) => self.set_volumes(volumes),
       SoundManagerMessage::PlayMusic(path, crossfade, from) => self.play_music(path, crossfade, from),
       SoundManagerMessage::StopMusic(crossfade) => self.stop_music(crossfade),
@@ -146,18 +147,45 @@ impl SoundManager {
       output.forget_ended_sfx();
     }
 
-    for key in self.callout_queue.take_stale(now) {
-      report(&self.completed_tx, key, false);
+    for stale in self.callout_queue.take_stale(now) {
+      report(&self.completed_tx, &stale, false);
     }
 
-    // check if there are any queued callouts, and if so play the next one instead of un-ducking music
+    // a line whose last sound has stopped is over, and the next one waiting is said
     if let Connection::Connected(output) = &self.connection
       && let Some(active) = &output.active_callout
-      && active.handle.state() == PlaybackState::Stopped
+      && let LineEnd::Sound(handle) = &active.ends
+      && handle.state() == PlaybackState::Stopped
     {
-      report(&self.completed_tx, active.key, true);
+      let _ = self.completed_tx.send(LineReport::Completed {
+        line: active.line,
+        key: active.key,
+        played: true,
+      });
       self.start_next_callout();
     }
+    if let Connection::Connected(output) = &mut self.connection {
+      output.duck_under_voices();
+    }
+  }
+
+  /// The scene saying `line` is over, so the line is, and the next one waiting is said
+  fn scene_line_ended(&mut self, line: u64) {
+    let Connection::Connected(output) = &self.connection else {
+      return;
+    };
+    let Some(active) = &output.active_callout else {
+      return;
+    };
+    if active.line != line || !matches!(active.ends, LineEnd::Scene) {
+      return;
+    }
+    let _ = self.completed_tx.send(LineReport::Completed {
+      line,
+      key: active.key,
+      played: true,
+    });
+    self.start_next_callout();
   }
 
   // --- Connection ---
@@ -278,7 +306,11 @@ impl SoundManager {
     );
     if let Connection::Connected(output) = closed {
       if let Some(active) = &output.active_callout {
-        report(&self.completed_tx, active.key, false);
+        let _ = self.completed_tx.send(LineReport::Completed {
+          line: active.line,
+          key: active.key,
+          played: false,
+        });
       }
       // the next output picks the music up where this one cut it off
       if let (Some(music), Some(position)) = (&mut self.music, output.music_position()) {
@@ -338,11 +370,11 @@ impl SoundManager {
     // lines wait while an attempt is under way, as the output is likely moments off, but not once one has failed
     if let Connection::Waiting { .. } = self.connection {
       log::debug!(target: "frontbox::sound", "🔇 No audio output, skipped callout '{}'", request.key());
-      report(&self.completed_tx, request.key(), false);
+      report(&self.completed_tx, &request, false);
       return;
     }
-    for key in self.callout_queue.push(request, Instant::now()) {
-      report(&self.completed_tx, key, false);
+    for replaced in self.callout_queue.push(request, Instant::now()) {
+      report(&self.completed_tx, &replaced, false);
     }
     if let Connection::Connected(output) = &self.connection
       && output.active_callout.is_none()
@@ -360,27 +392,35 @@ impl SoundManager {
       .active_callout
       .as_ref()
       .and_then(|active| active.lead_in);
-    while let Some(request) = self.callout_queue.pop() {
+    while let Some(mut request) = self.callout_queue.pop() {
       let follows_on = previous_lead_in.is_some() && previous_lead_in == request.lead_in_key();
-      if let Some(handle) = output.start_callout(&self.sounds, &request, follows_on) {
-        output.duck_music();
+      if let Some((ends, delay)) = output.start_callout(&self.sounds, &request, follows_on) {
+        if let Some(scene) = request.scene.take() {
+          let _ = self.completed_tx.send(LineReport::SceneStarting {
+            line: request.line,
+            delay,
+            scene,
+          });
+        }
         output.active_callout = Some(ActiveCallout {
           key: request.key(),
+          line: request.line,
           lead_in: request.lead_in_key(),
-          handle,
+          ends,
         });
+        output.duck_under_voices();
         return;
       }
-      report(&self.completed_tx, request.key(), false);
+      report(&self.completed_tx, &request, false);
     }
     output.active_callout = None;
-    output.unduck_music();
+    output.duck_under_voices();
   }
 
   /// Report every waiting line as not played
   fn flush_callouts(&mut self) {
     while let Some(request) = self.callout_queue.pop() {
-      report(&self.completed_tx, request.key(), false);
+      report(&self.completed_tx, &request, false);
     }
   }
 
@@ -474,8 +514,12 @@ struct MusicRequest {
   from: f64,
 }
 
-fn report(completed_tx: &mpsc::UnboundedSender<CalloutCompleted>, key: &'static str, played: bool) {
-  let _ = completed_tx.send(CalloutCompleted { key, played });
+fn report(completed_tx: &mpsc::UnboundedSender<LineReport>, request: &CalloutRequest, played: bool) {
+  let _ = completed_tx.send(LineReport::Completed {
+    line: request.line,
+    key: request.key(),
+    played,
+  });
 }
 
 /// Waits until `at`, or forever without one

@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 ///
 /// In RON: `Sound(sound: "sounds/zap.mp3", volume: Fixed(0.8), start: 0.5, skip: 0.1, end: 1.2)`. With no
 /// `start`, it plays at the start of the cycle, and with no `skip`, from the beginning of the sound.
+///
+/// A sound is an effect unless the layer is a `callout`: a voice, played at the operator's callout volume, with the
+/// music turned down under it while it plays.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SoundLayer {
@@ -33,6 +36,10 @@ pub struct SoundLayer {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[cfg_attr(feature = "ts", ts(optional))]
   pub end: Option<f32>,
+  /// A voice rather than an effect: played at the operator's callout volume, turning the music down while it plays
+  #[serde(default, skip_serializing_if = "is_false")]
+  #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+  pub callout: bool,
 }
 
 impl SoundLayer {
@@ -45,6 +52,7 @@ impl SoundLayer {
       start: 0.0,
       skip: 0.0,
       end: None,
+      callout: false,
     }
   }
 
@@ -73,6 +81,12 @@ impl SoundLayer {
   /// Seconds into each cycle that it's cut off
   pub fn end(mut self, end: f32) -> Self {
     self.end = Some(end);
+    self
+  }
+
+  /// A voice rather than an effect: played at the operator's callout volume, turning the music down while it plays
+  pub fn callout(mut self) -> Self {
+    self.callout = true;
     self
   }
 
@@ -155,6 +169,8 @@ pub struct SoundStart<'a> {
   pub skip: f32,
   /// Seconds it plays before it's cut off, or `None` to play to its end
   pub length: Option<f32>,
+  /// A voice rather than an effect ([`SoundLayer::callout`])
+  pub callout: bool,
 }
 
 fn full_volume() -> Prop<f32> {
@@ -163,6 +179,10 @@ fn full_volume() -> Prop<f32> {
 
 fn is_full_volume(volume: &Prop<f32>) -> bool {
   matches!(volume, Prop::Fixed(volume) if *volume == 1.0)
+}
+
+fn is_false(value: &bool) -> bool {
+  !*value
 }
 
 fn is_zero(seconds: &f32) -> bool {
@@ -247,6 +267,24 @@ mod tests {
     assert_eq!(written.matches("volume").count(), 1, "{written}");
     assert!(written.contains("volume: Fixed(0.5)"), "{written}");
     assert_eq!(volumes(&crate::Scene::load(&written).unwrap()), [0.5, 1.0]);
+  }
+
+  #[test]
+  fn a_callout_round_trips_through_ron_and_an_effect_leaves_it_out() {
+    let scene = crate::Scene::new(vec![
+      SoundLayer::new("line.mp3").callout().into(),
+      SoundLayer::new("zap.mp3").into(),
+    ]);
+    let written = scene.save().unwrap();
+    assert_eq!(written.matches("callout").count(), 1, "{written}");
+    let read = crate::Scene::load(&written).unwrap();
+    let callouts: Vec<bool> = read
+      .layers
+      .iter()
+      .filter_map(crate::SceneLayer::as_sound)
+      .map(|layer| layer.callout)
+      .collect();
+    assert_eq!(callouts, [true, false]);
   }
 
   #[test]

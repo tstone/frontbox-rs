@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use frontbox_core::prelude::*;
 use frontbox_gfx::scene::SoundAnalysis;
-use frontbox_scene::PlaybackId;
+use frontbox_scene::{Completes, PlaybackId, PlayableScene};
 use kira::sound::static_sound::StaticSoundData;
 
 use crate::callout::CalloutRequest;
@@ -26,6 +26,8 @@ pub(crate) enum SoundManagerMessage {
   /// Drop the sounds a playback is about to play that haven't started, as its clock stopped or was put somewhere else
   CancelPendingSfx(PlaybackId),
   PlayCallout(CalloutRequest),
+  /// The scene saying a line, by the line's number, has completed or been stopped, so the line is over
+  SceneLineEnded(u64),
   /// The operator's volumes
   SetVolumes(Volumes),
   /// A music track from seconds into it, crossfading into it and between its loops over the time given
@@ -34,6 +36,24 @@ pub(crate) enum SoundManagerMessage {
   /// Fade the music out over the time given, keeping where it was to pick up from
   PauseMusic(Duration),
   ResumeMusic,
+}
+
+/// What the [`SoundManager`](super::SoundManager) tells [`SoundSystem`](crate::SoundSystem) about the lines it says,
+/// each by the number the system gave its request
+pub(crate) enum LineReport {
+  /// A line said by a scene is starting: the system plays the scene after `delay`, once the lead-in has played, and
+  /// says when it's over with [`SceneLineEnded`](SoundManagerMessage::SceneLineEnded)
+  SceneStarting {
+    line: u64,
+    delay: Duration,
+    scene: PlayableScene<Completes>,
+  },
+  /// The line is done with, said or not
+  Completed {
+    line: u64,
+    key: &'static str,
+    played: bool,
+  },
 }
 
 /// A music track by its name in the app's resources, where it was found, and what its track file says about it, with
@@ -79,6 +99,8 @@ pub(crate) struct Sfx {
   /// [`SetSceneSoundVolume`](SoundManagerMessage::SetSceneSoundVolume) can change its volume and
   /// [`StopPlaybackSfx`](SoundManagerMessage::StopPlaybackSfx) can cut it off
   pub scene: Option<SceneSound>,
+  /// A voice rather than an effect: played at the callout volume, turning the music down while it plays
+  pub callout: bool,
 }
 
 impl Sfx {
@@ -92,6 +114,7 @@ impl Sfx {
       delay: Duration::ZERO,
       volumes: Vec::new(),
       scene: None,
+      callout: false,
     }
   }
 }

@@ -10,4 +10,6 @@ mod sound_manager_message;
 
 pub(crate) use output_device::OutputDevice;
 pub(crate) use sound_manager::SoundManager;
-pub(crate) use sound_manager_message::{MusicTrack, SceneSound, Sfx, SoundManagerMessage, Volumes};
+pub(crate) use sound_manager_message::{
+  LineReport, MusicTrack, SceneSound, Sfx, SoundManagerMessage, Volumes,
+};

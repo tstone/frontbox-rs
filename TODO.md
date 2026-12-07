@@ -10,6 +10,10 @@
 - Implement proper downsampling of larger images for rendering on the DMD or at lower resolution displays (this is maybe some kind of "Adjust" (should be renamed "Filter"?) that applies a proper processing pipeline)
 - MCP that works off the Tracer interface (or Tracer evolves)
 - Can the console know the current scenes playing and have a single click to jump into editing them
+
+- Scenes: Rename "Adjust" to "Filter"
+- Scenes: Make filters pluggable (then perhaps push some of the stranger ones into optional)
+- Scenes: Make a grid/pattern filter which repeats patterns along 2 directions (rect, diamond, hex, etc.)
 - Scenes: Feels like there needs to be game-wide variables (global)
 - FreePlay becomes the "you passed this score threshold and earn a game"/knocker hit
 - MatchSystem that plays a scene, with a builder for its name (as `AttractSystem` has). Its bundled scene (`frontbox/128x32/match.scene`) reads `match`, and `player_1` to `player_4` (each score's last two digits); the numbers cycling before the match lands are keyframes in the scene.

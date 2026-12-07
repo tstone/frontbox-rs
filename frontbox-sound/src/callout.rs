@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::time::Instant;
 
 use frontbox_core::prelude::*;
+use frontbox_scene::{Completes, PlayableScene};
 
 /// A line to say. A plain key is a request with no priority, lead-in or limit on its wait.
 ///
@@ -15,9 +16,13 @@ use frontbox_core::prelude::*;
 /// ctx.play_callout(CalloutRequest::new("four").then("of").then("six"));
 /// # }
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct CalloutRequest {
   key: &'static str,
+  /// Which request it is, given by [`SoundSystem`](crate::SoundSystem) as it's asked for
+  pub(crate) line: u64,
+  /// Played to say the line, in place of `key`'s sound
+  pub(crate) scene: Option<PlayableScene<Completes>>,
   /// Said straight after `key`, in order, as part of the same line
   then: Vec<&'static str>,
   priority: u8,
@@ -29,6 +34,8 @@ impl CalloutRequest {
   pub fn new(key: &'static str) -> Self {
     Self {
       key,
+      line: 0,
+      scene: None,
       then: Vec::new(),
       priority: 0,
       lead_in: None,
@@ -53,6 +60,15 @@ impl CalloutRequest {
   /// the same lead-in, so a run of lines is introduced once.
   pub fn lead_in(mut self, key: &'static str) -> Self {
     self.lead_in = Some(key);
+    self
+  }
+
+  /// Say the line by playing `scene` rather than `key`'s sound, for a line that's seen as well as heard. Its sound
+  /// layers marked `callout` are the voice, so the scene can follow it, such as with an envelope on its sound layer.
+  /// It starts once the lead-in has played, and the line is over when it completes, or is stopped. The line is still
+  /// known by `key`.
+  pub fn scene(mut self, scene: PlayableScene<Completes>) -> Self {
+    self.scene = Some(scene);
     self
   }
 
@@ -89,8 +105,8 @@ pub(crate) struct CalloutQueue {
 }
 
 impl CalloutQueue {
-  /// Add a line, replacing any of a lower priority. Returns the keys of the lines replaced.
-  pub fn push(&mut self, request: CalloutRequest, now: Instant) -> Vec<&'static str> {
+  /// Add a line, replacing any of a lower priority. Returns the lines replaced.
+  pub fn push(&mut self, request: CalloutRequest, now: Instant) -> Vec<CalloutRequest> {
     let replaced = self.remove(|line| line.request.priority < request.priority);
     // what's left is at least this priority, so the back is this line's place
     self.waiting.push_back(Waiting {
@@ -104,8 +120,8 @@ impl CalloutQueue {
     self.waiting.pop_front().map(|line| line.request)
   }
 
-  /// Remove the lines that have waited too long. Returns their keys.
-  pub fn take_stale(&mut self, now: Instant) -> Vec<&'static str> {
+  /// Remove the lines that have waited too long. Returns them.
+  pub fn take_stale(&mut self, now: Instant) -> Vec<CalloutRequest> {
     self.remove(|line| {
       line
         .request
@@ -114,11 +130,11 @@ impl CalloutQueue {
     })
   }
 
-  fn remove(&mut self, matches: impl Fn(&Waiting) -> bool) -> Vec<&'static str> {
+  fn remove(&mut self, matches: impl Fn(&Waiting) -> bool) -> Vec<CalloutRequest> {
     let (removed, kept): (VecDeque<_>, VecDeque<_>) =
       self.waiting.drain(..).partition(|line| matches(line));
     self.waiting = kept;
-    removed.iter().map(|line| line.request.key).collect()
+    removed.into_iter().map(|line| line.request).collect()
   }
 }
 
@@ -132,9 +148,11 @@ mod tests {
   use super::*;
 
   fn order(queue: &mut CalloutQueue) -> Vec<&'static str> {
-    std::iter::from_fn(|| queue.pop())
-      .map(|request| request.key())
-      .collect()
+    keys(std::iter::from_fn(|| queue.pop()).collect())
+  }
+
+  fn keys(requests: Vec<CalloutRequest>) -> Vec<&'static str> {
+    requests.iter().map(|request| request.key()).collect()
   }
 
   #[test]
@@ -157,7 +175,7 @@ mod tests {
 
     let replaced = queue.push(CalloutRequest::new("mode start").priority(1), now);
 
-    assert_eq!(replaced, vec!["hit", "hit again"]);
+    assert_eq!(keys(replaced), vec!["hit", "hit again"]);
     assert_eq!(order(&mut queue), vec!["mode start"]);
   }
 
@@ -192,7 +210,7 @@ mod tests {
     queue.push("patient".into(), now);
 
     assert!(queue.take_stale(now + Duration::from_secs(1)).is_empty());
-    assert_eq!(queue.take_stale(now + limit), vec!["hit"]);
+    assert_eq!(keys(queue.take_stale(now + limit)), vec!["hit"]);
     assert_eq!(order(&mut queue), vec!["patient"]);
   }
 }

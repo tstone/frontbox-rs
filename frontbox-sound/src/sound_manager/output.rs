@@ -59,6 +59,8 @@ pub(super) struct Output {
   volume_moves_sfx: Vec<(StaticSoundHandle, VolumeMove)>,
   /// The line being said. The [`SoundManager`](super::SoundManager) moves through its queue with this.
   pub active_callout: Option<ActiveCallout>,
+  /// The music is turned down under a voice
+  ducked: bool,
   /// When kira last heard from the audio driver
   last_heartbeat: Instant,
 }
@@ -95,6 +97,7 @@ impl Output {
       volume_moves: HashMap::new(),
       volume_moves_sfx: Vec::new(),
       active_callout: None,
+      ducked: false,
       last_heartbeat: now,
     })
   }
@@ -151,7 +154,11 @@ impl Output {
     if !sfx.delay.is_zero() {
       sound = sound.start_time(StartTime::Delayed(sfx.delay));
     }
-    match self.sfx_track.play(sound) {
+    let track = match sfx.callout {
+      true => &mut self.callout_track,
+      false => &mut self.sfx_track,
+    };
+    match track.play(sound) {
       Ok(mut handle) => {
         if let Some(length) = sfx.length {
           let fade = CUT_FADE.min(length);
@@ -166,6 +173,7 @@ impl Output {
             layer,
             handle,
             starts: now + sfx.delay,
+            callout: sfx.callout,
           });
         } else if !sfx.volumes.is_empty() {
           let points: Vec<_> = sfx
@@ -258,27 +266,25 @@ impl Output {
     });
   }
 
-  /// Start a line, with its lead-in unless it follows on from a line that already had it. Returns the handle of the
-  /// line's last sound, which says when the line is over.
+  /// Start a line, with its lead-in unless it follows on from a line that already had it. Returns what says when the
+  /// line is over, and how long from now the line itself starts, after the lead-in. A line said by a scene only has its
+  /// lead-in played here.
   pub fn start_callout(
     &mut self,
     sounds: &HashMap<SoundKey, StaticSoundData>,
     request: &CalloutRequest,
     follows_on: bool,
-  ) -> Option<StaticSoundHandle> {
-    let Some(sound) = sounds.get(request.key()).cloned() else {
-      log::error!(target: "frontbox::sound", "🗣️ Callout with key '{}' not found", request.key());
-      return None;
-    };
-    let mut line = vec![sound];
-    for key in request.then_keys() {
-      match sounds.get(*key) {
-        Some(sound) => line.push(sound.clone()),
+  ) -> Option<(LineEnd, Duration)> {
+    let sound = match &request.scene {
+      Some(_) => None,
+      None => match sounds.get(request.key()).cloned() {
+        Some(sound) => Some(sound),
         None => {
-          log::error!(target: "frontbox::sound", "🗣️ Callout with key '{}' not found, in line '{}'", key, request.key())
+          log::error!(target: "frontbox::sound", "🗣️ Callout with key '{}' not found", request.key());
+          return None;
         }
-      }
-    }
+      },
+    };
 
     // each sound is scheduled on the audio clock, as waiting for a tick to start it would leave a gap of up to 100ms
     let mut delay = Duration::ZERO;
@@ -291,6 +297,19 @@ impl Output {
       delay = lead_in.duration();
       if let Err(e) = self.callout_track.play(lead_in) {
         log::error!(target: "frontbox::sound", "Failed to play callout lead-in: {:?}", e);
+      }
+    }
+    let Some(sound) = sound else {
+      return Some((LineEnd::Scene, delay));
+    };
+    let starts = delay;
+    let mut line = vec![sound];
+    for key in request.then_keys() {
+      match sounds.get(*key) {
+        Some(sound) => line.push(sound.clone()),
+        None => {
+          log::error!(target: "frontbox::sound", "🗣️ Callout with key '{}' not found, in line '{}'", key, request.key())
+        }
       }
     }
 
@@ -308,7 +327,7 @@ impl Output {
       }
       delay += duration;
     }
-    last
+    Some((LineEnd::Sound(last?), starts))
   }
 
   /// Play at the operator's `volumes`
@@ -473,19 +492,25 @@ impl Output {
     Some(self.active_music.as_ref()?.position(&self.clock))
   }
 
-  pub fn duck_music(&mut self) {
+  /// Turns the music down while a voice is heard, a line from the queue or a scene's callout sound, and back up once
+  /// none is
+  pub fn duck_under_voices(&mut self) {
+    let voiced = self.active_callout.is_some()
+      || self
+        .playback_sfx
+        .values()
+        .flatten()
+        .any(|sound| sound.callout && sound.handle.state() != PlaybackState::Stopped);
+    if voiced == self.ducked {
+      return;
+    }
+    self.ducked = voiced;
+    let volume = match voiced {
+      true => Decibels(CALLOUT_DUCK_DB),
+      false => Decibels(0.0),
+    };
     self.music_track.set_volume(
-      Decibels(CALLOUT_DUCK_DB),
-      Tween {
-        duration: Duration::from_millis(200),
-        ..Default::default()
-      },
-    );
-  }
-
-  pub fn unduck_music(&mut self) {
-    self.music_track.set_volume(
-      Decibels(0.0),
+      volume,
       Tween {
         duration: Duration::from_millis(200),
         ..Default::default()
@@ -496,8 +521,18 @@ impl Output {
 
 pub(super) struct ActiveCallout {
   pub key: &'static str,
+  /// The number its request was given
+  pub line: u64,
   pub lead_in: Option<&'static str>,
-  pub handle: StaticSoundHandle,
+  pub ends: LineEnd,
+}
+
+/// What says a line is over
+pub(super) enum LineEnd {
+  /// Its last sound has stopped
+  Sound(StaticSoundHandle),
+  /// The scene saying it has completed or been stopped, as [`SoundSystem`](crate::SoundSystem) says
+  Scene,
 }
 
 fn volume_decibels(db: Option<f32>) -> Decibels {
@@ -518,6 +553,8 @@ struct SceneSfx {
   handle: StaticSoundHandle,
   /// When it starts, or started
   starts: Instant,
+  /// A voice, which the music is turned down under
+  callout: bool,
 }
 
 /// A volume moving through points in time
