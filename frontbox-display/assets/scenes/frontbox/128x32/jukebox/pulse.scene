@@ -188,7 +188,7 @@ Scene(
             vertical_align: Middle,
             kerning: Fixed(0.0),
             leading: Fixed(0.0),
-            overflow: Ellipsis,
+            overflow: Scroll,
           ),
           adjust: [
             Shadow(

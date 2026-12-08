@@ -11,12 +11,11 @@ Scene(
       waveform: (
         attack: Sinusoid,
       ),
-      rate: 4.0,
+      rate: 1.0,
     ),
   },
-  // long enough for a title wider than the page to scroll to its end and back
   timing: (
-    duration: 8.0,
+    duration: 2.0,
     cycle: Forever,
   ),
   layers: [

@@ -66,11 +66,20 @@ use crate::{BallDraining, TurnActive, TurnPhase, TurnStarting, configs, metrics}
 /// After the last request ends, a grace period keeps saving a little longer (a ball already heading for the outlane as
 /// the save ends). The scene stops when the requests end, not after the grace period.
 ///
+/// ## Early drains
+/// Given [`early_drain_switches`](Self::early_drain_switches), such as the outlanes, a ball that rolls over one while
+/// it's saving is saved there and then: a new ball is put into play while the old one is still on its way to the
+/// trough, and `BallSaved` is emitted. When the old ball's drain comes, it's already been saved, so ball save halts
+/// the routine without putting in another, even if the save has ended since. A ball that comes back out instead, so
+/// that no drain comes within [`EARLY_DRAIN_WAIT`], isn't waited for any longer: both balls stay in play. Until then,
+/// the same switch closing again is the same ball, and isn't saved twice.
+///
 /// ## Setup
 /// ```rust,ignore
 /// // in the game's team systems
 /// BallSaveSystem::new()
 ///   .grace_period(Duration::from_secs(2))
+///   .early_drain_switches(SwitchQ::names(["left_outlane", "right_outlane"]))
 ///   .scene(ball_save_scene)
 ///
 /// app.routine::<BallDraining>(routine![BallSaveSystem]);
@@ -86,7 +95,14 @@ pub struct BallSaveSystem {
   grace_remaining: Duration,
   /// Whether drains were being saved as of the last update, to log when that changes
   was_saving: bool,
+  /// Switches a ball rolls over on its way to draining, which it's saved at
+  early_drain_switches: Option<SwitchQ>,
+  /// Balls saved at an early drain switch whose drain hasn't come yet: the switch, and how much longer it's waited for
+  early_saved: Vec<(&'static str, Duration)>,
 }
+
+/// How long a ball saved at an early drain switch is waited for in the trough, as its drain was already saved
+pub const EARLY_DRAIN_WAIT: Duration = Duration::from_secs(5);
 
 impl BallSaveSystem {
   pub fn new() -> Self {
@@ -98,7 +114,16 @@ impl BallSaveSystem {
       requests: HashMap::new(),
       grace_remaining: Duration::ZERO,
       was_saving: false,
+      early_drain_switches: None,
+      early_saved: Vec::new(),
     }
+  }
+
+  /// Switches a ball rolls over on its way to draining, such as the outlanes. While it's saving, a ball that closes one
+  /// is saved there, without waiting for it to reach the trough.
+  pub fn early_drain_switches(mut self, switches: impl Into<SwitchQ>) -> Self {
+    self.early_drain_switches = Some(switches.into());
+    self
   }
 
   /// How long saving continues after the last request ends
@@ -148,8 +173,25 @@ impl BallSaveSystem {
 
   fn clear(&mut self, ctx: &SystemContext) {
     self.requests.clear();
+    self.early_saved.clear();
     self.grace_remaining = Duration::ZERO;
     self.update(ctx);
+  }
+
+  /// A ball rolled over the early drain switch `switch`: while saving, put another into play now, and wait for its drain
+  fn on_early_drain(&mut self, switch: &'static str, ctx: &SystemContext) {
+    if !self.is_saving() || self.early_saved.iter().any(|(saved, _)| *saved == switch) {
+      return;
+    }
+    let Some(mut ball_manager) = ctx.ball_manager() else {
+      log::error!(target: "frontbox::ball_save", "No ball management to relaunch a ball saved at {switch}");
+      return;
+    };
+    log::info!(target: "frontbox::ball_save", "Saving a ball at {switch}, before it drains");
+    ball_manager.eject_many(1, Launch::Auto, ctx.into());
+    ctx.metrics.add(&metrics::BALL_SAVES, 1);
+    ctx.emit(BallSaved { count: 1 });
+    self.early_saved.push((switch, EARLY_DRAIN_WAIT));
   }
 
   /// Bring the scene in line with the current requests
@@ -202,6 +244,13 @@ impl System for BallSaveSystem {
       }
     } else if let Some(SystemDespawned { id, .. }) = event.downcast_ref::<SystemDespawned>() {
       self.remove_request(*id, ctx);
+    } else if let Some(SwitchClosed { switch }) = event.downcast_ref::<SwitchClosed>()
+      && self
+        .early_drain_switches
+        .as_ref()
+        .is_some_and(|switches| switches.matches(switch))
+    {
+      self.on_early_drain(switch.name, ctx);
     }
   }
 
@@ -209,6 +258,15 @@ impl System for BallSaveSystem {
     let Some(BallDraining { count, .. }) = routine.downcast_ref::<BallDraining>() else {
       return;
     };
+    // balls saved on their way here
+    let saved_early = (*count as usize).min(self.early_saved.len());
+    self.early_saved.drain(..saved_early);
+    let count = &(*count - saved_early as u8);
+    if saved_early > 0 && *count == 0 {
+      log::info!(target: "frontbox::ball_save", "{saved_early} ball(s) drained that were saved on the way");
+      ctx.routines.halt::<BallDraining>();
+      return;
+    }
     if !self.is_saving() {
       ctx.routines.complete_step::<BallDraining>();
       return;
@@ -227,6 +285,12 @@ impl System for BallSaveSystem {
   }
 
   fn on_tick(&mut self, delta: Duration, ctx: &SystemContext) {
+    // a ball saved at an early drain switch that hasn't drained came back out, and is in play with the one served
+    self.early_saved.retain_mut(|(_, waiting)| {
+      *waiting = waiting.saturating_sub(delta);
+      !waiting.is_zero()
+    });
+
     // A grace period started by a request expiring this tick starts counting next tick
     let in_grace = self.requests.is_empty() && self.grace_remaining > Duration::ZERO;
 

@@ -11,8 +11,8 @@ use frontbox_core::testing::Scenario;
 use frontbox_pinball::*;
 
 // The machine: a three-ball trough ejecting into a plunge lane, a start button, a playfield switch, a tilt bob, a
-// lock that starts a multiball, a drop target bank and a pop bumper that a ball search fires, a coin door, and a
-// flipper button.
+// lock that starts a multiball, a drop target bank and a pop bumper that a ball search fires, a coin door, a
+// flipper button, and an outlane that ball save saves a ball at before it drains.
 
 const TROUGH: [&str; 3] = ["trough_1", "trough_2", "trough_3"];
 const EJECT: &str = "trough_eject";
@@ -29,6 +29,7 @@ const SLING: &str = "sling";
 const AUTOPLUNGER: &str = "autoplunger";
 /// Closed while the door is shut
 const COIN_DOOR: &str = "coin_door";
+const OUTLANE: &str = "outlane";
 
 static TROUGH_SWITCHES: LazyLock<Vec<SwitchDefinition>> = LazyLock::new(|| {
   TROUGH
@@ -52,6 +53,8 @@ static FLIPPER_SWITCH: LazyLock<SwitchDefinition> =
   LazyLock::new(|| SwitchDefinition::new(FLIPPER).build());
 static SLING_SWITCH: LazyLock<SwitchDefinition> =
   LazyLock::new(|| SwitchDefinition::new(SLING).build());
+static OUTLANE_SWITCH: LazyLock<SwitchDefinition> =
+  LazyLock::new(|| SwitchDefinition::new(OUTLANE).build());
 static EJECT_COIL: LazyLock<DriverDefinition> =
   LazyLock::new(|| TroughSystem::eject_coil_definition(EJECT).build());
 static DROP_RESET_COIL: LazyLock<DriverDefinition> = LazyLock::new(|| {
@@ -104,6 +107,7 @@ fn app_with(ball_manager: StandardBallManager) -> App {
     .wire_switch(8, &COIN_DOOR_SWITCH)
     .wire_switch(9, &FLIPPER_SWITCH)
     .wire_switch(10, &SLING_SWITCH)
+    .wire_switch(11, &OUTLANE_SWITCH)
     .wire_driver(0, &EJECT_COIL)
     .wire_driver(1, &DROP_RESET_COIL)
     .wire_driver(2, &POP_COIL)
@@ -126,7 +130,9 @@ fn app_with(ball_manager: StandardBallManager) -> App {
     .system(CompetitiveGame::new(
       1,
       vec![
-        BallSaveSystem::new().into(),
+        BallSaveSystem::new()
+          .early_drain_switches(SwitchQ::name(OUTLANE))
+          .into(),
         TiltSystem::new(SwitchQ::name(TILT_BOB)).into(),
         Multiball::default().into(),
       ],
@@ -367,6 +373,96 @@ fn a_drain_during_ball_save_is_saved_and_the_next_one_ends_the_turn() {
   assert_eq!(drains.take(), [RoutineCompletion::AllSteps]);
   assert_eq!(turns.take(), [1]);
   assert_eq!(g.ejects(), 3);
+}
+
+#[test]
+fn a_ball_in_the_outlane_during_ball_save_is_saved_before_it_drains() {
+  let mut g = Game::start();
+  let turns = g.record(|e: &RoutineStarted<TurnStarting>| e.routine.turn);
+  let saves = g.record(|e: &BallSaved| e.count);
+  let drains = g.record(|e: &RoutineCompleted<BallDraining>| e.completion);
+  g.hit_switch(START);
+  g.serve();
+  turns.take();
+
+  // It rolls down the outlane: the next ball is served at once, while it's still on its way to the trough
+  g.hit_switch(OUTLANE);
+  assert_eq!(saves.take(), [1]);
+  assert_eq!(g.ejects(), 2);
+
+  // Rolling over the outlane again on the way isn't another save
+  g.hit_switch(OUTLANE);
+  assert!(saves.take().is_empty());
+
+  // It reaches the trough, and its drain, already saved, doesn't stand or put in another ball
+  g.eject_into_lane();
+  g.drain();
+  assert_eq!(drains.take(), [RoutineCompletion::Halted]);
+  assert!(saves.take().is_empty());
+  assert_eq!(g.ejects(), 2);
+  assert!(turns.take().is_empty(), "the turn goes on");
+
+  // The ball served is the one in play now: once the save is over, its drain ends the turn
+  g.plunge();
+  g.outlast_ball_save();
+  g.drain();
+  assert_eq!(drains.take(), [RoutineCompletion::AllSteps]);
+  assert_eq!(turns.take(), [1]);
+}
+
+#[test]
+fn a_ball_saved_in_the_outlane_drains_saved_after_the_save_ends() {
+  let mut g = Game::start();
+  let drains = g.record(|e: &RoutineCompleted<BallDraining>| e.completion);
+  g.hit_switch(START);
+  g.serve();
+
+  // saved in the outlane at the very end of the save, and only reaching the trough after it's over
+  g.advance(Duration::from_secs(9));
+  g.hit_switch(OUTLANE);
+  g.eject_into_lane();
+  g.advance(Duration::from_secs(3));
+  g.drain();
+  assert_eq!(drains.take(), [RoutineCompletion::Halted]);
+  assert_eq!(g.ejects(), 2);
+}
+
+#[test]
+fn a_ball_that_comes_back_out_of_the_outlane_isnt_waited_for() {
+  let mut g = Game::start();
+  let saves = g.record(|e: &BallSaved| e.count);
+  let drains = g.record(|e: &RoutineCompleted<BallDraining>| e.completion);
+  g.hit_switch(START);
+  g.serve();
+
+  // it's saved in the outlane, but bounces back into play, so two are in play
+  g.hit_switch(OUTLANE);
+  assert_eq!(saves.take(), [1]);
+  g.serve();
+  g.advance(EARLY_DRAIN_WAIT);
+
+  // the next drain is one of them, which the save (still running) saves as any other
+  g.drain();
+  assert_eq!(saves.take(), [1]);
+  assert_eq!(drains.take(), [RoutineCompletion::Halted]);
+  assert_eq!(g.ejects(), 3);
+}
+
+#[test]
+fn a_ball_in_the_outlane_without_ball_save_drains_as_usual() {
+  let mut g = Game::start();
+  let saves = g.record(|e: &BallSaved| e.count);
+  let turns = g.record(|e: &RoutineStarted<TurnStarting>| e.routine.turn);
+  g.hit_switch(START);
+  g.serve();
+  g.outlast_ball_save();
+  turns.take();
+
+  g.hit_switch(OUTLANE);
+  assert!(saves.take().is_empty());
+  assert_eq!(g.ejects(), 1);
+  g.drain();
+  assert_eq!(turns.take(), [1]);
 }
 
 #[test]
