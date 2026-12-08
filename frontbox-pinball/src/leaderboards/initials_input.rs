@@ -80,8 +80,8 @@ impl InitialsInput {
     self.step(-1);
   }
 
-  /// Accept the letter being chosen and move on to the next, or with [`BACK`] chosen, go back to change the one
-  /// before. Returns the initials once the last is accepted.
+  /// Accept the letter being chosen and move on to the next, which starts from the same letter, or with [`BACK`]
+  /// chosen, go back to change the one before. Returns the initials once the last is accepted.
   pub fn accept(&mut self) -> Option<String> {
     if self.choosing == BACK {
       self.choosing = self.accepted.pop().unwrap_or('A');
@@ -91,7 +91,6 @@ impl InitialsInput {
       return Some(self.initials());
     }
     self.accepted.push(self.choosing);
-    self.choosing = 'A';
     None
   }
 
@@ -126,11 +125,16 @@ mod tests {
     InitialsInput::new(0, Vec::new())
   }
 
-  /// Steps forward from `A` to `letter`, and accepts it
-  fn choose(entry: &mut InitialsInput, letter: char) -> Option<String> {
-    for _ in 0..CHARACTERS.find(letter).unwrap() {
+  /// Steps forward from the letter being chosen to `letter` (or [`BACK`])
+  fn step_to(entry: &mut InitialsInput, letter: char) {
+    while entry.letters()[entry.cursor()] != Some(letter) {
       entry.next();
     }
+  }
+
+  /// Steps forward to `letter`, and accepts it
+  fn choose(entry: &mut InitialsInput, letter: char) -> Option<String> {
+    step_to(entry, letter);
     entry.accept()
   }
 
@@ -141,7 +145,8 @@ mod tests {
 
     assert_eq!(choose(&mut entry, 'T'), None);
     assert_eq!(entry.cursor(), 1);
-    assert_eq!(entry.letters(), [Some('T'), Some('A'), None]);
+    // the next letter starts from the one before
+    assert_eq!(entry.letters(), [Some('T'), Some('T'), None]);
     assert_eq!(choose(&mut entry, 'M'), None);
     assert_eq!(choose(&mut entry, 'S'), Some("TMS".to_string()));
   }
@@ -164,7 +169,7 @@ mod tests {
     choose(&mut entry, 'T');
     choose(&mut entry, 'M');
 
-    entry.previous();
+    step_to(&mut entry, BACK);
     assert_eq!(entry.letters(), [Some('T'), Some('M'), Some(BACK)]);
     assert_eq!(entry.accept(), None);
     // the second letter is being chosen again, from what it was
@@ -179,7 +184,7 @@ mod tests {
     let mut entry = entry();
     assert_eq!(entry.initials(), "A");
     choose(&mut entry, 'T');
-    entry.previous();
+    step_to(&mut entry, BACK);
     assert_eq!(entry.initials(), "T");
     entry.previous();
     assert_eq!(entry.letters()[1], Some(' '));

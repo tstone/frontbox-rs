@@ -111,10 +111,14 @@ fn the_game_ends_once_each_player_has_entered_initials() {
   assert_eq!(entering(&mut s), Some(0));
   s.hit_switch(RIGHT);
   s.hit_switch(START);
-  // left of `A` is back, then a space
+  // the second letter starts from `B`: left of it is `A`, then back, then a space
+  s.hit_switch(LEFT);
   s.hit_switch(LEFT);
   s.hit_switch(LEFT);
   s.hit_switch(START);
+  // and the third from the space
+  s.hit_switch(RIGHT);
+  s.hit_switch(RIGHT);
   s.hit_switch(START);
   assert_eq!(entered.take(), [(0, "B A".to_string())]);
 
@@ -150,7 +154,8 @@ fn a_player_who_walks_away_gets_the_initials_as_they_stand() {
   s.advance(Duration::from_secs(2));
   assert_eq!(entering(&mut s), None);
   assert!(s.act(|ctx| ctx.states.is(GamePhase::None)));
-  assert_eq!(names(&mut s), ["BA"]);
+  // the second letter started from the first
+  assert_eq!(names(&mut s), ["BB"]);
 }
 
 #[test]

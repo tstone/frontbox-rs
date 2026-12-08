@@ -17,8 +17,10 @@ use crate::{
 const NEXT_SND: &str = bundled_sounds::MENU_UP;
 /// Played when the letter changes to the one before it
 const PREVIOUS_SND: &str = bundled_sounds::MENU_DOWN;
-/// Played when a letter is accepted, and when the last one completes the initials
+/// Played when a letter is accepted
 const ACCEPT_SND: &str = bundled_sounds::MENU_SELECT;
+/// Played when the last letter is accepted, completing the initials
+const COMPLETE_SND: &str = bundled_sounds::MENU_END;
 /// Played when [`BACK`] is accepted, going back to the letter before
 const BACK_SND: &str = bundled_sounds::MENU_BACK;
 
@@ -499,8 +501,14 @@ impl LeaderboardsSystem {
       }
       EntryInput::Accept => {
         let going_back = entry.letters()[entry.cursor()] == Some(BACK);
-        play_sound(if going_back { BACK_SND } else { ACCEPT_SND }, ctx);
-        entry.accept()
+        let initials = entry.accept();
+        let sound = match (&initials, going_back) {
+          (Some(_), _) => COMPLETE_SND,
+          (None, true) => BACK_SND,
+          (None, false) => ACCEPT_SND,
+        };
+        play_sound(sound, ctx);
+        initials
       }
     };
     match initials {
@@ -1019,7 +1027,7 @@ mod tests {
     boards.on_event(&EntryTimedOut, &context.sys_ctx());
     assert!(boards.entry.as_ref().is_none());
     assert!(context.routine_step_completed::<GameEnding>());
-    assert_eq!(names(&boards, SCORES.definition()), ["BAA", "AAA", "A"]);
+    assert_eq!(names(&boards, SCORES.definition()), ["BBB", "AAA", "A"]);
   }
 
   #[test]
