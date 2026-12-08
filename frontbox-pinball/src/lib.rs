@@ -139,6 +139,12 @@
 //! the ball there (`hold`, `release`). `S` is a marker type naming the scoop, so a machine has one system per scoop,
 //! each with its own `ScoopBallEntered<S>` and `ScoopEjected<S>`.
 //!
+//! ## Drop Banks
+//! `DropBankSystem<B>` (at the root) runs one bank of drop targets: it emits `DropTargetHit<B>` as each goes down,
+//! `DropBankCleared<B>` once they all are, and `DropBankSwept<B>` when they all went down within its sweep window. It
+//! raises a cleared bank after a short delay, or when another system calls `reset`. `B` is a marker type naming the
+//! bank, as with scoops.
+//!
 //! ## Shots
 //! `ShotSystem<S>` (at the root) emits `ShotHit<S>` each time the ball makes one shot during a turn. `S` is a marker type
 //! naming the shot, as with scoops. It can ignore a ball crossing the switch twice for one shot (`dedupe_time`), and a
@@ -166,6 +172,7 @@ mod coin_door;
 pub mod configs;
 mod cradle;
 mod credits;
+mod drop_bank;
 mod game_management;
 mod game_select;
 #[cfg(feature = "sound")]
@@ -187,6 +194,7 @@ pub use ball_save::*;
 pub use coin_door::*;
 pub use cradle::*;
 pub use credits::*;
+pub use drop_bank::*;
 pub use game_management::*;
 pub use game_select::*;
 #[cfg(feature = "sound")]
