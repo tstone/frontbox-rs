@@ -5,8 +5,10 @@ use frontbox_core::toml;
 use frontbox_lighting::prelude::*;
 use frontbox_scene::{Completes, PlayableScene, SceneSystemExt};
 
-use crate::credits::{CreditsChanged, START_REFUSED_SCENE, StartRefused, StartRefusedReason};
-use crate::{GameManagerExt, GamePhase, PlayerEntry, ProgramMenu, configs, metrics};
+use crate::credits::{
+  CreditsChanged, PLAYER_ADDED_SCENE, START_REFUSED_SCENE, StartRefused, StartRefusedReason,
+};
+use crate::{GameManagerExt, GamePhase, PlayerAdded, PlayerEntry, ProgramMenu, configs, metrics};
 
 /// Counts coins into credits, and adds a player when the start button is pressed while one can be added
 /// (`PlayerEntry::Open`), spending a credit for them. With `configs::FREE_PLAY` on, a player is added without one.
@@ -15,6 +17,9 @@ use crate::{GameManagerExt, GamePhase, PlayerEntry, ProgramMenu, configs, metric
 /// Coins count at any time, during a game and on free play too, so money put in isn't lost. A press that adds no
 /// player (no credit with free play off, or a game that can't take one) emits `StartRefused` with the reason, for the
 /// game to give feedback.
+///
+/// Each player who joins after the first gets a scene too (`player_added_scene`), so a press that adds one is heard.
+/// The first is left to the game, which has its own start.
 ///
 /// With a start lamp, it declares the lamp flashing through light management while a press would add a player, and
 /// takes the declaration back otherwise.
@@ -39,6 +44,7 @@ pub struct CreditsSystem {
   saved: SavedCredits,
   path: Option<PathBuf>,
   start_refused_scene: Option<PlayableScene<Completes>>,
+  player_added_scene: Option<PlayableScene<Completes>>,
   handle: SystemHandle,
 }
 
@@ -52,6 +58,7 @@ impl CreditsSystem {
       saved: SavedCredits::default(),
       path: None,
       start_refused_scene: None,
+      player_added_scene: None,
       handle: SystemHandle::default(),
     }
   }
@@ -75,6 +82,13 @@ impl CreditsSystem {
   /// `StartRefused` instead.
   pub fn start_refused_scene(mut self, scene: PlayableScene<Completes>) -> Self {
     self.start_refused_scene = Some(scene);
+    self
+  }
+
+  /// A scene to play each time a player after the first joins a game, in place of the one frontbox comes with
+  /// (`PLAYER_ADDED_SCENE`, a sound). It plays however they were added, by a start press or `add_player`.
+  pub fn player_added_scene(mut self, scene: PlayableScene<Completes>) -> Self {
+    self.player_added_scene = Some(scene);
     self
   }
 
@@ -228,6 +242,10 @@ impl System for CreditsSystem {
       self.start_refused_scene =
         crate::moment_scene::moment_scene(&ctx.resources, START_REFUSED_SCENE);
     }
+    if self.player_added_scene.is_none() {
+      self.player_added_scene =
+        crate::moment_scene::moment_scene(&ctx.resources, PLAYER_ADDED_SCENE);
+    }
   }
 
   fn on_tick(&mut self, _delta: Duration, ctx: &SystemContext) {
@@ -243,6 +261,12 @@ impl System for CreditsSystem {
       {
         self.on_coin(ctx);
       }
+    } else if let Some(added) = event.downcast_ref::<PlayerAdded>()
+      // the first player hears the game start instead
+      && added.player > 0
+      && let Some(scene) = &self.player_added_scene
+    {
+      ctx.play_scene(scene);
     }
   }
 }

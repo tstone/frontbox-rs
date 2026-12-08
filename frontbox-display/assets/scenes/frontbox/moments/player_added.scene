@@ -1,0 +1,13 @@
+Scene(
+  version: 2,
+  timing: (
+    duration: 0.91,
+    cycle: Once,
+  ),
+  layers: [
+    Sound(
+      sound: "frontbox/sounds/menu-select.mp3",
+      start: 0.0,
+    ),
+  ],
+)

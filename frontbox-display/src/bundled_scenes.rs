@@ -1,6 +1,6 @@
 /// The framework's screens, by the name a file in a game's content folder replaces each under. Each is in a folder for
 /// the size of display it's made for.
-const SCENES: [(&str, &str); 31] = [
+const SCENES: [(&str, &str); 32] = [
   (
     "frontbox/128x32/jukebox.scene",
     include_str!("../assets/scenes/frontbox/128x32/jukebox.scene"),
@@ -116,6 +116,10 @@ const SCENES: [(&str, &str); 31] = [
   (
     "frontbox/moments/next_highlighted.scene",
     include_str!("../assets/scenes/frontbox/moments/next_highlighted.scene"),
+  ),
+  (
+    "frontbox/moments/player_added.scene",
+    include_str!("../assets/scenes/frontbox/moments/player_added.scene"),
   ),
   (
     "frontbox/moments/previous_highlighted.scene",
